@@ -1,3 +1,4 @@
+import { oneOf } from '../../../lib/repeats.js';
 import { woodLayerIds } from '../../../lib/woodStack.js';
 import { useState, useMemo, useCallback } from 'react';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
@@ -17,6 +18,13 @@ import { addSvgLayerWiring, svgLayerStripId } from '../../../lib/svgLayerWiring.
 // Artwork side: layers, layer/strip groups, layer order, path selection,
 // add-as-strip flows, and rename/hide/delete for artwork.
 // `ctx` is the shared layout bundle; `getLedCount` comes from useLayoutSize.
+// The third path of "Petals" is "Petal 3"; of a layer that is no plural, "Front · Path 3".
+const pathStripName = (layerName, pathName) => {
+  const number = /^Path (\d+)$/.exec(pathName || '')?.[1];
+  const one = number && oneOf(layerName);
+  return one ? `${one} ${number}` : `${layerName} · ${pathName}`;
+};
+
 export function useLayoutArtwork(ctx, { getLedCount }) {
   const {
     strips, setStrips,
@@ -130,7 +138,7 @@ export function useLayoutArtwork(ctx, { getLedCount }) {
         const id = nextStripId(idPool);
         const definition = {
           ...layer,
-          name: path.stripName || (sourcePathId ? `${layer.name} · ${path.name}` : layer.name),
+          name: path.stripName || (sourcePathId ? pathStripName(layer.name, path.name) : layer.name),
           pathData: path.pathData,
           svgLength: path.svgLength,
         };

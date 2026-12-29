@@ -124,4 +124,11 @@
   .pl-caption button { pointer-events: auto; }
   .pl-caption h2 { max-width: 28vw; color: var(--on-plate); font-size: var(--text-control); white-space: normal; }
   .pl-caption p { display: none; }
+  /* The piece keeps the top half and stays there; everything else scrolls under it. */
+  .pm.pm-workspace.pm-studio[data-layers] { --pm-stage: clamp(170px, 36dvh, 360px); }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-target .pm-piece-stage[data-preview-mode="piece"]:not(:has(.pm-preview-empty)) { height: var(--pm-stage); }
+  /* A round piece leaves its corners free: the name in one, the buttons down the side. */
+  .pm-studio[data-layers] .pl-caption { position: absolute; inset: var(--space-2); margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; align-items: end; }
+  .pm-studio[data-layers] .pl-caption > .pl-caption-words { grid-area: 1 / 1 / span 5; align-self: end; margin: 0; padding: var(--space-2); }
+  .pm-studio[data-layers] .pl-caption > button { grid-column: 2; }
 }

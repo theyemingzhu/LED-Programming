@@ -23,6 +23,19 @@ function Fill({ moment, arrangements }) {
   if (!woven(moment)) return null;
   return <span className="tl-moment-fill" aria-hidden="true" style={{ background: momentTint(moment, arrangements) }}/>;
 }
+
+// The Moment as a strip of pictures of the piece, a little further on in each, as wide as the clip.
+const FILM_STEP_PX = 42;
+const FILM_MOST = 14;
+function Film({ moment, arrangements, piece, width }) {
+  const count = Math.min(FILM_MOST, Math.floor(width / FILM_STEP_PX));
+  if (count < 1) return null;
+  return (
+    <span className="tl-film" data-testid={`timeline-film-${moment.id}`} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => <MomentPicture key={i} moment={moment} arrangements={arrangements} piece={piece} seconds={STILL_SECONDS + (i + 1) * 2.5}/>)}
+    </span>
+  );
+}
 const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
 
 // A short fade or a cut still keeps this much of the clip's start for its mark.
@@ -200,13 +213,14 @@ export function MomentsRow({
         return (
           <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
-               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-words={words} data-now={now ? 'true' : undefined}
+               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-film={pictured ? 'true' : undefined} data-words={words} data-now={now ? 'true' : undefined}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
                style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentTint(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
             <Fill moment={moment} arrangements={arrangements}/>
+            {pictured && <Film moment={moment} arrangements={arrangements} piece={piece} width={rect.w - joinPx - PICTURE_PX - 6}/>}
             <span className="tl-moment-label">
               {pictured && <MomentPicture moment={moment} arrangements={arrangements} piece={piece} seconds={now ? nowSeconds : STILL_SECONDS}/>}
               {renamingId === moment.id ? (

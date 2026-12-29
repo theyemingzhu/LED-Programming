@@ -316,12 +316,13 @@
    the status words give way to the name. */
 @media (max-width: 640px) {
   .topbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-rows: 44px;
-    grid-template-areas: "brand crumb actions";
+    grid-template-areas: "brand crumb find actions";
     align-items: center;
   }
   .topbar:has(.crumb:empty) { grid-template-rows: 44px; }
+  .topbar > .find { grid-area: find; }
   .topbar .brand .name { display: none; }
   .topbar .crumb { min-width: 0; overflow: hidden; flex-wrap: nowrap; gap: var(--space-1); }
   .topbar .crumb > span:first-child,

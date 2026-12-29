@@ -37,6 +37,7 @@ import { normalizePlacedLook } from '../../../lib/placedLook.js';
 import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../../lib/overlayPresets.js';
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
 import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayPanel.js';
+import { repeatCount, repeatMark } from '../../../lib/repeats.js';
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
@@ -116,9 +117,11 @@ const Icon = {
 const FLOW_MARK_NAMES = { straight: 'Straight', centre: 'From the centre', around: 'Around', path: 'Drawn path' };
 
 const closedKey = (projectId, groupingId) => `lw_layout_layers_closed:${String(projectId || 'default')}:${groupingId}`;
-function readClosed(key) {
+function readClosed(key, before = () => new Set()) {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) || '[]');
+    const stored = window.localStorage.getItem(key);
+    if (stored == null) return before();
+    const parsed = JSON.parse(stored || '[]');
     return new Set(Array.isArray(parsed) ? parsed : []);
   } catch { return new Set(); }
 }
@@ -219,8 +222,23 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // the one selected is what the swatches, Edit and Off work on.
   const selectedOverlay = selectedOverlayIn(grouping, useSelectedOverlay());
   const key = closedKey(projectId, grouping.id);
-  const [closedStore, setClosedStore] = useState(() => ({ key, set: readClosed(key) }));
-  const closed = closedStore.key === key ? closedStore.set : readClosed(key);
+  // Shapes that repeat are one row, "Petals × 8" (lib/repeats.js). Until a layer has been opened or
+  // closed by hand, those that all play one thing start closed.
+  const repeats = useMemo(() => {
+    const byId = new Map(strips.map(strip => [strip.id, strip]));
+    const counts = new Map(); const shut = [];
+    const walk = layer => {
+      const own = layer.children.filter(child => child.stripId);
+      const count = own.length === layer.children.length ? repeatCount(own.map(child => byId.get(child.stripId))) : 0;
+      if (count) { counts.set(layer.id, count); if (own.every(child => !child.look)) shut.push(layer.id); }
+      layer.children.forEach(child => { if (!child.stripId) walk(child); });
+    };
+    grouping.layers.forEach(walk);
+    return { counts, shut };
+  }, [grouping, strips]);
+  const [ownerLayout] = useState(() => { try { return !legacyInspectorDefault(import.meta.env, window.localStorage); } catch { return true; } });
+  const [closedStore, setClosedStore] = useState({ key: null, set: null });
+  const closed = closedStore.key === key ? closedStore.set : readClosed(key, () => new Set(ownerLayout ? repeats.shut : []));
   const setClosedIds = change => {
     const next = change(closed);
     writeClosed(key, next);
@@ -561,6 +579,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
     return () => window.cancelAnimationFrame(frame);
   }, [selStripId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Layers gives room to Adjust when something is picked (dock/panelDock.js): keep the picked row in sight as it shrinks.
+  const pickedAny = liveLayerSel.length > 0 || selectedIds.size > 0;
+  useEffect(() => {
+    if (!pickedAny || !ownerLayout) return undefined;
+    const timer = window.setTimeout(() => panelRef.current?.querySelector('.lyr-row[aria-selected="true"], .lyr-row.is-selected')?.scrollIntoView?.({ block: 'nearest' }), 190);
+    return () => window.clearTimeout(timer);
+  }, [pickedAny]); // eslint-disable-line react-hooks/exhaustive-deps
   // A swipe down the eye or lock column never outlives the panel.
   useEffect(() => {
     const swipe = swipeRef;
@@ -1993,7 +2018,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             ? <NameField value={layer.name} label={`New name for ${layer.name}`}
                          onCommit={name => update(current => renameLayer(current, grouping.id, layer.id, name))} onDone={() => setRenaming(null)}/>
             : <span className="lyr-name lyr-layer-name"
-                    onDoubleClick={event => { event.stopPropagation(); startRename(ref); }}>{layer.name}</span>}
+                    onDoubleClick={event => { event.stopPropagation(); startRename(ref); }}>{layer.name}{repeatMark(layer.name, repeats.counts.get(layer.id)) && <span className="lyr-times" data-testid={`layer-times-${layer.id}`}>{` ${repeatMark(layer.name, repeats.counts.get(layer.id))}`}</span>}</span>}
           {kal && <button type="button" className="lyr-kaltag" data-no-drag data-testid={`layer-kaleidoscope-${layer.id}`}
                           aria-haspopup="menu" aria-expanded={menu === 'kal' && kalMenu?.layerId === layer.id}
                           title="Kaleidoscope: each group inside plays as one strip, cut into N equal parts. Part 1 plays the pattern, the others reflect it."
@@ -2559,7 +2584,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     <section ref={panelRef} className={`lyr${drag || swatchDrag ? ' is-dragging' : ''}`} data-testid="layers-panel" aria-label="Layers"
              onContextMenu={event => { if (!event.defaultPrevented && !event.target.closest?.('input, textarea, [contenteditable="true"]')) event.preventDefault(); }}>
       {modeRow}
-      <PanelDock>
+      <PanelDock room={!ownerLayout ? null : mode !== 'arrange' ? 'off' : !pickedRefs.length ? 'none' : pickedRefs.length === 1 && !isLayerRef(pickedRefs[0]) ? 'strip' : 'part'}>
       <DockPanel id="swatches" title="Swatches">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} playingId={playingId} update={update}
                     focusId={swatchFocusId} onFocusId={setSwatchFocusId}

@@ -1726,3 +1726,23 @@ shows them.
   drawing of the lights is untouched.
 
 **Open:** the two pages do not yet draw the piece at exactly the same size and place.
+
+## 2026-12-29 - The other eight: a finished start, one box, and one drawer on the phone
+
+**Topic:** Adrian said to do all ten. These are ideas 3 to 10.
+
+**Decision:** A dropped drawing lands lit in a show, named after its file, and the person steps through
+the six moods or says "No show". Repeated shapes are one closed row ("Petals × 8"). A problem is one
+quiet line whose button does the fix and says what changed, with Undo; it is silent when no card is
+connected. Comps are shown as small living pieces, and press and hold shows the piece before the last
+change. One box finds patterns, comps, parts and tools. "20 s" plays the whole Timeline in 20 seconds.
+On a phone the piece has the top half and one drawer (Comps, Timeline, Layers) has the rest.
+
+**Rejected, with reasons:**
+- **A keyboard shortcut for the find box.** He does not want many, and the good ones are the browser's.
+- **"Fix it" that rewires.** It only gives one layer one pattern again, the smallest change that fits.
+- **All panels stacked on the phone, only smaller.** The piece was 170 px tall under four of them.
+- **Answering what arrived on top of the piece on a phone.** It covered half of what it asks about.
+
+**Open:** the find box must not wait for idle time (`useDeferredValue`): the pictures never leave any on a
+slow machine. Not seen on a real phone or card.

@@ -16,6 +16,8 @@ async function openOwnerLayout(page: Page) {
     localStorage.setItem('lw_autosave_v3', JSON.stringify(saved));
   }, project);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  // On a phone the layers are one tab of the drawer under the piece.
+  if (page.viewportSize()!.width <= 600) await page.getByTestId('drawer-layers').click();
   await page.getByTestId('mode-wiring').click();
   await expect(page.getByTestId('wiring-panel')).toBeVisible();
   await expect(page.locator('[data-strip-hit]').first()).toBeAttached();

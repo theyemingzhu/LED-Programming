@@ -220,8 +220,9 @@ const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breat
 const feelFieldsOf = look => Object.fromEntries(FEEL_KEYS.filter(key => look[key] !== undefined).map(key => [key, look[key]]));
 
 export class CardArrangementError extends Error {
-  constructor(message, code) {
+  constructor(message, code, over = 0) {
     super(message);
+    this.over = over; // how many parts too many
     this.name = 'CardArrangementError';
     this.code = code;
   }
@@ -459,6 +460,7 @@ export function arrangementCardZonesForGrouping({ grouping: stored, zones = [], 
     throw new CardArrangementError(
       `This arrangement needs ${result.length} parts on the card, and a card plays up to ${capabilities.maxZones}. Put more strips into layers, or choose a smaller arrangement.${kaleidoscopes.length ? ' Each group in a Kaleidoscope uses one card part per side.' : ''}`,
       'arrangement-zone-limit',
+      result.length - capabilities.maxZones,
     );
   }
   const intactIds = intact;

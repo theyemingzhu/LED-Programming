@@ -350,3 +350,8 @@ body.is-dock-col-resizing, body.is-dock-col-resizing * { cursor: col-resize !imp
   .dock-panel .pnl-bar { height: var(--dock-bar-h); }
   .lyr-modes .arr-wire, .lyr-modes .lyr-mode-tab { height: var(--mode-row-h); }
 }
+
+/* Panels that make room for what you are doing (roomStyle in panelDock.js) glide to their new height. */
+.dock-panel[data-room] { transition: flex-basis 160ms ease-out, flex-grow 160ms ease-out, max-height 160ms ease-out; }
+.dock-panel[data-dock-panel="layers"][data-room]:not([data-room="none"]) { min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .dock-panel[data-room] { transition: none; } }

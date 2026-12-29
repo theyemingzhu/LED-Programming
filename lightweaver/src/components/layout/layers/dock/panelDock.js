@@ -561,6 +561,32 @@ export function frameBasis(state, id) {
   return share && px > share.floor ? `clamp(${share.floor}px, ${share.vh}vh, ${px}px)` : `${px}px`;
 }
 
+// ---- making room ----
+//
+// Layers and Adjust trade their height with what is going on (`room`): nothing selected, Layers is tall
+// and Adjust is its one line; a part selected, Adjust opens fully and Layers keeps to the rows around it.
+// A height the owner set, by dragging or with "Keep this height", always wins. Null: no say in it.
+export const ROOM_PANELS = ['layers', 'motion'];
+const DOING = ['part', 'strip']; // a layer or several rows, or one strip (whose Advanced settings then matter)
+export function roomStyle(state, id, room) {
+  const host = hostOf(state, id);
+  const shown = shownIn(state, host);
+  if (!room || room === 'off' || state.heights?.[host] != null) return null;
+  if (shown === 'swatches' || shown === 'overlays') return DOING.includes(room) ? { flex: '0 0 206px' } : null;
+  if (!ROOM_PANELS.includes(shown) || frameIds(state, host).length > 1) return null;
+  if (shown === 'layers') return DOING.includes(room) ? { flex: '0 0 clamp(190px, 21vh, 280px)' } : { flex: '1000 1 clamp(240px, 26vh, 300px)', maxHeight: '64vh' };
+  return DOING.includes(room) ? { flex: '1000 1 268px', maxHeight: '440px' } : { flex: '0 0 92px' };
+}
+// Heights stored before panels made room were set to share a still column: let go of once.
+const ROOM_KEY = 'lw_layout_panel_room';
+export function letGoOnce(state, storage) {
+  try {
+    if (storage.getItem(ROOM_KEY)) return state;
+    storage.setItem(ROOM_KEY, '1');
+  } catch { return state; }
+  return ROOM_PANELS.reduce((next, id) => (next.heights?.[id] == null ? next : setHeight(next, id, null)), state);
+}
+
 // ---- folds ----
 
 // Folding is a fact about the frame, so it is stored under the host: a tab group folds as one.

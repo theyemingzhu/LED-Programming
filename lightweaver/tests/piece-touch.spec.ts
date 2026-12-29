@@ -13,12 +13,14 @@ async function importPiece(page: Page) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByText('Import SVG').first().click()]);
   await chooser.setFiles({ name: 'petals.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(ART) });
   await expect(page.locator('[data-strip-hit]')).toHaveCount(15);
+  await expect(page.getByTestId('show-arrived')).toBeVisible();
 }
+const noShow = (page: Page) => page.getByTestId('show-none').click();
 const open = (page: Page, screen: string) => page.evaluate(name => { window.location.hash = `#screen=${name}`; }, screen);
 
 test('the six shows play on the piece', async ({ page }) => {
   await importPiece(page);
-  await page.getByRole('button', { name: 'See the shows' }).click();
+  await page.getByTestId('show-all').click();
   await expect.poll(() => page.locator('[data-testid="make-show"] .shw-moods canvas').evaluateAll(list => list.map(canvas => {
     const { width, height } = canvas as HTMLCanvasElement;
     const data = (canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height).data;
@@ -28,6 +30,7 @@ test('the six shows play on the piece', async ({ page }) => {
 
 test('touch a petal on Patterns, change all eight, and Layout keeps it lit and selected', async ({ page }) => {
   await importPiece(page);
+  await noShow(page);
   await open(page, 'pattern');
   await expect(page.getByTestId('patterns-adjust')).toBeVisible();
   await expect(page.getByTestId('hardware-configuration-warning')).toHaveCount(0);
@@ -71,6 +74,7 @@ test('touch a petal on Patterns, change all eight, and Layout keeps it lit and s
 
 test('empty ground on Patterns goes back to the whole piece', async ({ page }) => {
   await importPiece(page);
+  await noShow(page);
   await open(page, 'pattern');
   const stage = page.getByTestId('piece-touch');
   await expect(stage).toBeVisible();

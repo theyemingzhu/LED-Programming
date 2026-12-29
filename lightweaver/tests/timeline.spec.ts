@@ -162,7 +162,7 @@ test('a wide clip carries a picture of the piece, the clip under the playhead is
   await page.getByTestId('timeline-toggle').click();
   await page.getByTestId('timeline-empty-add').click();
   const clip = page.locator('.tl-moment').first();
-  await expect(clip.locator('.tl-moment-pic canvas')).toBeVisible();
+  await expect(clip.locator('.tl-moment-pic canvas').first()).toBeVisible();
   await expect(clip).toHaveAttribute('data-now', 'true');
   for (const id of ['prev', 'play', 'next', 'record', 'fade-chip', 'make']) await expect(page.getByTestId(`timeline-${id}`)).toBeVisible();
   await page.getByTestId('timeline-toggle').click();
