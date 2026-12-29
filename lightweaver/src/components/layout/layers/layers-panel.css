@@ -1120,3 +1120,15 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-twin-mark { flex: none; margin-right: var(--space-1); color: var(--text-lo); font-size: var(--text-small); }
 .lyr-parallel { flex: none; margin-left: auto; padding-right: var(--space-1); color: var(--text-lo); font-size: var(--text-caption); white-space: nowrap; }
 /* Row thumbnails: the piece in miniature with this row's strips in its colour. */
+
+/* On a phone the pull bar, the piece's status and Specs share the row of the
+   Wiring and Arrange tabs, so one row sits between the Timeline and the layers.
+   With the sheet folded, or where the tabs are not on screen, they keep their own row. */
+@media (max-width: 600px) {
+  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) { position: absolute; z-index: 5; top: 0; right: 0; left: 50%; box-sizing: border-box; height: var(--control-h-touch); padding: 0 var(--space-2) 0 0; background: transparent; }
+  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .la-sheet-handle { flex: 1 1 0; align-self: stretch; min-width: var(--space-6); }
+  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .la-sheet-handle > strong { display: none; }
+  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .lw-piece-words.is-off > b { display: none; }
+  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) .lyr-modes { height: var(--control-h-touch); padding-right: 50%; }
+  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) .lyr-modes :is(.arr-tab, .arr-wire) { height: var(--control-h-touch); }
+}
