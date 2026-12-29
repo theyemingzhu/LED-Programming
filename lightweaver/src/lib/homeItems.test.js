@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildHomeItems, filterHomeItems, recentHomeItems, relativeTime, sortHomeItems,
 } from './homeItems.js';
-import { projectSummary, projectSummaryLine } from './projectSummary.js';
+import { projectSummary, projectSummaryLine, savedTwinCounts, withSavedTwinCounts } from './projectSummary.js';
 
 const summary = leds => ({ v: 1, leds, gpios: [18], strips: 1, preview: null });
 const record = (id, name, updatedAt, svg = '') => ({
@@ -55,6 +55,57 @@ test('Recent and Files exclude a spare GPIO row from the output count', () => {
 test('missing run lists are not evidence that an older output is empty', () => {
   const summary = projectSummary({ layout: { wiring: { outputs: [{ pin: 18 }] } } });
   assert.deepEqual(summary.gpios, [18]);
+});
+
+function parallelDrawing() {
+  const outputs = [[16, 155], [15, 11, 116], [18, 26, 25, 25, 25, 25], [17, 37, 36, 36, 36]];
+  const strips = outputs.flatMap(([pin, ...sizes]) => sizes.map((pixelCount, index) => ({
+    id: pin + '-' + index, pixelCount, hidden: pin === 15,
+    pixels: [{ x: pin, y: index }],
+  })));
+  const runs = strips.map(s => ({ id: s.id, source: { stripId: s.id } }));
+  const wiring = { runs, outputs: outputs.map(([pin, ...sizes]) => ({ pin, runIds: sizes.map((_, i) => pin + '-' + i) })) };
+  strips.push({ id: 'mirror', twinOf: strips[0].id, pixelCount: 155, pixels: [{ x: -16, y: 0 }] });
+  return { id: 'drawing', layout: { starterPending: false, strips, wiring } };
+}
+
+test('library and browser tiles count the addresses once and draw both sides of a parallel strip', () => {
+  const project = parallelDrawing();
+  const before = structuredClone(project);
+  const items = buildHomeItems({
+    browserRecords: [{ id: 'local', project }],
+    onlineProjects: [{ id: 'remote', summary: projectSummary(project) }],
+  });
+  for (const { summary } of items) {
+    assert.equal(summary.leds, 553);
+    assert.equal(summary.strips, 12);
+    assert.deepEqual(summary.gpios, [15, 16, 17, 18]);
+    assert.equal(summary.preview.groups.find(group => group.pin === 16).pts.split(' ').length, 2);
+  }
+  assert.deepEqual(project, before);
+  delete project.layout.strips.at(-1).twinOf;
+  assert.equal(projectSummary(project).leds, 708, 'a separate output can have the same mirrored geometry');
+});
+
+test('a loaded parallel drawing corrects an old list count only for that saved revision', () => {
+  const document = parallelDrawing();
+  const row = { id: 'library', revision: 4, embeddedProjectId: document.id, hash: 'saved',
+    summary: { ...summary(708), strips: 13, partial: false } };
+  const counts = savedTwinCounts({ ...row, document });
+  const saved = new Map([[row.id, counts]]);
+  document.layout.strips[0].pixelCount = 99;
+  const [shown] = withSavedTwinCounts([row], saved);
+  assert.deepEqual(shown.summary, { ...row.summary, leds: 553, strips: 12 });
+  assert.equal(row.summary.leds, 708);
+  for (const different of [
+    { id: 'copy' }, { revision: 5 }, { embeddedProjectId: 'other' }, { hash: 'changed' }, { hash: undefined },
+  ]) {
+    const other = { ...row, ...different };
+    assert.equal(withSavedTwinCounts([other], saved)[0], other);
+  }
+  assert.equal(savedTwinCounts(row), null);
+  assert.equal(savedTwinCounts({ ...row, document: { ...document, id: 'another' } }), null);
+  assert.equal(savedTwinCounts({ ...row, document, revision: 0 }), null);
 });
 
 test('same titles show a version and a person without changing names, IDs, or the rename target', () => {

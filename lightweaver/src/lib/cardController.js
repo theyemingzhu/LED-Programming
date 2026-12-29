@@ -4,6 +4,7 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnect
 import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { classifyCardReadiness } from './cardReadiness.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
+import { cardHoldsDesign } from './keepOnPiece.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -16,6 +17,7 @@ const SAVED = 'lw_saved_controller_v1:';
 const LABEL = 'lw_controller_label_v1';
 const TTL = 15000;
 const PERIOD = 5000;
+const PATTERN_WINDOW = 1200;
 const ID = /^lw-[a-f0-9]{12}$/;
 const EMPTY = Object.freeze({ state: 'free', generation: 0, localOnly: true, label: '', screen: '',
   source: '', message: '', reason: '', lastActionAt: 0, busy: false });
@@ -101,6 +103,13 @@ function wireInfo(info) {
 }
 const later = (a, b) => a !== b && ((a - b) >>> 0) < 0x80000000;
 
+// An early status may describe the command still awaiting its own reply.
+// Public labels can rule out a match, but cannot establish ownership.
+function matchesOpening(opening, info) {
+  return opening && info.active && !info.busy && info.expiresInMs > 0
+    && info.generation === opening.generation && info.label === opening.label && info.screen === opening.screen;
+}
+
 async function send(target, body, { signal, fetchImpl = globalThis.fetch, keepalive = false } = {}) {
   const deadline = AbortSignal.timeout(3800);
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -138,6 +147,7 @@ export function createCardController({
   let selectionVersion = 0;
   let lastSelected = '';
   const listeners = new Set();
+  let patternRequest;
   const fallback = 'Studio';
   const suffix = ' · ' + tabId.slice(-4).toUpperCase();
   const labelBytes = 48 - new TextEncoder().encode(suffix).length;
@@ -187,6 +197,7 @@ export function createCardController({
     entry.deferredExpiry = 0;
     entry.testing = false;
     entry.groupSignal = null;
+    entry.groupDispatches = null;
     entry.parked = true;
     publish(entry, { state: 'view', reason, rejoinable, generation: entry.snapshot.generation + 1,
       label: '', screen: '', source: '', busy: false, message });
@@ -247,7 +258,7 @@ export function createCardController({
     }, entry.snapshot.state === 'owned' ? Math.min(PERIOD, delay) : delay + 1);
     entry.timer?.unref?.();
   }
-  function report(entry, info) {
+  function report(entry, info, fromCard = false) {
     if (entry.restarting || !wireInfo(info)) return;
     if (entry.wire && later(entry.wire.generation, info.generation)) return;
     const owned = entry.snapshot.state === 'owned';
@@ -259,11 +270,15 @@ export function createCardController({
       return;
     }
     if (owned) stop(entry, 'lost', MESSAGES['controller-changed']);
-    const state = info.busy ? 'busy' : entry.parked && entry.snapshot.reason === 'view' ? 'view'
+    const state = info.busy ? 'busy' : entry.draft || (entry.parked && entry.snapshot.reason === 'view') ? 'view'
       : info.active ? 'other' : entry.parked ? 'view' : 'free';
     if (entry.flight && entry.expectedGeneration !== info.generation) {
-      entry.token = null;
-      entry.flight = null;
+      if (fromCard && matchesOpening(entry.token?.opening, info)) {
+        entry.token.reportedUntil = Math.min(entry.token.reportedUntil ?? Infinity, now() + info.expiresInMs);
+      } else {
+        entry.token = null;
+        entry.flight = null;
+      }
     }
     entry.expires = info.active && info.expiresInMs > 0 ? now() + Math.min(TTL, info.expiresInMs) : 0;
     publish(entry, { state: entry.flight ? 'checking' : state, label: info.active ? short(info.label) : '',
@@ -345,11 +360,11 @@ export function createCardController({
     let entry = entries.get(target.id);
     if (entry?.restarting && entry.target.bootId === target.bootId) return;
     if (entry?.layoutCommit?.observe(link, target)) return;
-    // Ordinary control can follow a new address. An unfinished rejoin
-    // belongs only to the route that was checked for this press.
-    if (entry?.flight && entry.token?.rejoin
+    // Existing control can follow a new address. A pending grant belongs
+    // only to the route checked for this press.
+    if (entry?.flight && (entry.token?.rejoin || entry.token?.opening)
       && (entry.target.host !== target.host || entry.target.transport !== target.transport)) {
-      stop(entry, 'release', MESSAGES['controller-changed']);
+      stop(entry, entry.token.rejoin ? 'release' : 'lost', MESSAGES['controller-changed']);
     }
     if (entry && !entry.target.localOnly && target.localOnly && entry.target.bootId === target.bootId) {
       if (entry.token) stop(entry, 'lost');
@@ -359,18 +374,23 @@ export function createCardController({
     // The same controller may install a different project or advance the
     // offline copy. Keep its grant only after the exact accepted result is
     // independently reported. Older requests remain bound to the old key.
+    let heartbeatDue = false;
     if (entry?.expected?.keys.has(target.key) && entry.expected.until > now()
       && valid(entry.target, entry) && entry.target.localOnly === target.localOnly) {
       noteLocalSave(entry, target, { required: target.key });
       if (entry.target.status.projectId !== target.status.projectId) publish(entry, { source: '' });
+      heartbeatDue = entry.expected.due;
       entry.expected = null;
       entry.target = target;
     }
     if (!entry || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) {
+      // The explicit draft choice belongs to the card in this window.
+      // No old grant, pending action or playback follows a new installation.
+      const draft = entry?.draft === true;
       if (entry) stop(entry, 'lost');
       const generation = entry?.snapshot.generation || 0;
-      entry = { target, snapshot: Object.freeze({ ...EMPTY, generation, localOnly: target.localOnly }),
-        expires: 0, wire: null, testing: false, parked: false };
+      entry = { target, snapshot: Object.freeze({ ...EMPTY, generation, localOnly: target.localOnly, reason: draft ? 'view' : '' }),
+        expires: 0, wire: null, testing: false, draft, parked: draft };
       entries.set(target.id, entry);
     }
     entry.target = target;
@@ -381,7 +401,9 @@ export function createCardController({
     }
     if (target.localOnly) syncLocal(entry);
     else if (target.status.capabilities.controllerLease === 1 && wireInfo(target.status.controller)) {
-      report(entry, target.status.controller);
+      report(entry, target.status.controller, target.status.ok !== false);
+      if (heartbeatDue && target.status.ok !== false && target.status.controller === entry.wire
+        && valid(target, entry)) void renew(target.id);
       // A lost reply is not proof of a restart. Only a fresh report of
       // that same live grant can resume its deferred heartbeat.
       if (entry.activation?.unknownAt && entry.activation.unknownAt !== target.status
@@ -389,7 +411,7 @@ export function createCardController({
         && target.status.controller.generation === entry.wire?.generation && valid(target, entry)) resumeActivation(entry);
     }
     else {
-      if (entry.snapshot.state === 'owned') stop(entry, 'lost');
+      if (entry.snapshot.state === 'owned' || (entry.flight && entry.token?.opening)) stop(entry, 'lost');
       publish(entry, { state: 'busy', busy: true, message: MESSAGES['controller-unconfirmed'] });
     }
   }
@@ -447,7 +469,7 @@ export function createCardController({
     }
     keys.delete(target.key);
     if (keys.size) {
-      entry.expected = { keys, until, config, operationGeneration: link.operationGeneration };
+      entry.expected = { keys, until, config, layout: path === '/api/projects/commit', operationGeneration: link.operationGeneration };
       noteLocalSave(entry, target, config ? { replaced: target.key } : { required: [...keys][0] });
     }
   }
@@ -473,6 +495,14 @@ export function createCardController({
   }
   function received(event) {
     if (retired) return;
+    if (event.data?.kind === 'pattern-ask') {
+      if (event.data.owner === tabId) void yieldPattern(event.data);
+      return;
+    }
+    if (event.data?.kind === 'pattern-answer') {
+      if (patternRequest?.nonce === event.data.nonce) patternRequest.finish(event.data);
+      return;
+    }
     const id = event?.data?.id || (event?.key?.startsWith(PREFIX) ? event.key.slice(PREFIX.length)
       : event?.key?.startsWith(SAVED) ? event.key.slice(SAVED.length)
       : event?.key?.startsWith(RETIRED) ? event.key.slice(RETIRED.length) : '');
@@ -494,6 +524,7 @@ export function createCardController({
   function pageHide() {
     if (retired) return;
     retired = true;
+    patternRequest?.finish();
     for (const entry of entries.values()) {
       const { target, wire, snapshot } = entry;
       const pending = entry.expected?.until > now() ? entry.expected : null;
@@ -556,6 +587,32 @@ export function createCardController({
     const entry = entries.get(target?.id);
     return valid(target, entry) && allowedDuringRestart(target, entry, route);
   }
+  // A 3500 card can name a rival stream, but cannot retire the browser's
+  // editor grant. Remember that loss across Layout and Patterns remounts.
+  function watchEditorStream({ cardId, bootId, host }) {
+    const entry = entries.get(cardId);
+    const target = entry?.target;
+    if (!target?.localOnly || selected !== cardId || target.transport !== 'direct' || target.bootId !== bootId
+      || target.host !== normalizeCardHost(host) || !valid(target, entry)) return null;
+    const visit = selectionVersion;
+    const generation = entry.snapshot.generation;
+    return owner => {
+      if (!owner?.otherWindow || !owner.streamWindow || owner.cardId !== cardId || owner.bootId !== bootId
+        || selected !== cardId || visit !== selectionVersion || entries.get(cardId) !== entry
+        || target.host !== entry.target.host || target.transport !== entry.target.transport
+        || generation !== entry.snapshot.generation || !valid(target, entry)
+        || !['tap', 'take'].includes(entry.snapshot.reason) || entry.snapshot.busy || entry.testing
+        || entry.activation || entry.layoutCommit || entry.commands || entry.expected?.until > now() || entry.restarting
+        || entry.groupSignal?.aborted === false || entry.groupDispatches?.size || entry.interruptedUntil > now()
+        || (entry.flight && entry.action !== 'renew') || blocked(cardId, true)) return;
+      // As on pagehide, retire only this exact record. A different tab's
+      // newer grant is never overwritten, even if the browser lock is busy.
+      try {
+        storage.setItem(RETIRED + cardId, JSON.stringify({ owner: tabId, bootId, generation: entry.wire.generation }));
+      } catch { /* The original grant will expire. */ }
+      stop(entry, 'lost', 'Another Studio window took the lights. Take control to play here.');
+    };
+  }
   function resumeActivation(entry) {
     const due = entry.activation.due;
     entry.activation = null;
@@ -567,7 +624,7 @@ export function createCardController({
   function holdLayoutCommit(link, generation, body, signal) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
-    if (entry?.layoutCommit) throw failed('controller-busy');
+    if (entry?.layoutCommit || (entry?.flight && !target.localOnly)) throw failed('controller-busy');
     if (!valid(target, entry) || entry.expected || entry.activation || entry.testing || entry.snapshot.busy || selected !== target.id
       || !confirmedConfig(target) || link.validatedBootId !== target.bootId || !supportsExactCardWrites(target.status)
       || !target.head || !target.status.projectFingerprint
@@ -617,6 +674,7 @@ export function createCardController({
         return;
       }
       accepted(link, generation, '/api/projects/commit', body, receipt);
+      if (entry.expected && pending.due) entry.expected.due = true;
       if (advanced) observe(current);
     };
   }
@@ -728,6 +786,94 @@ export function createCardController({
     };
     return locks?.request ? locks.request(key, { ifAvailable: true }, lock => lock ? change() : denied('controller-busy')) : change();
   }
+  // A ripple may have started on another member before this card sends
+  // anything. Defer automatic yield only, never extend or renew the grant.
+  function deferPatternHandoff(id, generation) {
+    const entry = entries.get(id);
+    if (!entry?.target.localOnly || entry.snapshot.generation !== generation || !valid(entry.target, entry)) return;
+    const pending = entry.groupDispatches ||= new Set();
+    const done = () => pending.delete(done);
+    pending.add(done);
+    return done;
+  }
+  // Only another window sharing this browser's exact local grant can
+  // consent. Public labels and the card's stream metadata prove no such thing.
+  function idlePattern(entry, target, until) {
+    return !retired && broadcast && locks?.request && target?.localOnly && target.transport === 'direct'
+      && selected === target.id && entries.get(target.id) === entry && entry.target.key === target.key
+      && entry.target.host === target.host && entry.target.transport === target.transport
+      && until > now() && until <= now() + PATTERN_WINDOW && !currentCardSwitch()
+      && !entry.draft && !entry.restarting && !entry.testing && !entry.snapshot.busy && !entry.snapshot.recheck
+      && !entry.activation && !entry.commands && !entry.layoutCommit && !entry.expected
+      && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && !entry.snapshot.rejoinable
+      && !entry.groupDispatches?.size && entry.groupSignal?.aborted !== false && supportsExactCardWrites(entry.target.status)
+      && !entry.target.status.controller && !entry.target.status.wifi?.networkBindingsPending
+      && entry.target.status.playbackReady !== false && confirmedConfig(entry.target);
+  }
+  async function yieldPattern(ask) {
+    const entry = entries.get(ask.id);
+    const target = entry?.target;
+    const visit = selectionVersion;
+    const mayYield = () => idlePattern(entry, target, ask.until) && visit === selectionVersion
+      && ask.binding === target.key && ask.host === target.host && !entry.flight
+      && ['tap', 'take'].includes(entry.snapshot.reason) && entry.wire?.generation === ask.generation
+      && valid(target, entry);
+    let released;
+    try {
+      if (mayYield()) {
+        // Check again inside the same lock used for takes and writes. The
+        // message itself carries no authority and cannot overwrite a lease.
+        const reply = await localChange(target, { action: 'release', expectedGeneration: ask.generation }, mayYield, now());
+        if (reply.ok) {
+          released = reply.controller.generation;
+          if (entries.get(ask.id) === entry && entry.wire?.generation === ask.generation) {
+            stop(entry, 'lost');
+            syncLocal(entry);
+          }
+        }
+      }
+    } catch { /* Refuse if the browser cannot coordinate the two windows. */ }
+    try { broadcast?.postMessage({ kind: 'pattern-answer', nonce: ask.nonce, released }); }
+    catch { /* The requester has a short deadline. */ }
+  }
+  async function receivePattern(entry, target, link, choice) {
+    const { event, projectId, installation, paired } = choice;
+    const visit = selectionVersion, generation = entry.snapshot.generation;
+    const until = now() + PATTERN_WINDOW;
+    const current = () => idlePattern(entry, target, until) && visit === selectionVersion
+      && entry.snapshot.generation === generation && !events.document?.hidden && events.document?.hasFocus?.()
+      && choice.current?.() === true;
+    if (!event?.isTrusted || event.type !== 'click' || !current() || entry.flight || entry.snapshot.state !== 'other'
+      || (entry.parked && entry.snapshot.reason !== 'lost') || link.validatedBootId !== target.bootId
+      || link.expectedCard?.id !== target.id || paired?.id !== target.id || paired.pickerSelectionId !== link.expectedCard.pickerSelectionId
+      || link.missedPings || link.cardBlank || ['pending', 'recovering'].includes(link.activity)
+      || !installation?.projectFingerprint || !cardHoldsDesign({ installation, projectId, readiness: target.status, cardId: target.id })) {
+      return denied('controller-held');
+    }
+    const observed = entry.wire;
+    const holder = readLocal(target);
+    if (!holder || holder.busy || holder.owner === tabId || holder.owner !== observed?.owner
+      || holder.generation !== observed.generation || needsLocalRead(target, holder)) return denied('controller-changed');
+    const ask = { kind: 'pattern-ask', nonce: nonce(), owner: holder.owner, id: target.id,
+      binding: target.key, host: target.host, generation: holder.generation, until };
+    patternRequest?.finish();
+    const answer = await new Promise(resolve => {
+      const timer = setTimeout(() => finish(), PATTERN_WINDOW);
+      const finish = reply => {
+        clearTimeout(timer);
+        if (patternRequest?.nonce === ask.nonce) patternRequest = null;
+        resolve(reply);
+      };
+      patternRequest = { nonce: ask.nonce, finish };
+      try { broadcast.postMessage(ask); } catch { finish(); }
+    });
+    // Require both an affirmative reply and the exact released generation.
+    // A vanished owner, a natural expiry, or a later claim is never consent.
+    if (!current() || entry.flight || answer?.released !== ((ask.generation + 1) >>> 0)) return denied('controller-held');
+    syncLocal(entry);
+    if (!current() || entry.wire?.active || entry.wire?.generation !== answer.released) return denied('controller-changed');
+    return run(entry, 'claim', { screen: 'Patterns', editCurrent: current, patternHandoff: true });
+  }
   async function change(entry, action, options) {
     const target = entry.target;
     const token = { rejoin: !!options.rejoin };
@@ -741,6 +887,9 @@ export function createCardController({
     const body = { action, cardId: target.id, bootId: target.bootId, expectedProjectHead: target.head,
       controllerId, expectedGeneration: entry.wire.generation, label: ownLabel + suffix, screen: short(options.screen) || 'Studio',
       ...(action === 'renew' ? { busy: !!entry.testing, source: options.clearSource ? '' : caption(before.source) } : {}) };
+    if (opening && !target.localOnly) token.opening = {
+      generation: ((body.expectedGeneration + 1) >>> 0) || 1, label: body.label, screen: body.screen,
+    };
     entry.token = token;
     entry.expectedGeneration = body.expectedGeneration;
     const current = () => entry.token === token && entries.get(target.id) === entry && !options.signal?.aborted;
@@ -751,15 +900,29 @@ export function createCardController({
         && (!options.rejoin || (!blocked(target.id, true) && currentCardSwitch()?.cardId !== target.id));
       reply = await (target.localOnly ? localChange(target, body, canCommit, start) : post(target, body, options));
     } catch { reply = denied('controller-unconfirmed'); }
+    if (options.patternHandoff && reply?.ok && (!current() || !options.editCurrent())) {
+      // The tab can be hidden while the lock result is being delivered.
+      // Retire only this unconsumed local grant. A later owner never loses it.
+      try {
+        await localChange(target, { action: 'release', expectedGeneration: reply.controller.generation },
+          () => entry.token === token && !retired, now());
+      } catch { /* Never adopt it. The local record expires even if storage closes. */ }
+      reply = denied('controller-changed');
+    }
     if (entry.token !== token) return denied('controller-changed');
     // A different selection can cancel an edit while Chrome grants the
     // lock. Leave the original, unextended lease alone in that case.
     if (!reply?.ok && options.editCurrent && !options.editCurrent() && valid(target, entry)) return denied('controller-changed');
     const info = reply?.controller;
-    const validResponse = reply?.ok === true && reply.cardId === target.id && reply.bootId === target.bootId && wireInfo(info)
+    const exactReply = reply?.ok === true && reply.cardId === target.id && reply.bootId === target.bootId && wireInfo(info);
+    const expires = exactReply && info.active
+      ? Math.min(start + Math.min(TTL, info.expiresInMs), token.reportedUntil ?? Infinity) : 0;
+    const validResponse = exactReply
       && (action === 'release' ? !info.active : info.active)
       && (action === 'renew' ? info.generation === body.expectedGeneration : later(info.generation, body.expectedGeneration))
-      && (action === 'release' || start + Math.min(TTL, info.expiresInMs) > now());
+      && (!token.opening || info.generation === token.opening.generation)
+      && (token.reportedUntil == null || matchesOpening(token.opening, info))
+      && (action === 'release' || expires > now());
     if (!current() || !validResponse) {
       const error = denied(reply?.reason || 'controller-unconfirmed');
       // The card can begin a job between showing Release and receiving
@@ -786,6 +949,7 @@ export function createCardController({
     if (!target.localOnly && target.key === entry.target.key) record(target, info);
     if (opening) {
       entry.freeAtClaim = freeAtClaim === entry.observed ? freeAtClaim : null;
+      entry.draft = false;
       entry.fetchImpl = options.fetchImpl;
       entry.lastUse = now();
     }
@@ -798,9 +962,9 @@ export function createCardController({
       }
       return { ok: true };
     }
-    entry.expires = start + Math.min(TTL, info.expiresInMs);
+    entry.expires = expires;
     entry.parked = false;
-    const reason = action === 'take' || options.take ? 'take' : options.group ? 'group'
+    const reason = options.patternHandoff ? 'handoff' : action === 'take' || options.take ? 'take' : options.group ? 'group'
       : options.test ? 'test' : options.save ? 'save' : 'tap';
     // An acknowledged picture may have changed during this renewal. The
     // reply extends the grant, never the life of the older screen or caption.
@@ -811,8 +975,14 @@ export function createCardController({
     plan(entry);
     return { ok: true };
   }
+  // Firmware checks the offline head on every controller request. Once a
+  // commit is sent the old head may already be stale, and the receipt alone
+  // cannot authorize its replacement. Keep the original lease deadline.
+  function controllerHold(entry) {
+    return entry.activation || (!entry.target.localOnly && (entry.layoutCommit || (entry.expected?.layout && entry.expected)));
+  }
   function run(entry, action, options = {}) {
-    if (entry.activation) return Promise.resolve(denied('controller-busy'));
+    if (controllerHold(entry)) return Promise.resolve(denied('controller-busy'));
     entry.action = action;
     entry.group = !!options.group;
     const pending = change(entry, action, options).finally(() => { if (entry.flight === pending) entry.flight = null; });
@@ -827,6 +997,7 @@ export function createCardController({
     const entry = entries.get(target.id);
     if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
     if (entry.activation) return denied('controller-busy');
+    if (options.patternChoice) return receivePattern(entry, target, link, options.patternChoice);
     const { rejoin } = options;
     if (rejoin && (!options.group || options.take || entry.flight || !entry.parked
       || !entry.snapshot.rejoinable || rejoin.id !== target.id || entry.target.host !== target.host
@@ -847,7 +1018,7 @@ export function createCardController({
         if (!result.ok || !editCurrent() || !valid(target, entry)) return denied('controller-changed');
       }
       entry.expiresAway = 0;
-      if (options.editor && ['group', 'test', 'save'].includes(entry.snapshot.reason)) {
+      if (options.editor && ['group', 'test', 'save', 'handoff'].includes(entry.snapshot.reason)) {
         publish(entry, { screen: short(options.screen) || 'Studio', source: '', lastActionAt: now(), reason: 'tap' });
       }
       return { ok: true };
@@ -887,8 +1058,9 @@ export function createCardController({
       return denied('controller-changed');
     }
     if (entry.flight) return entry.flight;
-    if (entry.activation) {
-      entry.activation.due = true;
+    const hold = controllerHold(entry);
+    if (hold) {
+      hold.due = true;
       plan(entry);
       return denied('controller-busy');
     }
@@ -928,7 +1100,7 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) return denied('controller-required');
     if (entry.flight) await entry.flight;
-    if (!valid(target, entry) || entry.activation) return denied('controller-changed');
+    if (!valid(target, entry) || controllerHold(entry)) return denied('controller-changed');
     entry.testing = !!active;
     return run(entry, 'renew', { screen, clearSource: true, fetchImpl: entry.fetchImpl });
   }
@@ -953,6 +1125,7 @@ export function createCardController({
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!entry || entry.snapshot.state === 'owned' || entry.flight) return;
+    entry.draft = true;
     entry.parked = true;
     publish(entry, { state: 'view', reason: 'view', rejoinable: false, message: '' });
   }
@@ -966,6 +1139,7 @@ export function createCardController({
     return ownLabel;
   }
   function close() {
+    patternRequest?.finish();
     events?.removeEventListener?.('pagehide', pageHide, true);
     events?.removeEventListener?.('pageshow', pageShow);
     events?.removeEventListener?.('storage', received);
@@ -983,8 +1157,8 @@ export function createCardController({
     return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
-  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
-    sight, rows, version: () => revision, hasRows: () => seen.size > 0,
+  return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
+    sight, rows, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
 }
@@ -1001,8 +1175,10 @@ export const controllerListVersion = () => registry().version();
 export const hasControllerRows = () => registry().hasRows();
 export const requestCardControl = (link, options) => registry().request(link, options);
 export const canControlCard = link => registry().canControl(link);
+export const watchEditorStream = authority => authority && shared?.watchEditorStream(authority);
 export const cardControllerHeaders = link => registry().headers(link);
 export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);
+export const deferPatternHandoff = (id, generation) => registry().deferPatternHandoff(id, generation);
 export const setCardControllerTest = (link, active, screen) => registry().setTest(link, active, screen);
 export function releaseCardControl(link, options) {
   // A room can roll back its provisional grants. Only the explicit Release
@@ -1063,7 +1239,8 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
   const generation = cardControlGeneration(target.id);
   const activation = !target.localOnly && route === '/api/wiring/activate';
   const setup = route === '/api/config' && firstSetup(target);
-  const renewing = (activation || setup) && registry().renewing(target.id);
+  const layout = !target.localOnly && route === '/api/projects/commit';
+  const renewing = (activation || setup || layout) && registry().renewing(target.id);
   if (renewing) await renewing;
   const headers = registry().headers(link, { layoutRead, route });
   const verify = current => {

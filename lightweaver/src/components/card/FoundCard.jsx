@@ -25,6 +25,7 @@ export function FoundCard({ card, find, onUpdate }) {
   const name = (empty ? piece?.item?.title : piece?.name) || '';
   const mine = find.chosen?.card.id === card.id ? find.chosen : null;
   const busy = Boolean(mine?.busy);
+  const openFound = () => find.act(card, 'openPiece', { foundProject: true });
   const items = [
     ...(find.starter ? [] : [openDesign(find.project)]),
     ...find.pieces.filter(item => (item.raw?.embeddedProjectId || item.raw?.project?.id) !== find.project?.id || find.starter),
@@ -54,7 +55,7 @@ export function FoundCard({ card, find, onUpdate }) {
       <>
         <p role="alert">Studio has no saved copy of {name || 'the piece on this card'}. Open it first to keep it. If you replace it now, it is gone.</p>
         <div className="found-card-actions">
-          <button type="button" className="btn primary" onClick={() => find.act(card, 'openPiece')}>Open {name || 'it'} first</button>
+          <button type="button" className="btn primary" onClick={openFound}>Open {name || 'it'} first</button>
           <button type="button" className="btn" onClick={() => find.act(card, mine.action, ...(mine.args || []), { withoutCopy: true })}>Go on without a copy</button>
         </div>
       </>
@@ -87,7 +88,7 @@ export function FoundCard({ card, find, onUpdate }) {
   } else {
     body = (
       <div className="found-card-actions">
-        <button type="button" className="btn primary" data-testid="found-card-open" onClick={() => find.act(card, 'openPiece')}>Open {name || 'it'}</button>
+        <button type="button" className="btn primary" data-testid="found-card-open" onClick={openFound}>Open {name || 'it'}</button>
         <button type="button" className="btn" data-testid="found-card-another" onClick={() => setStep('pick')}>Put another piece on this card</button>
         <button type="button" className="btn" data-testid="found-card-new" onClick={() => find.act(card, 'newPiece')}>Create a new piece</button>
       </div>

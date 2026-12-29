@@ -524,7 +524,13 @@ test('a different card at the remembered address cannot replace the paired card'
     await expect(other).toContainText('Found Matrix piece');
     await expect(other.getByRole('button')).toHaveText(['Open Matrix piece', 'Put another piece on this card', 'Create a new piece']);
     await expect(page.getByTestId('setup-active-task')).not.toContainText(/lw-|\d+\.\d+\.\d+\.\d+/);
-    await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeInViewport();
+    // A longer card name must leave the whole Stop action above the fixed footer.
+    const stop = page.getByRole('button', { name: 'Stop and open connection options' });
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => stop.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 4));
+    })).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.screenshot({ path: info.outputPath('still-looking-narrow.png') });
     // The way to another card is there while the search still runs.

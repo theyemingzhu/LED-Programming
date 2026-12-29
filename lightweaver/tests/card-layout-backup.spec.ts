@@ -266,6 +266,7 @@ for (const [mode, name] of [
   ['normal', 'saving in Patterns updates the offline layout for the next browser with one config write'],
   ['edit', 'edits while saving the offline layout stay unsaved'],
   ['lost', 'one lost final layout read recovers after saving in Patterns without rewriting'],
+  ['warming', 'a verified restart can report the new project before it is ready to save the offline copy'],
   ['stalled', 'a stalled verification GET recovers the exact offline copy before the save expires'],
   ['refused', 'a refused final read warns about the unverified offline layout without rewriting'],
   ['status', 'a status poll sees the new layout before the exact commit reply in Patterns'],
@@ -273,7 +274,7 @@ for (const [mode, name] of [
   const editWhileSaving = mode === 'edit';
   const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
   const earlyStatus = mode === 'status';
-  const exact = earlyStatus || mode === 'lost' || mode === 'stalled' || mode === 'refused';
+  const exact = earlyStatus || mode === 'lost' || mode === 'warming' || mode === 'stalled' || mode === 'refused';
   if (exact) Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500 });
   await card.install(page);
   await page.addInitScript(({ id, firmwareVersion, buildId, exact }) => {
@@ -317,6 +318,23 @@ for (const [mode, name] of [
   const beforeCommits = commits();
   const firstBoot = card.state.bootId;
   const start = card.requests.length;
+  const readiness: boolean[] = [];
+  if (mode === 'warming') {
+    // Pin the existing 1.5 s startup phase to the first returned firmware
+    // report. Slower runners can otherwise miss that whole interval.
+    let returned = false;
+    page.on('response', async response => {
+      const path = new URL(response.url()).pathname;
+      if (!response.ok() || !['/api/status', '/api/firmware-info'].includes(path)) return;
+      const state = await response.json().catch(() => null);
+      if (!state?.bootId || state.bootId === firstBoot || state.bootId !== card.state.bootId) return;
+      if (path === '/api/firmware-info' && !returned) {
+        returned = true;
+        Object.assign(card.state, { bootingUntil: Date.now() + 1_500 });
+      }
+      if (returned && path === '/api/status') readiness.push(state.commandReady);
+    });
+  }
   let committedHead = '';
   const checks: string[] = [];
   let releaseRefresh: (() => void) | undefined;
@@ -406,6 +424,10 @@ for (const [mode, name] of [
       expect(await warned()).toBe(false);
     }
     expect(card.state.bootId).not.toBe(firstBoot);
+    if (mode === 'warming') {
+      expect(readiness).toContain(false);
+      expect(readiness.slice(readiness.indexOf(false) + 1)).toContain(true);
+    }
     const posts = card.requests.slice(start).filter(r => r.method === 'POST');
     expect(posts.filter(r => r.path === '/api/reboot')).toHaveLength(1);
     expect(posts.find(r => r.path === '/api/projects/commit')?.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
@@ -413,6 +435,18 @@ for (const [mode, name] of [
     expect(checks).toHaveLength(mode === 'lost' || mode === 'stalled' ? 2 : 1);
     expect(commits() - beforeCommits).toBe(1);
     if (mode === 'refused') {
+      await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+      const log = page.getByTestId('card-action-text');
+      await expect(log).toBeVisible();
+      const receipts = (await log.inputValue()).split('\n');
+      const stored = receipts.filter(line => line.includes(' · save · ok · ') && line.endsWith(' · stored')).at(-1);
+      const number = stored?.match(/#\d+ ·/)?.[0];
+      expect(number).toBeTruthy();
+      const copy = receipts.filter(line => number && line.includes(number) && line.includes(' · save · layout · '));
+      expect(copy).toHaveLength(1);
+      expect(copy[0]).toContain('Playback saved. Offline layout · request refused · reading the copy back');
+      for (const secret of [MATRIX_CARD_ID, MATRIX_PROJECT_ID, firstBoot, committedHead]) expect(copy[0]).not.toContain(secret);
+      expect(commits() - beforeCommits).toBe(1);
       expect(writes()).toBe(before + 1);
       return;
     }

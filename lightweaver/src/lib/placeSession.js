@@ -28,10 +28,11 @@
 // thing this module must not touch.
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
 import { cardNameFromId } from './cardDiscoveryHints.js';
+import { reportsEmptyCardName } from './cardNameRules.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { withControllerHeaders } from './cardController.js';
-import { currentPlaceSummary, reservePlaceControls, roomReadback } from './placeController.js';
+import { currentPlaceSummary, reservePlaceControls, roomReadback, withPlaceDispatch } from './placeController.js';
 import { noteCardAction } from './cardActionTrail.js';
 import { actionTarget } from './editorTrail.js';
 
@@ -147,6 +148,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     name: text(artwork.name),
     ...(typeof status?.cardName === 'string' && status.cardName.trim()
       && { cardName: status.cardName.trim(), cardNameSupported: status.cardNameSupported === true }),
+    ...(reportsEmptyCardName(status, text(artwork.cardId), text(status?.bootId))
+      && { cardNameSupported: true, cardNameCleared: true }),
     cardId: text(artwork.cardId),
     host,
     reachable: true,
@@ -455,7 +458,7 @@ export async function sendToAll(pieces, action, {
   const sentAt = [];
   const accepted = new Set();
   const verified = new Set();
-  const settled = await Promise.allSettled(pieces.map(async piece => {
+  const dispatch = () => Promise.allSettled(pieces.map(async piece => {
     const refusal = reservation.failures.get(piece.artworkId);
     if (refusal) return refusal;
     if (reservation.stopped) return { status: 'ready' };
@@ -513,6 +516,8 @@ export async function sendToAll(pieces, action, {
     try { confirm?.(); } catch { /* The card already confirmed the change. */ }
     return { status: 'changed' };
   }));
+  // Ripple and scene runs already hold the whole room across individual sends.
+  const settled = await (pieces.length > 1 ? withPlaceDispatch(reservation, dispatch) : dispatch());
   const results = settled.map((entry, index) => {
     const base = { artworkId: pieces[index].artworkId, name: pieces[index].name };
     if (actionId && (entry.status === 'rejected' || (entry.value.status !== 'changed' && !entry.value.readback))) {
@@ -687,7 +692,7 @@ export function sceneActions(scene, pieces) {
 // does not have. skipped: nothing to do on this piece.
 export async function recallScene(scene, pieces, options = {}) {
   const { plans, problems } = sceneActions(scene, pieces);
-  const sent = await Promise.all(plans.map(async ({ piece, actions }) => {
+  const dispatch = () => Promise.all(plans.map(async ({ piece, actions }) => {
     const base = { artworkId: piece.artworkId, name: piece.name, actions: [] };
     const refusal = options.reservation?.failures.get(piece.artworkId);
     if (refusal) return { ...base, ...refusal };
@@ -701,6 +706,7 @@ export async function recallScene(scene, pieces, options = {}) {
     if (missing) return { ...base, status: base.actions.length ? 'partial' : 'skipped', lookName: missing.lookName };
     return { ...base, status: actions.length ? 'changed' : 'skipped' };
   }));
+  const sent = await (pieces.length > 1 ? withPlaceDispatch(options.reservation, dispatch) : dispatch());
   const byId = new Map(sent.map(result => [result.artworkId, result]));
   const unreached = new Map(problems.filter(problem => problem.kind === 'not-reached').map(problem => [problem.artworkId, problem]));
   // One result per piece the scene names, in the scene's order.

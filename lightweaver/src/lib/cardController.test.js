@@ -41,6 +41,53 @@ function bench(overrides = {}) {
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
 
+test('only the old named stream can retire its own current browser-only editor grant', async () => {
+  const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
+  const proof = { cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'another-window' };
+  const authority = { ...target.readiness, host: target.host };
+  const memory = storage(), a = bench({ storage: memory });
+  a.select(target);
+  assert.ok((await a.request(target, { editor: true })).ok);
+  const old = a.watchEditorStream(authority);
+  for (const changed of [{ streamWindow: '' }, { otherWindow: false }, { cardId: sky }, { bootId: 'second' }]) {
+    old({ ...proof, ...changed });
+    assert.ok(a.canControl(target));
+  }
+  a.select(null);
+  a.select(target);
+  old(proof);
+  assert.ok(a.canControl(target), 'a late answer cannot follow a switch and return');
+  const earlier = a.watchEditorStream(authority);
+  await a.release(target);
+  assert.ok((await a.request(target, { take: true })).ok);
+  earlier(proof);
+  assert.ok(a.canControl(target), 'a new grant must survive');
+  const current = a.watchEditorStream(authority);
+  const b = bench({ storage: memory, tabId: 'b' });
+  b.select(target);
+  assert.ok((await b.request(target, { take: true })).ok);
+  current(proof);
+  a.observe(target);
+  assert.equal(a.get(spirit).state, 'other');
+  assert.ok(b.canControl(target), 'the new owner in the same browser is not affected');
+  assert.equal(a.sent.length + b.sent.length, 0);
+});
+
+test('a rival frame report cannot release a firmware lease, a group, a light test or a write', async () => {
+  for (const mode of ['firmware', 'group', 'test', 'saving']) {
+    const c = bench();
+    const target = mode === 'firmware' ? link() : link(status(sky, { capabilities: {}, controller: undefined }));
+    c.select(target);
+    assert.ok((await c.request(target, { group: mode === 'group' })).ok);
+    const watch = c.watchEditorStream({ ...target.readiness, host: target.host });
+    if (mode === 'test') assert.ok((await c.setTest(target, true)).ok);
+    const done = mode === 'saving' ? c.holdCommand(target, c.get(sky).generation) : null;
+    watch?.({ cardId: sky, bootId: 'first', otherWindow: true, streamWindow: 'stage-pc' });
+    assert.ok(c.canControl(target), mode);
+    done?.();
+  }
+});
+
 test('a browser-only group rejoin claims only the free generation shown at release', async () => {
   const memory = storage();
   const a = bench({ storage: memory });
@@ -1635,6 +1682,46 @@ test('a combined read cannot excuse a foreign head, stale grant, another project
     c.select(current);
     assert.equal(c.canControl(current), false, JSON.stringify(option));
     assert.deepEqual(c.sent, []);
+  }
+});
+
+test('a layout commit fences the old heartbeat until the receipt and the same live lease agree', async () => {
+  for (const order of ['receipt first', 'status first', 'expired', 'rival']) {
+    const c = bench();
+    const before = { ...link(status(spirit, {
+      capabilities: { controllerLease: 1, exactWrites: { version: 1 }, ownerNoTouch: 1 },
+      buildId: 'controller-practice', buildNumber: 3500, firmwareVersion: '1.9.1', provisioningContractVersion: 1, outputReady: true,
+      runtimePhase: 'ready', knownGoodProject: true, commandReady: true, configValid: true,
+    })), operationGeneration: 7 };
+    c.select(before);
+    assert.ok((await c.request(before, { screen: 'Save' })).ok);
+    const next = 'b'.repeat(64);
+    const finish = c.holdLayoutCommit(before, c.get(spirit).generation, {
+      cardId: spirit, bootId: 'first', operationGeneration: 7, projectId: 'mandala', expectedHead: head, contentHash: next,
+    });
+    assert.equal(typeof finish, 'function');
+    // The card already has the new head. A heartbeat with the old one
+    // would get binding-changed even though the boot and owner never moved.
+    const after = { ...before, readiness: { ...before.readiness, projectHead: next,
+      controller: { ...free, active: true, generation: order === 'rival' ? 2 : 1, expiresInMs: 4500 } } };
+    c.advance(5000);
+    await c.renew(spirit);
+    assert.deepEqual(c.sent.map(r => r.action), ['claim'], 'before either answer');
+    const receipt = { ok: true, head: next, capabilityHeadAdvanced: true };
+    if (order === 'status first') c.observe(after);
+    else finish(receipt, before);
+    c.advance(5000);
+    await c.renew(spirit);
+    assert.deepEqual(c.sent.map(r => r.action), ['claim'], order);
+    if (order === 'expired') c.advance(5001);
+    if (order === 'status first') finish(receipt, after);
+    else c.observe(after);
+    if (c.renewing(spirit)) await c.renewing(spirit);
+    const safe = order === 'receipt first' || order === 'status first';
+    assert.equal(c.canControl(before), false);
+    assert.equal(c.canControl(after), safe, order);
+    assert.deepEqual(c.sent.slice(1).map(r => [r.action, r.expectedGeneration, r.expectedProjectHead]),
+      safe ? [['renew', 1, next]] : [], order);
   }
 });
 

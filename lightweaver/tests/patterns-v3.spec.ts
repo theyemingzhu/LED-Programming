@@ -2425,11 +2425,14 @@ test('an older card bridge points to the single Flash recovery action', async ({
     .filter((message: any) => message.type === 'control'))).toEqual([]);
 });
 
-test('a legacy bridge lifecycle change blocks the next pattern before sending it', async ({ page }) => {
+for (const directReturn of [false, true]) test(directReturn
+  ? 'a returning direct connection does not replay the blocked tap during legacy bridge recovery'
+  : 'a legacy bridge lifecycle change blocks the next pattern before sending it', async ({ page }) => {
   const controlRequests: Record<string, unknown>[] = [];
   const installedProject = createDefaultProject();
   installedProject.activePatternId = 'plasma';
   installedProject.pattern.activePatternId = 'plasma';
+  await page.route('http://lightweaver.local/**', route => route.abort());
   await pairReadyPatternCard(page, 'lw-01ea8a200014', '1.0.0', 'legacy-test-build', installedProject);
   const bridgeFixture = patternAuthorizationFixtures.get(page)!;
   await page.route('**/api/control', async route => {
@@ -2485,6 +2488,9 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
   await issueRegisteredPatternAuthorization(page);
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
+  // Registration uses the direct route. Remove that route during the bridge
+  // check so a five-second poll cannot silently answer for the card page.
+  await page.route('**/api/status', route => route.abort('connectionfailed'));
   await page.evaluate(async () => {
     const { acquireCardBridgeFromGesture } = await import('/src/lib/cardBridge.js');
     (window as any).__legacyBridgeAttempt = acquireCardBridgeFromGesture('lightweaver.local');
@@ -2507,12 +2513,14 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
     return {
       lifecycle: bridge.lifecycle, version: bridge.version, verified: bridge.verified,
       identity: bridge.identityVerified, ready: bridge.runtimePlaybackReady,
+      projectId: link.readiness?.projectId, fingerprint: link.readiness?.projectFingerprint,
       transport: link.transport, id: link.card?.id, boot: link.validatedBootId,
       command: Boolean(link.readiness?.commandReady),
     };
   });
   const ready = { verified: true, identity: true, ready: true, transport: 'bridge',
-    id: 'lw-01ea8a200014', boot: 'lw-01ea8a200014-boot', command: true };
+    id: 'lw-01ea8a200014', boot: 'lw-01ea8a200014-boot', command: true,
+    projectId: bridgeFixture.project.id, fingerprint: bridgeFixture.projectFingerprint };
   await expect.poll(bridgeState).toMatchObject({ ...ready, version: 1 });
   const { lifecycle } = await bridgeState();
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
@@ -2543,6 +2551,28 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
     await expect(page.getByRole('alert')).toContainText(/not ready for pattern commands|could not be verified/);
     await expect(page.getByRole('button', { name: 'Recover and verify card' })).toBeVisible();
     await noControl();
+    if (directReturn) {
+      // The paired direct link needs two fresh observations for the same
+      // boot. Its return must never replay the earlier unverified tap.
+      await page.evaluate(async (project) => {
+        const api = await import('/src/lib/cardLink.js');
+        const { host } = api.getCardLinkState();
+        const status = {
+          app: 'Lightweaver', provisioningContractVersion: 1,
+          cardId: 'lw-01ea8a200014', firmwareVersion: '1.0.0', buildId: 'legacy-test-build',
+          bootId: 'lw-01ea8a200014-boot', runtimePhase: 'ready', knownGoodProject: true,
+          commandReady: true, outputReady: true, playbackReady: true,
+          projectId: project.id, piece: { id: project.id }, projectRevision: 0,
+          projectFingerprint: project.fingerprint,
+        };
+        api.reportCardStatusEnvelope({ host, status, transport: 'direct' });
+        api.reportCardStatusEnvelope({ host, status: { ...status }, transport: 'direct' });
+      }, { id: bridgeFixture.project.id, fingerprint: bridgeFixture.projectFingerprint });
+      expect(await bridgeState()).toMatchObject({
+        ...ready, transport: 'direct', identity: false, ready: false, version: 0, lifecycle: lifecycle + 1,
+      });
+      await noControl();
+    }
   } finally {
     await page.evaluate(() => (window as any).__releaseLegacyFirmware());
   }

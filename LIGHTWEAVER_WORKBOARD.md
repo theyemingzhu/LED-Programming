@@ -9,6 +9,147 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Pattern changed during a pending save · 28 Dec, 19:23 PST · active
+
+PR #898. Hold the wiring reply for Aurora, then choose Ocean in another
+comp. Twice the practice card received Aurora. At 1e43517b it received
+only Ocean after the new quiet interval and reported Ocean on the next boot.
+The focused replay and all six related checks passed. Use
+`node scripts/lightweaver-dev.mjs quick latest` to repeat just that case.
+Verify the public build, five quiet saves, two reopens and linked playback
+on the real pair. The earlier physical run on 3520 saved cleanly only
+twice in five switches. The connected Tree copy lacks its original drawing.
+Keep the separate artwork file. No optical proof or Windows restart claim.
+
+### Save and restart under load · 28 Dec, 18:39 PST · active
+
+PR #898, codex/card-elements-and-active-controls. The first integrated
+checks at db90acff completed 22 jobs. GitHub spent 1,403 seconds fetching
+the repository on cloud shard 1. That job hit its 30 minute limit. No
+release claim. The full local record keeps first misses even after a retry.
+
+In the separate recovery branch a practice Guest search found the card
+after a delayed Allow. An interrupted color check required another look
+before accepting answers. Both failed on the earlier build and passed with
+the changes. A stale project version on a renewal was reproduced in a
+controller unit test. Confirm the linked swap and the separate layout copy.
+Use the checked-in browser test settings, including VITE_LW_TEST_SERVER,
+when sharing the isolated preview. Production omits the test LED markers.
+
+R969–989 in Guest on Studio 3521. The disconnected TEST preview stopped
+again after reload. Forge started it. GPIO 16 showed Ocean in front. Hide,
+show, clear and undo worked in the copy. No card writes. Next real route
+is still five quiet saves on both cards, then reopen and compare. The last
+confirmed playback was Ocean on Oxygen and Fire on Neon. Steel was offline.
+Do not erase, update or reset Oxygen. Never infer visible output from a reply.
+
+### Two independent discovery routes and continued saves · 28 Dec, 17:56 PST · active
+
+The old Find another card screen could throw before either USB or Wi-Fi
+started. Both browser reproductions failed, then passed with the same
+selectors in 9.5 s and 3 s. An interrupted preview saved its first offline
+layout after two matching reads and an empty project list. A separate
+lost renewal kept its stream and produced one automatic configuration
+save. Returning to an old window left a named rival in control until an
+explicit takeover. All are guarded engineering results, pending release.
+
+Tree in Guest R966–968 reopened TEST after a stopped preview and one
+reload. Preserve the original. Next required real check is five changes,
+five stored looks, matching backup and clean reopen. Do not infer the
+cause of an existing offline copy failure from a first-install repair.
+The two cards last reported Ocean on Oxygen and Fire on Neon.
+
+### First attempts on two real cards · 28 Dec, 17:23 PST · active
+
+Studio 3520, firmware 1.9.1 build 3500. R814–952. All five switches reached
+the chosen card. Oxygen stored Ocean and Plasma. Neon accepted Aurora and
+Ocean but stayed pending for 448 and 300 seconds. Neither had a recorded save.
+A deliberate manual save stored Fire. The fifth choice on Oxygen stored Fire
+but failed to confirm the offline layout. Ocean saved on retry. Keep both
+failures open until a fresh real switch, two minutes idle and a clean reopen
+all work on the first attempt.
+
+Studio 3521 Guest R953–965. The exported Tree opened without an account.
+Card showed a partial recorded count and the full 708-position drawing.
+The TEST preview stopped while editing its name. No card was connected.
+
+Release includes the setup and save changes with element names. Isolated
+browser checks covered a first install, edits during the save, four delayed
+or refused replies, comp hover and picture comparisons. Recheck in regular
+Chrome with no heavy tests running. A physical power cycle, two controlled
+Windows starts and LED observation remain unverified. Never erase Oxygen.
+
+### Group results and narrow recovery · 28 Dec, 16:14 PST · active
+
+R774–801, Studio 3520. Four first presses and four fresh reads matched.
+All chose Current sections. Tree on Oxygen held Ocean and Mandala on
+Neon held Aurora for 309 seconds. Both reported Fire 257 seconds after
+the final All press. These are device replies. No optical observation.
+
+R802–813. Oxygen opened playback as 12 straight strips twice. Card said
+“Studio and the card match.” The library drawing has 708 positions
+including 155 mirrored positions, with 553 addresses on four outputs.
+Keep the original intact and label partial playback clearly.
+
+The longer Tantalum label put Stop below the phone viewport twice.
+The compact result passed both discovery checks. The stronger 390 by
+844 test verifies the lower edge remains clickable above the footer.
+Check the integrated version before release.
+
+### First direct reinstall · 28 Dec, 15:51 PST · active
+
+Shipped — Studio build 3520, firmware build 3500 (#897, 9b756c07).
+Checked the public release record and staged files. In one regular Chrome
+tab, the approved Neon install verified the same ID and release over USB
+in 44 seconds. One Wi-Fi submission restored Mandala Test. No port
+reselection, retry or physical button. R736–772. Two earlier stops stay
+in the journal. Do not carry erase permission to another run.
+
+The artwork resumed Fire and the saved composition showed Ripple.
+All together read Fire on both before a press. Current sections returned
+two acceptances and two verifications. R774–779. Clarify the separate
+roles of the playing look and the saved composition, the USB result
+after setup and the completion labels. The physical lights are unseen.
+
+For #898, the hosted first run caught a 305 px tab and a Close button
+that moved when Release expired. The compiled checks on the repairs
+passed. A first read during recovery could revoke the retiring link.
+The two restart checks now pass, including a fast boot during a slow
+probe. The two trial checks passed without extending the deadline.
+Record the next hosted results and local first attempts separately.
+
+### Check the return after saving · 28 Dec, 15:08 PST · active
+
+With one shared project, even a completed save or manual Take control
+could leave a preview active on a return to the first card. The practice
+case sent five extra frames, then 22 on the repeat. The manual case sent
+19. Keep the display permission for this document separate from a pending
+save. Three browser tests now pass for a pending save, a completed save and
+control without an edit. Returning to the first card sent no extra
+frames or writes. The physical test still needs the public revision.
+
+### Element names and deliberate changes · 28 Dec, 15:00 PST · active
+
+Hardware is Oxygen (Tree) and Neon (Mandala Test). The last public
+observation was Studio 3519 and firmware 1.9.1 build 3500 on both.
+An exported Mandala Test reopened signed out. USB recovery is in #897.
+Only the confirmed Neon ID is in scope for the current install test.
+Read the live software and joined network again after the restart.
+Earlier destructive permission never applies to a later run.
+
+The next Studio change gives 118 different automatic names before
+Oxygen 2 and Neon 2. A deliberate pattern press can move the same
+installation between idle windows of one browser. Group actions block
+automatic transfer. Independent computers still need card support.
+
+Practice checks reproduced a cached name after a blank restart, two
+group interruptions and a silent save on a quick round trip between
+cards sharing one project. The repaired browser kept Ripple in the
+shared composition, sent nothing on return, previewed on a deliberate
+repeat and saved Plasma only on a new choice. One project stayed open.
+Run the integrated checks and verify on the public build. Physical
+light output remains unobserved.
+
 ### Restoring Neon · 28 Dec, 14:16 PST · active
 
 Studio 3519 opened Tree on Oxygen and Mandala Test on Neon. Both reported

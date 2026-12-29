@@ -97,14 +97,26 @@ One question before the install: "Is this card taking over for Tree, or is it a 
 | --- | --- |
 | Card software installed | The card, asked over the cable, names the exact release that was written |
 | Joined (network) | The card reports over the cable that it has an address on that network |
-| Loading (name) | The card reports back exactly the project that was sent, over Wi-Fi |
+| Loaded (name) | The card reports back exactly the project that was sent, over Wi-Fi |
 | Lights on | The card reports it is ready and is sending light. It cannot know that a strip is broken |
-| Added to your pieces | The library answered that the piece is saved |
+| Saved in your pieces | The library answered that the piece is saved |
 
-After the last line, a piece that had a card before carries on: Studio sends its last look
-and brightness, says so in one line, and offers "Start fresh instead" (`docs/owner-looks.md`,
-"Carrying on where it left off"). If the card does not take it, the piece plays its start
-look and nothing is said.
+Each row distinguishes waiting, work in progress, a pause and a confirmed result.
+After writing the last byte, Studio still needs a reply from the installed software.
+After a USB join, Card settings can say **USB checked during setup** for this card.
+That describes an earlier check. A new cable check takes precedence.
+
+After registration, Studio can restore the artwork's remembered look and level.
+A saved composition may differ from what the artwork is playing. For example, the
+Mandala Test project can keep Ripple while the Mandala artwork resumes Fire.
+The setup result names the artwork separately when its name differs from the
+project. A confirmed restore offers **Start fresh instead**. See [Owner looks](owner-looks.md).
+
+Studio checks the same card, boot, project revision and fingerprint before restoring.
+It can repeat discovery while waiting for the card. Once it attempts a playback
+command, an uncertain reply stops the sequence. The screen says that Studio could
+not confirm the remembered look. Check the card's live look before trying a new
+choice. An uncertain playback reply never calls for a second install.
 
 Before loading, Studio checks the card ID, software version, build and Wi-Fi
 address. A pending join must match the startup and join number seen during

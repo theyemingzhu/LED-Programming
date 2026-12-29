@@ -844,7 +844,7 @@ test('a strip pressed on the artwork lets go of the overlay, so Delete takes the
 
 const frameSaved = async (page: any) => (await overlaysSaved(page))[0].picture.frame;
 
-test('pointing at a picture plays it on the lights without saving anything; a click keeps it', async ({ page }) => {
+test('pointing at a picture previews it in Studio and a click keeps it', async ({ page }) => {
   await openArrange(page);
   await overlaysTab(page);
   const plain = await ledFills(page);

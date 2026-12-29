@@ -36,7 +36,7 @@ import { symmetryEchoes } from '../../../lib/symmetryTurns.js';
 import { requestSymmetryReveal, setSymmetryFocus, useMirrorEchoFocus, usePlacedLookPreview, useSymmetryFocus } from './mirrorEcho.js';
 import { placedLookFrame } from '../../../lib/placedLook.js';
 import { OverlayPickArea, OverlayPictures, PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
-import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
+import { createOverlayTrails, layoutOverlayFrames, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
 import { OverlayBar } from './OverlayBar.jsx';
 import { selectOverlay } from '../layers/overlayStore.js';
@@ -258,16 +258,20 @@ export function LayoutCanvas({
   // keeps that memory, and Live reads the same frame.
   const overlayTrailsRef = useRef(null);
   overlayTrailsRef.current ||= createOverlayTrails();
-  const overlayFrame = useMemo(
+  const comparing = overlayActive && overlayCanvas.showing !== overlayCanvas.placed;
+  const previewTrails = useMemo(() => comparing ? createOverlayTrails() : null, [comparing]);
+  const overlayFrames = useMemo(
     () => (overlayActive && overlayCanvas.showing.length
-      ? mixOverlays({
-        baseByStrip: patternFrame, overlays: overlayCanvas.showing, strips: hardware.filter(strip => !hidden[strip.id]),
+      ? layoutOverlayFrames({
+        baseByStrip: patternFrame, strips: hardware.filter(strip => !hidden[strip.id]),
+        placed: overlayCanvas.placed, showing: overlayCanvas.showing, previewTrails,
         t: placedTime, symmetry, grouping: overlayCanvas.grouping, trails: overlayTrailsRef.current,
         stripCurve: overlayCanvas.stripCurve,
       })
       : null),
-    [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, overlayCanvas.stripCurve, patternFrame, hardware, hidden, placedTime, symmetry],
+    [overlayActive, overlayCanvas.showing, overlayCanvas.placed, overlayCanvas.grouping, overlayCanvas.stripCurve, previewTrails, patternFrame, hardware, hidden, placedTime, symmetry],
   );
+  const overlayFrame = overlayFrames?.playing;
   // Paint live: the light drawn under the finger mixes over everything above,
   // as Add light, exactly as the take will play (lib/paintTake.js).
   const paint = usePaintLive();
@@ -304,7 +308,7 @@ export function LayoutCanvas({
   // Stage's sources (music, voice, room, breath) go on last, so the screen and the
   // strip get one frame. Where each light sits is measured once per drawing.
   const stagePlaceCache = useRef({ strips: null, places: [] });
-  const drawnFrame = compStage || paintFrame || placedFrame || overlayFrame || patternFrame;
+  const drawnFrame = compStage?.playing || paintFrame || placedFrame || overlayFrame || patternFrame;
   const stageFrame = useMemo(() => {
     if (!paintOn || !stageLightActive()) return drawnFrame;
     const cache = stagePlaceCache.current;
@@ -316,9 +320,12 @@ export function LayoutCanvas({
   }, [paintOn, paintNow, drawnFrame, paintStrips]);
   // A twin shows its source's colours, LED for LED in the same order.
   const arrangementFrame = useMemo(() => withTwinFrames(stageFrame, strips), [stageFrame, strips]);
-  // Wiring sends its own marker. Never feed it back to Arrange or the recorder.
+  // Wiring, comp hover and temporary overlay comparisons only replace the
+  // picture on screen. Keep them out of Arrange's live stream and the recorder.
   if (liveFrameRef) liveFrameRef.current = arrangementFrame;
-  const layoutPatternFrame = wirePicture || arrangementFrame;
+  const preview = compStage ? compStage.hover : !paintOn && overlayFrames?.preview;
+  const previewFrame = useMemo(() => preview ? withTwinFrames(preview, strips) : null, [preview, strips]);
+  const layoutPatternFrame = wirePicture || previewFrame || arrangementFrame;
   const {
     wireOverlayMode, visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
     svgWireGeometry, svgWireSource, svgWireMessage, activateSvgWirePort, cancelSvgWire,

@@ -83,7 +83,7 @@ export function PictureDrawer({ placed, suppressClickRef, onClose }) {
   const unrest = () => { window.clearTimeout(timer.current); setTrying(''); onTry(null); };
   const rest = (swatch, name) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { setTrying(onTry(swatch) ? `Playing ${name} on the artwork. Click to keep it.` : ''); }, REST_MS);
+    timer.current = window.setTimeout(() => { setTrying(onTry(swatch) ? `Previewing ${name} in Studio. Click to keep it.` : ''); }, REST_MS);
   };
   const latest = useRef(unrest);
   latest.current = unrest;

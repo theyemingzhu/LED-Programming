@@ -40,6 +40,7 @@ import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
+import { syncCardEditIntent } from '../lib/cardEditIntent.js';
 import { CardTabs, UPDATE_MARK } from '../components/card/CardTabs.jsx';
 import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
@@ -1264,6 +1265,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const commissioningActiveRef = useRef(commissioningActive);
   const installRouteRef = useRef('#screen=card&section=install');
   const [connectionCenterOpen, setConnectionCenterOpen] = useState(false);
+  const connectionCenterOpenRef = useRef(connectionCenterOpen);
+  connectionCenterOpenRef.current = connectionCenterOpen;
   const [updatePromptDismissed, setUpdatePromptDismissed] = useState({ cardId: '', build: null });
   // A direct invitation needs only the account. Don't touch a remembered
   // network or granted USB port while the Owner or recipient is signing in.
@@ -2041,6 +2044,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   useEffect(() => {
     if (!directCardControl) return;
     reportDirectCardStatus({
+      // Opening or closing the dialog alone must not replay an old poll.
+      backgroundWhileChoosing: connectionCenterOpenRef.current,
       connected: cardStatus.connected,
       // "checking" here means searching-while-not-connected: a disconnected
       // re-probe shows "Looking for the card…" again, while a routine poll on
@@ -2626,6 +2631,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     setConnectPanelIntent('manage-cards');
   }, [reconnectFromCardControl]);
   const summaryCardId = cardLink.card?.id || cardLink.readiness?.cardId || '';
+  useEffect(() => {
+    syncCardEditIntent(getCardLinkState());
+  }, [summaryCardId, cardLink.state, cardLink.readiness?.projectId, cardLink.readiness?.piece?.id]);
   const openAdvancedPattern = useCallback(pattern => {
     const intent = cardEditIntentForPattern(pattern);
     if (!intent) return;
@@ -2635,9 +2643,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     url.searchParams.delete(alternateKey);
     url.searchParams.set(intentKey, id);
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    syncCardEditIntent(cardLink, { fresh: true });
     setCardControlOpen(false);
     openCardSection('overview');
-  }, [openCardSection]);
+  }, [cardLink, openCardSection]);
   const clearBridgeResult = useCallback(outcome => {
     clearStoredBridgeResult();
     bridgeResultAcceptedRef.current = false;

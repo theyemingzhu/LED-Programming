@@ -47,9 +47,14 @@ export function registerEditorInput(screen) {
   };
   const inputs = ['pointerdown', 'pointerup', 'click', 'input', 'keydown'];
   for (const input of inputs) document.addEventListener(input, press, true);
+  const cancelHandoff = () => { if (gesture) gesture.leftWindow = true; };
+  document.addEventListener('visibilitychange', cancelHandoff);
+  globalThis.window?.addEventListener?.('blur', cancelHandoff);
   return () => {
     gesture = null;
     for (const input of inputs) document.removeEventListener(input, press, true);
+    document.removeEventListener('visibilitychange', cancelHandoff);
+    globalThis.window?.removeEventListener?.('blur', cancelHandoff);
   };
 }
 function recentGesture(cardId, projectId, screen) {
@@ -59,6 +64,23 @@ function recentGesture(cardId, projectId, screen) {
 
 export function hasEditorInput(cardId, projectId, screen) {
   return !gesture?.rename && recentGesture(cardId, projectId, screen);
+}
+
+// The request can outlive the button handler. No later input, route or
+// selection gets to inherit a different window's consent to this click.
+export function currentPatternPress(link, cardId, projectId) {
+  const press = gesture;
+  const binding = cardControlBinding(link);
+  return () => {
+    const now = getCardLinkState();
+    return press === gesture && !press?.leftWindow && hasEditorInput(cardId, projectId, 'pattern')
+      && editorIsCurrent(cardId, projectId, 'pattern', now) && !!binding && cardControlBinding(now) === binding
+      && !now.missedPings && !now.cardBlank && !['pending', 'recovering'].includes(now.activity)
+      && now.expectedCard?.id === cardId && now.validatedBootId === now.readiness?.bootId
+      && link.host === now.host && link.transport === now.transport
+      && link.disconnectGeneration === now.disconnectGeneration && link.operationGeneration === now.operationGeneration
+      && link.expectedCard?.pickerSelectionId === now.expectedCard?.pickerSelectionId;
+  };
 }
 
 // The title is outside both editors. Changing it may save under an existing

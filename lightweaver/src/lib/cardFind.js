@@ -242,7 +242,7 @@ export async function findAndConnectCard({
     if (active.handoffCorrelation && !active.handoffStationVerified) return;
     if (finishVerifiedBridge(active)) return winner;
     if (!expectedCardId) {
-      reportDirectCardStatus({ connected: true, host: probe.host, status: probe.readiness, card: probe.card });
+      reportDirectCardStatus({ connected: true, host: probe.host, status: probe.readiness, card: probe.card, exactHost });
       return finish(freshCardFound(probe.card, probe.host, 'direct', probe.readiness));
     }
     if (exactWritesRequired && !supportsExactCardWrites(probe.readiness)) {

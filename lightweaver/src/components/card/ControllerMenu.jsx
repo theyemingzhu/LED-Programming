@@ -137,7 +137,7 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview }
           {id && <div data-testid="controller-message" role="status">{message || control.message || (busy ? 'Wait for the save or test to finish.'
             : recheck ? 'Checking what the other window saved on this card…' : '')}</div>}
           {rows.filter(row => row.id !== id).map(row => (
-            <ControllerRow key={row.id} row={row} name={tabs.find(tab => tab.id === row.id)?.displayName} disabled={pending} />
+            <ControllerRow key={row.id} row={row} name={tabs.find(tab => tab.id === row.id)?.displayName} disabled={pending} keepHeight />
           ))}
         </div>, document.body)}
     </>

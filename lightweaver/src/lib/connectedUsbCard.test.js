@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectedUsbIdentity, captureConnectedUsb, protectsConnectedCard } from './connectedUsbCard.js';
+import { connectedUsbIdentity, captureConnectedUsb, protectsConnectedCard, verifiedSetupUsbId, connectedSetupUsbId } from './connectedUsbCard.js';
 
 const id = 'lw-aabbccddeeff';
 const other = 'lw-112233445566';
@@ -20,6 +20,31 @@ function inspection() {
   };
   return { port, hello, hardware, link };
 }
+
+test('setup records only the exact USB station reply and does not imply a live cable after the install reboot', () => {
+  const { port, hello, link } = inspection();
+  const session = { identity: hello };
+  const reply = { identity: hello, state: 'station', stationIp: '192.168.42.73' };
+  const active = captureConnectedUsb(link, { port, hello });
+  const setupId = verifiedSetupUsbId({ cardId: id }, session, reply);
+  assert.equal(setupId, id);
+  port.connected = false;
+  link.readiness.bootId = link.validatedBootId = 'after-install';
+  link.operationGeneration++;
+  assert.equal(connectedUsbIdentity(link, active), null);
+  assert.equal(connectedSetupUsbId(link, setupId), id);
+  for (const change of [
+    { state: 'disconnected' }, { card: { id: other } }, { expectedCard: { id: other } },
+    { readiness: { ...link.readiness, cardId: other } }, { validatedBootId: 'earlier' },
+    { missedPings: 1 }, { requiresStableRevalidation: true }, { handoffCorrelation: {} },
+  ]) assert.equal(connectedSetupUsbId({ ...link, ...change }, setupId), '');
+  for (const [expected, current, outcome] of [
+    [{ cardId: other }, session, reply], [{ cardId: id }, null, reply],
+    [{ cardId: id }, session, { ...reply, identity: { ...hello } }],
+    [{ cardId: id }, session, { ...reply, state: 'failed' }],
+    [{ cardId: id }, session, { ...reply, stationIp: '' }],
+  ]) assert.equal(verifiedSetupUsbId(expected, current, outcome), '');
+});
 
 test('the connected-card refusal names the matching runtime or freshly read chip', () => {
   const { link, port, hello, hardware } = inspection();

@@ -5,6 +5,7 @@ import { getCardLinkState } from './cardLink.js';
 import { cardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
 import { readCardStatusEnvelope } from './cardPushClient.js';
 import { cardSwitchPending } from './cardSwitch.js';
+import { editorLeads } from './editorControl.js';
 import { getLightsDirector } from './lightsDirector.js';
 
 // Layout and Patterns share this decision, even when one of them unmounts.
@@ -23,13 +24,48 @@ function changePause(id, next) {
   }
 }
 export function editorPaused(cardId, projectId) {
-  return Boolean(cardId && projectId && pauses.get(cardId)?.projectId === projectId);
+  const pause = pauses.get(cardId);
+  return Boolean(cardId && projectId && pause?.projectId === projectId && (!pause.current || pause.current()));
 }
 export function useEditorPaused(cardId, projectId) {
   return useSyncExternalStore(subscribeEditorPause, () => editorPaused(cardId, projectId), () => false);
 }
 export function resumeEditor(cardId, projectId) {
   if (editorPaused(cardId, projectId)) changePause(cardId, null);
+}
+
+// An edit to the same open composition on B replaces the picture A was
+// following. A's lease can still be valid on a quick return. Keep its
+// unsaved marker, but don't use that old press for B's picture or save.
+export function supersedeOtherEdits(edits, change, controlFor, previews = []) {
+  const shared = entry => entry.cardId !== change.cardId && entry.projectId === change.projectId
+    && entry.documentGeneration === change.documentGeneration;
+  function park({ cardId, projectId, generation }) {
+    const current = () => {
+      const control = controlFor(cardId);
+      return control.generation === generation && editorLeads(control);
+    };
+    if (!current()) return false;
+    if (!editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
+    return true;
+  }
+  for (const edit of edits) {
+    if (!shared(edit)) continue;
+    edit.superseded = true;
+    park(edit);
+  }
+  for (const [id, preview] of previews) {
+    if (preview.documentGeneration !== change.documentGeneration || (shared(preview) && !park(preview))) previews.delete(id);
+  }
+}
+
+// Auditioning the selected tile may resume this preview only. Never undo
+// the existing pause for an installed look from Card or All together.
+export function resumeSharedPreview(cardId, projectId, generation) {
+  const pause = pauses.get(cardId);
+  if (!pause || pause.projectId !== projectId || pause.generation !== generation || !pause.current?.()) return false;
+  changePause(cardId, null);
+  return true;
 }
 
 const matches = (status, piece) => status?.cardId === piece.cardId && status.bootId === piece.bootId

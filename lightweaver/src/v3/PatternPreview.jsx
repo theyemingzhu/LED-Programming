@@ -750,7 +750,7 @@ export function PatternPreview({
             normBounds: p.normBounds, perStripPalettes: p.perStripPalettes,
             patternParamsById: p.patternParamsById, stripPhases: p.stripPhases,
             symmetry: p.symmetry || null, sidesMirrored: p.sidesMirrored,
-          }, recovery.rendererFor(generation, service)).then(frame => {
+          }, recovery.rendererFor(generation, service, p.previewOwner)).then(frame => {
             if (!alive || generation !== generationRef.current) return;
             if (p.previewOwner && !recovery.fresh(generation, {
               owner: p.previewOwner, currentOwner: propsRef.current.previewOwner, delayed, look, retire: service.retirePreview,
@@ -763,7 +763,10 @@ export function PatternPreview({
             if (!alive || generation !== generationRef.current) return;
             // A timed-out worker is already gone. Always resample at the next
             // animation tick, including when switching to fixed stock math.
-            if (recovery.takeRetry(generation, error, look)) return;
+            if (recovery.takeRetry(generation, error, look, {
+              owner: p.previewOwner, currentOwner: propsRef.current.previewOwner,
+              hidden: document.hidden || visibility !== visibleAtRequest,
+            })) return;
             failedGeneration = generation;
             setPreviewError(error?.message?.includes('deadline')
               ? 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser.'

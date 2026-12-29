@@ -8,7 +8,7 @@ import { activeCardUpdateState } from './cardLifecycle.js';
 import { recordStatusRead } from './cardConnection.js';
 import { canControlCard, cardControlGeneration, knownController, observeCardController } from './cardController.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
-import { LAYOUT_BACKUP_KIND, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
+import { LAYOUT_BACKUP_KIND, noteLayoutIssue, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
 import { layoutBackupSignal } from './cardProjectRepository.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -26,13 +26,20 @@ export function pendingLayoutBackup(link) {
 // one just proved by firmware-info. Leave newer readings and boots alone.
 function canRefreshPatternSave(save, before, link, status) {
   const live = link.readiness;
+  // Before the first layout, the reported head can mirror the installed
+  // fingerprint. Both independent reads must prove the new config below.
+  // The layout reader still has to confirm the store is actually empty.
+  const movedFingerprint = before?.projectHead === before?.projectFingerprint
+    && /^[a-f0-9]{16,64}$/.test(before?.projectFingerprint)
+    && status.projectHead === status.projectFingerprint && /^[a-f0-9]{64}$/.test(status.projectFingerprint)
+    && !(link.layoutBackup?.cardId === status.cardId && link.layoutBackup.bootId === status.bootId);
   if (!save.current() || !samePatternSaveTarget(save.link, before, link) || !isCardTransportConnected(link)
     || link.expectedCard?.id !== status.cardId || link.requiresStableRevalidation || link.handoffCorrelation
     || !classifyCardReadiness(live, { expectedCard: link.expectedCard }).connected
     || live.hasCandidate || live.wiringProbation?.active || wifiJoinPending(live.wifi) || activeCardUpdateState(live.firmwareUpdate)
     || !before.projectFingerprint || !Number.isSafeInteger(before.projectRevision)
     || live.projectFingerprint !== before.projectFingerprint || live.projectRevision !== before.projectRevision
-    || live.projectHead !== before.projectHead || status.projectHead !== before.projectHead
+    || live.projectHead !== before.projectHead || (status.projectHead !== before.projectHead && !movedFingerprint)
     || !['cardId', 'bootId', 'firmwareVersion', 'buildId', 'projectId']
       .every(key => status[key] === before[key] && status[key] === save.evidence?.[key])
     || status.projectRevision !== save.evidence.projectRevision || status.projectFingerprint !== save.evidence.projectFingerprint
@@ -47,13 +54,14 @@ function canRefreshPatternSave(save, before, link, status) {
 // Read back the exact installed revision before updating the layout. A late
 // completion from another boot or project must never overwrite a newer copy.
 export async function saveInstalledLayoutBackup({
-  host, project, prepared, session, previousStatus, replaceProject = false, firstInstall = null, sameBootSave = null,
+  host, project, prepared, session, previousStatus, verifiedBootId, replaceProject = false, firstInstall = null, sameBootSave = null,
   linkState = getCardLinkState, getAuthority = getActiveCardTransportAuthority,
   reacquire = reacquireCardTransportAuthority, read = readCardLayoutBackup,
-  write = writeCardLayoutBackup, wait = delay,
+  write = writeCardLayoutBackup, wait = delay, layoutCheck,
   publish = event => getSharedCardLink().dispatch(event),
 } = {}) {
   try {
+    if (layoutCheck) layoutCheck.stage = 'status';
     const cardId = prepared?.cardId;
     const config = prepared?.config;
     if (!cardId || !project?.id || !config?.projectFingerprint || config.piece?.id !== project.id) {
@@ -64,8 +72,14 @@ export async function saveInstalledLayoutBackup({
     const generation = sameBootSave && knownController(cardId) ? cardControlGeneration(cardId) : null;
     const sameGrant = current => generation === null
       || (cardControlGeneration(cardId) === generation && canControlCard(current));
-    const stillSelected = () => {
+    let settling;
+    const stillSelected = verifiedHead => {
       const current = linkState();
+      if (settling) {
+        if (!sameLayoutBackupSelection(current, settling) || current.transport !== settling.transport) return false;
+        const head = current.readiness.projectHead;
+        if (head !== settling.projectHead && (!verifiedHead || head !== verifiedHead)) return false;
+      }
       if (firstInstall && ((current?.host && current.host !== host)
         || wifiJoinPending(current?.readiness?.wifi)
         || (current?.readiness?.bootId && current.readiness.bootId !== firstInstall.bootId))) return false;
@@ -79,7 +93,8 @@ export async function saveInstalledLayoutBackup({
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt) await wait(1200);
       if (!stillSelected()) return skipped('card-changed');
-      if (!authority || authority.revoked || attempt) {
+      if (settling && authority.revoked) return skipped('card-changed');
+      if (!authority || authority.revoked || (attempt && !settling)) {
         const fresh = await reacquire({
           host, expectedCardId: cardId, transport: linkState().transport, timeoutMs: 3000,
         }).catch(() => null);
@@ -91,8 +106,36 @@ export async function saveInstalledLayoutBackup({
         reading = linkState();
         started = performance.now();
       }
-      status = await authority.request('/api/status', { signal: AbortSignal.timeout(3000) }).catch(() => null);
-      if (status?.bootId && authority.bootId === status.bootId) break;
+      const signal = AbortSignal.timeout(3000);
+      status = await authority.request('/api/status', { signal }).catch(error => {
+        if (attempt === 2) noteLayoutIssue(layoutCheck, error, signal);
+        return null;
+      });
+      if (verifiedBootId && status?.bootId && status.bootId !== verifiedBootId) return skipped('card-changed');
+      if (status?.bootId && authority.bootId === status.bootId) {
+        // Firmware-info can prove the saved config before the new boot
+        // accepts commands. Spend only the remaining status reads on this
+        // exact installation, before requesting any upload permission.
+        if (!settling && (!verifiedBootId || verifiedBootId === previousStatus?.bootId || status.commandReady !== false)) break;
+        if (status.ok !== true || status.cardId !== cardId || !previousStatus?.bootId || previousStatus.cardId !== cardId
+          || status.buildId !== previousStatus.buildId || status.firmwareVersion !== previousStatus.firmwareVersion
+          || status.projectId !== project.id || status.projectRevision !== config.projectRevision
+          || status.projectFingerprint !== config.projectFingerprint || status.projectHead !== previousStatus.projectHead
+          || status.knownGoodProject !== true || status.hasCandidate || status.wiringProbation?.active || status.provisionalSetup
+          || status.safeMode || wifiJoinPending(status.wifi) || activeCardUpdateState(status.firmwareUpdate)
+          || cardNeedsTouch(status)) return skipped('project-changed');
+        if (status.commandReady === true) {
+          if (!classifyCardReadiness(status, { expectedCard: previousStatus }).connected) return skipped('not-ready');
+          break;
+        }
+        if (status.commandReady !== false || attempt === 2) return skipped('not-ready');
+        const current = linkState();
+        settling ||= { cardId, host, transport: current.transport, operationGeneration: current.operationGeneration,
+          disconnectGeneration: current.disconnectGeneration, bootId: verifiedBootId, projectId: project.id,
+          projectRevision: config.projectRevision, projectFingerprint: config.projectFingerprint, projectHead: status.projectHead };
+        continue;
+      }
+      if (settling) return skipped('card-changed');
       status = null;
     }
     if (!status || !stillSelected() || status.cardId !== cardId) return skipped('card-changed');
@@ -127,7 +170,8 @@ export async function saveInstalledLayoutBackup({
     let owner = session?.status === 'authenticated' && session.username
       ? { accountId: session.username, name: session.displayName || session.username } : null;
     if (head || firstInstall) {
-      const existing = await read({ authority, card: status, emptyResult: empty });
+      if (layoutCheck) layoutCheck.stage = 'previous';
+      const existing = await read({ authority, card: status, emptyResult: empty, layoutCheck });
       if (!existing) return skipped('unreadable-copy');
       if (existing !== empty) {
         if (firstInstall) return skipped('head-conflict');
@@ -147,18 +191,20 @@ export async function saveInstalledLayoutBackup({
     const pending = { copy };
     writing = pending;
     try {
+      if (layoutCheck) layoutCheck.stage = 'prepare';
       pending.done = write({
-        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(),
+        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(), layoutCheck,
       });
       const result = await pending.done;
-      if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected()) {
+      if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected(result.verifiedHead)) {
         publish({ type: 'layout-backup-verified', copy: { ...copy, verifiedHead: result.verifiedHead } });
       }
       return result;
     } finally {
       if (writing === pending) writing = null;
     }
-  } catch {
+  } catch (error) {
+    noteLayoutIssue(layoutCheck, error);
     // The main save was already verified. Only the offline copy can fail here.
     return skipped('failed');
   }

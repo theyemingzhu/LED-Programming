@@ -97,6 +97,97 @@ test('after a write it waits for the card, and stops for another card or another
   assert.equal(sent.length, 2);
 });
 
+function takeover() {
+  const artwork = { id: 'a', name: 'Mandala', cardId: 'lw-0123456789ab' };
+  const project = { projectId: 'mandala-test', projectRevision: 0, projectFingerprint: 'a'.repeat(16) };
+  const installed = piece({ ...project, cardId: artwork.cardId, projectName: 'Mandala Test',
+    looks: [{ id: 'ripple', name: 'Ripple' }, { id: 'fire', name: 'Fire' }], currentLookId: 'ripple' });
+  const setup = { ...project, cardId: artwork.cardId, bootId: installed.bootId, initialLookId: 'ripple', hasComposition: true };
+  const record = { ...RECORD, look: 'fire', brightness: 1 };
+  const library = { readOwnerSet: async () => ({ ok: true, value: { set: { resume: record } } }) };
+  const { sent, send } = taken();
+  const run = options => resumeAfterWrite({ library, artwork, setup, keepOn: true, wait: async () => {},
+    find: async () => installed, send, ...options });
+  return { installed, setup, record, sent, run };
+}
+
+test('taking over restores the live choice separately from the verified composition', async () => {
+  const { run, sent, installed, record, setup } = takeover();
+  const done = await run();
+  assert.equal(done.sentence, 'Live look for Mandala · Fire, 100%. Your saved composition stays the same.');
+  assert.deepEqual(sent, [{ kind: 'look-id', lookId: 'fire' }, { kind: 'brightness', value: 1 }]);
+  assert.equal(done.start.look, 'ripple');
+  assert.equal(installed.currentLookId, 'ripple');
+  record.on = false;
+  assert.match((await run()).sentence, /stays on so you can check the lights/);
+  assert.match((await run({ setup: { ...setup, hasComposition: false } })).sentence, /picked up where it left off/);
+});
+
+test('a late rediscovery cannot resume over another boot, project, or more recent choice', async () => {
+  for (const change of [{ projectRevision: 1 }, { cardId: 'lw-0123456789ac' }, { artworkId: 'b' }, { bootId: 'new' },
+    { projectId: 'other' }, { projectFingerprint: 'b'.repeat(16) }, { projectFingerprint: '' },
+    { currentLookId: 'ocean' }, { lookConflict: true }, { stream: 'Studio stream' }, { blackout: true }]) {
+    const { run, installed, sent } = takeover();
+    const result = await run({ find: async () => ({ ...installed, ...change }) });
+    assert.deepEqual(sent, [], JSON.stringify(change));
+    assert.match(result.sentence, /could not confirm the remembered look/i);
+    assert.equal(result.piece, undefined);
+  }
+});
+
+test('a selection change while the setup read is pending cancels the whole restore', async () => {
+  const { run, installed, sent } = takeover();
+  let answer;
+  let reading;
+  const started = new Promise(resolve => { reading = resolve; });
+  let current = true;
+  const result = run({ current: () => current, find: () => new Promise(resolve => { answer = resolve; reading(); }) });
+  await started;
+  current = false;
+  answer(installed);
+  assert.match((await result).sentence, /could not confirm the remembered look/i);
+  assert.deepEqual(sent, []);
+});
+
+test('setup never repeats an unconfirmed command or sends the next one after a switch', async () => {
+  for (const failure of ['reply', 'throw', 'selection', 'unreachable']) {
+    const { run, installed, sent } = takeover();
+    let current = true;
+    const result = await run({
+      current: () => current,
+      find: async () => failure === 'unreachable' ? { reachable: false } : installed,
+      send: async (_, action) => {
+        sent.push(action);
+        if (failure === 'throw') throw new Error('Reply lost');
+        if (failure === 'selection') current = false;
+        return { status: failure === 'reply' ? 'failed' : 'changed' };
+      },
+    });
+    assert.deepEqual(sent, failure === 'unreachable' ? [] : [{ kind: 'look-id', lookId: 'fire' }]);
+    assert.match(result.sentence, /could not confirm the remembered look/i);
+    assert.equal(result.piece, undefined);
+  }
+});
+
+test('Start fresh after setup cannot forget a newer choice or continue after a rejected look', async () => {
+  const { run, record } = takeover();
+  const done = await run();
+  let clears = 0;
+  const library = {
+    readOwnerSet: async () => ({ ok: true, value: { set: { resume: { ...record, look: 'other' } }, version: 7 } }),
+    saveOwnerSet: async () => { clears++; return { ok: true }; },
+  };
+  assert.equal(await saveResume(library, 'a', null, { current: () => true, expected: done.record }), false);
+  assert.equal(clears, 0);
+  const attempts = [];
+  const options = { current: () => true };
+  assert.equal(await sendStart(done, { options, setup: true, send: async (_, action) => {
+    attempts.push(action.kind);
+    return { status: 'failed' };
+  } }), false);
+  assert.deepEqual(attempts, ['look-id']);
+});
+
 test('keeping it touches nothing else in the set, tries once more after another device, and never throws', async () => {
   let stored = { set: normalizeOwnerSet({ removed: ['fire'] }), version: 2 };
   let clash = true;

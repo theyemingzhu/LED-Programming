@@ -5,6 +5,7 @@ import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
 import { activateCardTransport, CARD_TRANSPORTS, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { getCardLinkState, getSharedCardLink, reportDirectCardStatus } from './cardLink.js';
 import { requestCardControl, selectCardController } from './cardController.js';
+import { captureCardOwnLook } from './patternPreviewRelease.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readBackLivePreview, readRestartedPreview, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
@@ -814,7 +815,7 @@ test('restart observation during the fresh recovery read accepts only the same u
     globalThis.fetch = fetch;
   });
   async function check(scenario, cardId) {
-    let status = { app: 'Lightweaver', provisioningContractVersion: 1, firmwareVersion: '1.1.29',
+    let status = { app: 'Lightweaver', provisioningContractVersion: 1, firmwareVersion: '1.1.29', streaming: false,
       buildId: 'b'.repeat(40), runtimePhase: 'ready', cardId, bootId: 'before', knownGoodProject: true,
       commandReady: true, outputReady: true, playbackReady: true, projectId: 'tree', projectHead: 'a'.repeat(64),
       projectRevision: 1, projectFingerprint: 'f'.repeat(16), capabilities: {} };
@@ -823,9 +824,14 @@ test('restart observation during the fresh recovery read accepts only the same u
     }));
     const report = () => reportDirectCardStatus({ connected: true, host, card: { id: cardId }, status });
     const writes = [];
+    const reads = [];
     let observed = false;
     const fetchImpl = async (url, init = {}) => {
       const path = new URL(url).pathname;
+      if (path === '/api/zones' || path === '/api/patterns') {
+        reads.push(path);
+        return Response.json({ zones: [{ id: 'left' }], patterns: [], currentId: '', currentIndex: -1 });
+      }
       if (path === '/api/wiring/status') return Response.json({ state: 'known-good' });
       if (path === '/api/status' && status.bootId === 'after' && !observed) {
         // CardTabsContext may run its layout effect after the link's two replies
@@ -835,6 +841,20 @@ test('restart observation during the fresh recovery read accepts only the same u
         selectCardController(link);
         if (scenario === 'new-control') assert.equal((await requestCardControl(link, { screen: 'Patterns', editor: true })).ok, true);
         observed = true;
+        if (scenario === 'idle-look') {
+          // After the card reports commandReady again, the idle Patterns
+          // screen samples the current sections while the probe is pending.
+          await captureCardOwnLook({ host, transport: 'direct' });
+        }
+        if (scenario === 'idle-patterns') {
+          await readCardPatternsFromCard({ host, expectedCardId: cardId, transport: 'direct' }).catch(() => {});
+        }
+        if (scenario === 'replaced') activateCardTransport({ connected: true, card: { id: cardId }, host, readiness: status },
+          { fetchImpl, expectedCardId: cardId, acknowledge: false });
+        if (scenario === 'revoked') revokeActiveCardTransportAuthority();
+        if (scenario === 'wrong-card') return Response.json({ ...status, cardId: 'lw-a70000009999' });
+        if (scenario === 'new-boot') return Response.json({ ...status, bootId: 'third' });
+        if (scenario === 'other-project') return Response.json({ ...status, projectFingerprint: 'd'.repeat(16) });
       }
       if (init.method !== 'POST') return Response.json(status);
       writes.push([path, status.bootId]);
@@ -865,17 +885,35 @@ test('restart observation during the fresh recovery read accepts only the same u
         callback();
       }),
     });
-    if (scenario === 'new-control') await assert.rejects(recovering, { reason: 'binding-changed' });
+    const denied = ['new-control', 'replaced', 'revoked', 'wrong-card', 'new-boot', 'other-project'].includes(scenario);
+    if (denied) await assert.rejects(recovering, { reason: 'binding-changed' });
     else if (scenario === 'lost-reply') await assert.rejects(recovering);
     else assert.equal((await recovering).restarted, true);
     assert.equal(observed, true);
     assert.deepEqual(writes, [
       ['/api/recover-lights', 'before'], ['/api/reboot', 'before'],
-      ...(scenario === 'new-control' ? [] : [['/api/recover-lights', 'after']]),
+      ...(denied ? [] : [['/api/recover-lights', 'after']]),
     ], scenario);
+    assert.deepEqual(reads, [], 'no section or pattern read on a retiring boot');
+    if (scenario === 'idle-look' || scenario === 'idle-patterns') {
+      await readCardZonesFromCard({ host, transport: 'direct', expectedCardId: cardId });
+      assert.deepEqual(reads, ['/api/zones'], 'ordinary reads resume immediately after recovery');
+    }
+    if (scenario === 'other-project') {
+      assert.equal(authority.revoked, false);
+      await assert.rejects(readCardZonesFromCard({ host, transport: 'direct' }), { reason: 'card-restarted' });
+      assert.equal(authority.revoked, true, 'the temporary read hold ended on a refused probe too');
+    }
   }
   await t.test('tab already observed the new boot', () => check('early', 'lw-a70000000001'));
   await t.test('tab observes the new boot during the probe', () => check('during', 'lw-a70000000002'));
+  await t.test('an idle Patterns read during the probe leaves recovery intact', () => check('idle-look', 'lw-a70000000005'));
+  await t.test('a pattern list read cannot retire the recovering authority either', () => check('idle-patterns', 'lw-a70000000006'));
+  await t.test('another active transport is not inherited', () => check('replaced', 'lw-a70000000007'));
+  await t.test('an explicit revocation is final', () => check('revoked', 'lw-a70000000008'));
+  await t.test('the probe must still name the same card', () => check('wrong-card', 'lw-a70000000009'));
+  await t.test('a third boot aborts the operation', () => check('new-boot', 'lw-a70000000010'));
+  await t.test('a new project fingerprint aborts the operation', () => check('other-project', 'lw-a70000000011'));
   await t.test('a new editor claim still blocks delivery', () => check('new-control', 'lw-a70000000003'));
   await t.test('a lost reply is never replayed', () => check('lost-reply', 'lw-a70000000004'));
 });

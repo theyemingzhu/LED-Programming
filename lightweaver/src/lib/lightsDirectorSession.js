@@ -1,4 +1,5 @@
 import { createCardFrameStream } from './cardFrameStream.js';
+import { watchEditorStream } from './cardController.js';
 import { getActiveCardTransportAuthority } from './cardTransport.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard, normalizeCardHost, readStoredCardHost } from './cardConnection.js';
@@ -58,6 +59,7 @@ export function createLeanLightsSession({
   let state = 'idle';
   let stream = null;
   let delivered = false;
+  let acceptedFrames = 0;
   let lastError = null;
   let restored = null;
   let stopPromise = null;
@@ -68,6 +70,7 @@ export function createLeanLightsSession({
   let stallTimer = null;
   const selectedCard = readPersistedCardIdentity()?.id;
   const selectedHost = normalizeCardHost(readStoredCardHost());
+  const noteCompetingStream = watchEditorStream(authority);
 
   function stopStallWatch() {
     if (stallTimer !== null) { clearIntervalImpl(stallTimer); stallTimer = null; }
@@ -107,8 +110,9 @@ export function createLeanLightsSession({
 
   // Another window took the lights, so it owns the card's stream now. Sending
   // a cancel would drop its stream: only let go of what is ours.
-  function yieldToNewOwner() {
+  function yieldToNewOwner(owner) {
     if (stopPromise) return stopPromise;
+    if (owner && currentSelection()) noteCompetingStream?.(owner);
     const ending = stream;
     stopPromise = (async () => {
       try { await ending?.stop?.(); } catch { /* nothing of ours is left on the card */ }
@@ -127,13 +131,14 @@ export function createLeanLightsSession({
   function checkCardOwner() {
     if (ownerCheck || typeof stream?.studioOwner !== 'function') return;
     const asking = stream;
+    const accepted = acceptedFrames;
     ownerCheck = Promise.resolve(asking.studioOwner()).catch(() => null).then(owner => {
       ownerCheck = null;
-      if (owner?.otherWindow !== true || state !== 'live' || stopPromise || stream !== asking) return;
+      if (owner?.otherWindow !== true || state !== 'live' || stopPromise || stream !== asking || acceptedFrames !== accepted) return;
       otherWindow = true;
       lastError = Object.assign(new Error('Another Studio window took the lights'), { reason: 'stream-superseded', otherWindow: true });
       delivered = false;
-      void yieldToNewOwner();
+      void yieldToNewOwner(owner);
     });
   }
 
@@ -147,6 +152,7 @@ export function createLeanLightsSession({
       return;
     }
     if (health?.delivered === true && !health.truncated) {
+      acceptedFrames++;
       delivered = true;
       lastError = null;
       lastDeliveredAt = now();
@@ -167,7 +173,7 @@ export function createLeanLightsSession({
       if (lastError.cardNamesOtherWindow === true) {
         otherWindow = true;
         delivered = false;
-        void yieldToNewOwner();
+        void yieldToNewOwner(lastError.streamOwner);
         return;
       }
       checkCardOwner();

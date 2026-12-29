@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   controllerLink, controllerListVersion, controllerRows, releaseCardControl, subscribeCardControllers,
 } from '../../lib/cardController.js';
@@ -23,9 +23,18 @@ function age(ms) {
   return Math.floor(ms / 60000) + ' min ago';
 }
 
-export function ControllerRow({ row, name, selected = false, disabled = false, onControl, children }) {
+export function ControllerRow({ row, name, selected = false, disabled = false, keepHeight = false, onControl, children }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
+  const rowRef = useRef(null);
+  // The menu is anchored at the bottom. Keep space for Release and the
+  // wrapped owner label until it closes, even if this lease expires first.
+  useLayoutEffect(() => {
+    const node = rowRef.current;
+    if (keepHeight && row?.owned && node) {
+      node.style.minHeight = `${node.getBoundingClientRect().height}px`;
+    }
+  }, [keepHeight, row?.owned, row?.label, row?.screen, row?.source, row?.project, name]);
   if (!row) return children || null;
   const owner = row.owned ? 'This window · ' + row.label : row.label || (row.busy ? 'Busy' : 'No one has control');
   const changeControl = async () => {
@@ -40,7 +49,7 @@ export function ControllerRow({ row, name, selected = false, disabled = false, o
   const title = name || row.name || row.project || 'Card';
   const result = [owner, row.screen, row.source].filter(Boolean).join(' · ');
   return (
-    <div role="group" aria-label={title + ' · ' + row.id} className="ct-control-row" data-testid="controller-row"
+    <div ref={rowRef} role="group" aria-label={title + ' · ' + row.id} className="ct-control-row" data-testid="controller-row"
       data-card-id={row.id} data-stale={row.stale} data-owned={row.owned}>
       <div className="ct-head">
         <strong>{title}</strong>

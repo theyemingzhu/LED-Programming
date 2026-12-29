@@ -219,6 +219,11 @@
   max-height: 95px;
   margin: 0;
 }
+@media (min-width: 641px) {
+  .card-setup-backdrop.is-protected .card-setup-dock .lw-notice.is-progress {
+    padding-block: var(--space-1);
+  }
+}
 
 .strip-discovery-configured-list {
   display: grid;

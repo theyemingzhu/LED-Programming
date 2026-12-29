@@ -428,8 +428,11 @@ export async function activateAndWaitForCardWiring(activationId, options = {}) {
   const activateImpl = options.activateImpl || activateCardWiringCandidate;
   const waitForReconnectImpl = options.waitForReconnectImpl || waitForCardWiringReconnect;
   let activationError = null;
+  let activationAcknowledged = false;
   try {
-    await activateImpl(id, options);
+    const receipt = await activateImpl(id, options);
+    activationAcknowledged = receipt?.raw?.ok === true && receipt.raw.rebooting === true
+      && receipt.state === 'testing' && receipt.activationId === id;
   } catch (error) {
     if (error?.requestSent === false || error?.delivery === 'not-sent') throw error;
     activationError = error;
@@ -439,7 +442,7 @@ export async function activateAndWaitForCardWiring(activationId, options = {}) {
     // Until the mutation has passed its boot and controller fences, clearing
     // the live link for a planned restart would revoke the activation itself.
     if (!activationRefused) options.onRestart?.();
-    return await waitForReconnectImpl({ ...options, activationId: id, activationRefused });
+    return await waitForReconnectImpl({ ...options, activationId: id, activationRefused, activationAcknowledged });
   } catch (error) {
     if (activationError instanceof Error && error instanceof Error && !error.cause) {
       error.cause = activationError;

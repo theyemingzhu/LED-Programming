@@ -22,7 +22,7 @@ import {
   selectPickerCard,
   syncAccountLabels,
 } from './cardPicker.js';
-import { cardWord } from './cardWords.js';
+import { cardElement } from './cardElements.js';
 import { CARD_IDENTITY_STORAGE_KEY, persistCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
 import { readStoredCardHost, writeStoredCardHost } from './cardConnection.js';
 import { adoptDiscoveredDirectCard, disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
@@ -373,6 +373,128 @@ function addressPermission(initial = 'prompt') {
   });
 }
 
+test('first Find cards waits for Allow without starting over or expanding the search', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const search = async delay => {
+    const access = addressPermission(delay ? 'prompt' : 'granted');
+    const events = [], reads = [];
+    let reply;
+    const pending = searchPickerCards({
+      sweep: true, firstFind: true, permission: async () => access, onPermission: state => events.push(state),
+      fetchImpl: (url, init) => new Promise((resolve, reject) => {
+        reads.push({ url, init });
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+        reply = () => resolve({ ok: true, json: async () => status(cardA) });
+      }),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    if (delay) {
+      t.mock.timers.tick(5000);
+      await new Promise(resolve => setImmediate(resolve));
+      access.change('granted');
+    }
+    t.mock.timers.tick(3999);
+    reply();
+    const result = await pending;
+    assert.deepEqual(result.cards.map(card => card.id), [cardA]);
+    assert.deepEqual(events, delay ? ['prompt', 'granted'] : []);
+    assert.deepEqual(reads.map(({ url, init }) => [url, init.method, init.redirect]),
+      [['http://lightweaver.local/api/status', 'GET', 'error']]);
+    assert.equal(readPersistedCardIdentity(), null);
+  };
+  await search(false);
+  await search(true);
+});
+
+test('first Find cards distinguishes a blocked network, a pending question and a silent shared name', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [scenario, reason, count] of [
+    ['blocked', 'network-denied', 0], ['denied', 'network-denied', 1],
+    ['timeout', 'network-prompt-timeout', 1], ['cancel', null, 1], ['no API', 'default-not-found', 1],
+  ]) {
+    const access = addressPermission(scenario === 'blocked' ? 'denied' : 'prompt');
+    const task = new AbortController();
+    const reads = [];
+    const pending = searchPickerCards({
+      sweep: true, firstFind: true, signal: task.signal, permission: async () => scenario === 'no API' ? null : access,
+      fetchImpl: (url, init) => new Promise((_, reject) => {
+        reads.push(init.signal);
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      }),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    if (scenario === 'cancel') task.abort();
+    if (scenario === 'denied') access.change('denied');
+    t.mock.timers.tick(scenario === 'no API' ? 4000 : 45000);
+    const result = await pending;
+    access.change('granted');
+    assert.deepEqual(result.cards, [], scenario);
+    assert.equal(reads.length, count, scenario);
+    if (reason) assert.equal(result.reason, reason, scenario);
+    assert.equal(reads.every(signal => signal.aborted), true);
+  }
+});
+
+test('first Find cards retries only a dropped GET at Allow and only once', async t => {
+  storageFixture(t);
+  for (const scenario of ['lost', 'lost twice', 'malformed', 'refused', 'redirected', 'cancelled', 'unreachable']) {
+    const task = new AbortController();
+    const access = addressPermission(scenario === 'unreachable' ? 'granted' : 'prompt');
+    const seen = [], reads = [];
+    const result = await searchPickerCards({
+      firstFind: true, sweep: true, signal: task.signal, permission: async () => access,
+      onCard: card => seen.push(card.id),
+      fetchImpl: async (url, init) => {
+        reads.push([url, init.method, init.redirect]);
+        access.change('granted');
+        if (scenario === 'malformed') return { ok: true, json: async () => { throw new TypeError('bad body'); } };
+        if (scenario === 'refused') return { ok: false, status: 403 };
+        if (scenario === 'cancelled') task.abort();
+        if (scenario === 'redirected' || scenario === 'cancelled' || (scenario === 'lost' && reads.length === 2)) {
+          return { ok: true, redirected: scenario === 'redirected', json: async () => status(cardA) };
+        }
+        throw new TypeError('no response');
+      },
+    });
+    const count = scenario.startsWith('lost') ? 2 : 1;
+    assert.deepEqual(reads, Array(count).fill(['http://lightweaver.local/api/status', 'GET', 'error']), scenario);
+    assert.deepEqual(seen, scenario === 'lost' ? [cardA] : [], scenario);
+    assert.deepEqual(result.cards.map(card => card.id), seen, scenario);
+    assert.equal(readPersistedCardIdentity(), null);
+    assert.deepEqual(readCardPickerRecords(), []);
+  }
+});
+
+test('a delayed first Find cards discovers the same two stations with the existing search scope', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const scan = async firstFind => {
+    const reads = [];
+    const station = { transport: 'station', transition: 'station', transitionPending: false, stationIp: hostA };
+    const respond = routeStatuses({
+      'lightweaver.local': status(cardA, { wifi: station }), [hostA]: status(cardA), [hostB]: status(cardB),
+    }, reads);
+    const access = addressPermission();
+    const result = await searchPickerCards({
+      firstFind, sweep: true, permission: async () => access,
+      fetchImpl: async (url, init) => {
+        if (firstFind && !reads.length) {
+          t.mock.timers.tick(5000);
+          access.change('granted');
+        }
+        return respond(url, init);
+      },
+    });
+    assert.deepEqual(result.cards.map(card => card.id).sort(), [cardA, cardB]);
+    assert.equal(readPersistedCardIdentity(), null);
+    assert.ok(reads.every(({ url, init }) => init.method === 'GET' && new URL(url).pathname === '/api/status'));
+    return reads.map(({ url }) => url);
+  };
+  assert.deepEqual(await scan(true), await scan(false));
+});
+
 test('Check address reads one station for a full card ID or four characters, without connecting or sweeping', async t => {
   storageFixture(t);
   const numeric = 'lw-111111110073';
@@ -658,8 +780,8 @@ test('a card with a name of its own shows it ahead of this browser label, and th
   assert.equal(byId(cardB).cardName, '');
   assert.equal(pickerCardName({ ...byId(cardB), label: 'My label' }), 'My label');
   assert.equal(byId(cardC).cardName, '');
-  // A card nobody named goes by its word; what it plays is another line.
-  assert.equal(pickerCardName(byId(cardC)), cardWord(cardC));
+  // A card nobody named goes by its element. What it plays is another line.
+  assert.equal(pickerCardName(byId(cardC)), cardElement(cardC));
   // It is remembered with the card, so the name still shows before the next probe.
   assert.ok(rememberPickerCard(byId(cardA)));
   assert.equal(readCardPickerRecords().find(card => card.id === cardA).cardName, 'Hallway');

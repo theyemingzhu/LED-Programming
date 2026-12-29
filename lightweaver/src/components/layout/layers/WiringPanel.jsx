@@ -953,6 +953,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       {colorCheck && (
         <WireColorCheck key={JSON.stringify([cardId, projectId, wholePiece, scopeLabel, scopeIds])}
                         cardId={cardId} projectId={projectId} wholePiece={wholePiece} scopeLabel={scopeLabel}
+                        testSession={live?.testSession}
                         connected={card.connected && !wiringGuard.noSharedPin} sending={colorsShown && liveSending}
                         setController={setStandaloneController} onDone={() => setTestLights(false)}/>
       )}

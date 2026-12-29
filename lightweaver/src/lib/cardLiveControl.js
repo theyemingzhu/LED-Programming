@@ -678,6 +678,18 @@ function waitForRecoveryRetry(ms, setTimeoutImpl = setTimeout) {
 // Same limit as a save's restart wait (CARD_RESTART_WAIT_MS).
 const RECOVERY_RESTART_WAIT_MS = 45000;
 
+// When the new boot first answers, Patterns samples the card's own look.
+// Asking the outgoing authority for those reads would revoke it mid-probe.
+// Decline only implicit reads of that handle until recovery replaces it.
+const recoveringAuthorities = new WeakMap();
+function implicitReadAuthority(host) {
+  const authority = getActiveCardTransportAuthority(host);
+  if (recoveringAuthorities.has(authority)) {
+    throw new CardPushError(CARD_RESTARTED_REASON, CARD_RESTARTED_RECONNECTING_MESSAGE);
+  }
+  return authority;
+}
+
 function checkRecoveryLink(target, afterRestart = false) {
   if (!target) return true;
   const { before, selection } = target;
@@ -795,6 +807,8 @@ async function finishRecovery(host, payload, response, options = {}) {
   if (recoveryTarget && response.cardId && response.cardId !== recoveryTarget.before.card.id) {
     throw new CardPushError('wrong-card', 'A different card answered. Check the card again.');
   }
+  const retiring = !recoveryUsesBridge(options) && recoveryTarget?.authority;
+  if (retiring) recoveringAuthorities.set(retiring, recoveryTarget);
   let planned = false;
   try {
     try {
@@ -819,6 +833,7 @@ async function finishRecovery(host, payload, response, options = {}) {
     const restored = await redeliverRecoveryAfterRestart(host, payload, options);
     return { ...restored, restarted: true };
   } finally {
+    if (retiring && recoveringAuthorities.get(retiring) === recoveryTarget) recoveringAuthorities.delete(retiring);
     if (planned && (!recoveryTarget || getCardLinkState().card?.id === recoveryTarget.before.card.id)) noteCardRestartSettled();
   }
 }
@@ -1030,7 +1045,7 @@ async function postIdentifyToHost(host, options = {}) {
 async function readCardZones(host, input = {}) {
   const options = typeof input === 'number' ? { timeoutMs: input } : input;
   const timeoutMs = options.timeoutMs || 1200;
-  let authority = options.authority || (!options.pinTransport && getActiveCardTransportAuthority(host));
+  let authority = options.authority || (!options.pinTransport && implicitReadAuthority(host));
   if (!authority && !options.pinTransport && options.expectedCardId) {
     const acquired = await (options.connectTransportImpl || connectCardTransport)({
       host,
@@ -1154,7 +1169,7 @@ function normalizeCardPatternsPayload(payload) {
 
 async function readCardPatterns(host, options = {}) {
   const timeoutMs = options.timeoutMs || 1200;
-  let authority = options.authority || getActiveCardTransportAuthority(host);
+  let authority = options.authority || implicitReadAuthority(host);
   if (!authority && options.expectedCardId) {
     const acquired = await (options.connectTransportImpl || connectCardTransport)({
       host,

@@ -41,7 +41,7 @@ import { readCardCommissioningVerification } from '../lib/cardInstallGate.js';
 import { isUncountedHeadroomCount } from '../lib/discoveryCommit.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../lib/cardLiveControl.js';
 import { deriveCardSessionView, reviewCardOutputs } from '../lib/cardSessionView.js';
-import { deriveCardLifecycle, cardReportedLedCount, studioTypedLedCount } from '../lib/cardLifecycle.js';
+import { deriveCardLifecycle, studioTypedLedCount } from '../lib/cardLifecycle.js';
 import { readyBannerFirmwareCopy } from '../lib/readyBannerFirmwareCopy.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestLedTotal } from '../lib/ledCountHandoff.js';
@@ -1642,7 +1642,7 @@ export function SetupScreen({
         const separateTitle = installedHome && !cardOnly;
         const cardTitle = displaySession.installation.name;
         const studioCount = studioTypedLedCount(currentProject);
-        const cardCount = cardReportedLedCount(cardLink?.readiness);
+        const cardCount = displaySession.installation.pixels;
         const body = (
           <>
             <div className="lw-status-grid">

@@ -26,8 +26,9 @@ export function SetupJourneyChip({ cardLink, cardLifecycle, project, saveStatus 
   const journey = useSetupJourney({ cardLink, cardLifecycle, project });
   const session = deriveCardSessionView({ link: cardLink, lifecycle: cardLifecycle, project });
   if (session.capabilities.installedControl) {
+    const installed = session.draft.partial ? 'On the card · Partial copy' : 'On the card · Installed project';
     const label = cardLifecycle?.projectIdRelationship === 'different' ? 'Card holds another project'
-      : saveStatus || (session.draft.relationship === 'matches' ? 'On the card · Installed project' : 'Draft kept separately');
+      : saveStatus || (session.draft.relationship === 'matches' ? installed : 'Draft kept separately');
     return <button type="button" className="setup-journey-chip" data-testid="installed-project-chip"
                    onClick={() => { window.location.hash = '#screen=card&section=overview'; }}>{label}</button>;
   }
