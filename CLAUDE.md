@@ -132,6 +132,26 @@ Consequence to keep in mind: between releases, the signed download and any
 Wi-Fi update are older than the live site. A bench card on a dev build is
 unaffected; a customer card gets the drift at the next release.
 
+## Verify the visible screen before giving instructions
+
+Before suggesting a UI step or workaround, or saying a flow works, check it
+with your eyes and hands. Start where the person is stuck. Match the running
+build, device, screen size, permissions and setup state, including a fresh
+computer or blank card when relevant. Read the labels on screen. Click, tap
+or type using ordinary controls and watch what happens after each action.
+Confirm the person can see, reach and use each control and get the stated
+result. Stop before any action that needs separate authorization.
+
+Never use scripts, selectors, DOM inspection, injected values, simulated
+cards or automated tests to verify what a person can see or do. Keep required
+engineering checks separate. A field in the source or a passing test cannot
+establish that a worker can use it.
+
+If you cannot check the actual flow, say exactly what remains unverified
+and withhold the workaround. If the worker sees a different screen, stop
+and resolve the mismatch. Ask for a screenshot with sensitive information
+hidden only when you cannot inspect the screen directly.
+
 ## Which card to test against
 
 Three tools, each for one kind of question. Full guide: `docs/practice-card.md`.
