@@ -241,6 +241,7 @@ export type CardSimulator = {
      * the canonical envelope JSON the card streams back on read.
      */
     projectStore: { projectId: string; head: string; text: string } | null;
+    independentLayoutHead: boolean;
   };
   /** `hosts` replaces the default card hosts, so several practice cards can share one page. */
   install(page: Page, hosts?: string[]): Promise<void>;
@@ -584,7 +585,9 @@ function statusBody(state: CardSimulator['state']) {
     projectId: state.projectId,
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
-    projectHead: state.projectStore?.head || state.projectFingerprint || '',
+    // On current firmware the layout repository is independent of playback.
+    // Older scenarios model a card exposing playback as the first head.
+    projectHead: state.projectStore?.head || (state.independentLayoutHead ? '' : state.projectFingerprint) || '',
     ...(state.controllerGuard && { controller: state.controllerGuard.status(state) }),
     productionJobId: '',
     productionJobDigest: '',
@@ -910,6 +913,8 @@ export function createCardSimulator(
      * real card (firmware 1.2.4): about 14 s. Unset keeps today's instant card.
      */
     restartAfterSaveMs?: number;
+    /** Model an empty layout repository and enforce its exact expected head. */
+    independentLayoutHead?: boolean;
     /**
      * The same restart for /api/wiring/activate: the card answers the
      * activation, then reboots into the candidate and is silent for this many
@@ -967,6 +972,7 @@ export function createCardSimulator(
     // `/api/zones` stops reporting the same fixed numbers forever.
     zoneControls: new Map<string, ZoneControlValues>(),
     projectStore: null as { projectId: string; head: string; text: string } | null,
+    independentLayoutHead: options.independentLayoutHead === true,
     // Wiring the card is holding but has not adopted — the candidate slot.
     stagedPixels: undefined as number | undefined,
     stagedPin: undefined as number | undefined,
@@ -1542,7 +1548,7 @@ export function createCardSimulator(
       case '/api/projects/preflight': {
         const total = Number(payload.totalBytes) || 0;
         if (!total || total > PROJECT_MAX_BYTES) return ok({ ok: false, reason: 'quota-exceeded', message: 'complete project exceeds card capacity' });
-        if (state.projectStore && String(payload.expectedHead || '') !== state.projectStore.head) return ok({ ok: false, reason: 'head-conflict', message: 'stale expected head' });
+        if ((state.projectStore || state.independentLayoutHead) && String(payload.expectedHead || '') !== (state.projectStore?.head || '')) return ok({ ok: false, reason: 'head-conflict', message: 'stale expected head' });
         return ok({ ok: true, chunkSize: 2048 });
       }
       case '/api/projects/begin': {

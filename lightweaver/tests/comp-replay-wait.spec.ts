@@ -6,7 +6,7 @@ import { openCardFromBar } from './harness/cardTab';
 import { cardState, MATRIX_CARD_ID, MATRIX_HOST } from './harness/cardStates';
 import { isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
 
-async function openSeparateDraft(page: Page, restartOnSave = false) {
+async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false) {
   test.setTimeout(restartOnSave ? 140_000 : 60_000);
   if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
   const spec = { ...cardState('playing'), pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true,
@@ -14,6 +14,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false) {
       cardName: 'Spirit', projectName: 'Mandala Test' } : {}),
     exactWrites: true, ownerNoTouch: true, studioStreamPriority: true };
   const card = createCardSimulator(spec, { cardId: MATRIX_CARD_ID, previewPlayback: { syncZones: false, zones: [] },
+    independentLayoutHead,
     initialOutputs: [{ id: 'out16', pin: 16, pixels: 12, segments: [{ id: 'run-s16', count: 12, direction: 'forward' }] }],
   });
   if (restartOnSave) card.setRestartSilence(process.env.LW_PRACTICE_TIMING === 'real' ? 14_000 : 900);
@@ -80,7 +81,13 @@ async function openSeparateDraft(page: Page, restartOnSave = false) {
 for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as const) {
   test('after a deliberate comp save only a verified return permits the next quiet save · ' + proof, async ({ page }) => {
     await page.setViewportSize({ width: 1340, height: 890 });
-    const { card, menu, status } = await openSeparateDraft(page, true);
+    // Opt in on a separate run. Retain the normal quick test in CI.
+    const fullClock = proof === 'verified' && process.env.LW_FULL_QUIET_TEST === '1';
+    const { card, menu, status } = await openSeparateDraft(page, true, fullClock);
+    if (fullClock) {
+      test.setTimeout(290_000);
+      card.setRestartSilence(14_000);
+    }
     const { projectId, bootId } = card.state;
     const cell = page.getByTestId('comp-cell-c1-whole');
     const save = page.locator('header').getByTestId('pattern-install-on-card');
@@ -104,7 +111,7 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
       await expect.poll(() => card.frames.length, { timeout: 9000 }).toBeGreaterThan(before);
     };
     const verifiedSave = async (id: string, count: number, previousBoot: string) => {
-      await expect.poll(() => configs().length, { timeout: 15_000 }).toBe(count);
+      await expect.poll(() => configs().length, { timeout: fullClock && count > 1 ? 145_000 : 15_000 }).toBe(count);
       const posted = configs()[count - 1];
       expect(posted.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: previousBoot });
       const config = posted.body as any;
@@ -154,6 +161,23 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
     expect(persistent()).toEqual([]);
     await save.click();
     await verifiedSave('ripple', 1, bootId);
+    const commits = () => posts().filter(r => r.path === '/api/projects/commit');
+    const verifyBackup = async (count: number, oldHead?: string) => {
+      await expect.poll(() => Boolean(card.state.projectStore?.head && card.state.projectStore.head !== oldHead),
+        { timeout: 20_000 }).toBe(true);
+      expect(commits()).toHaveLength(count);
+      expect(commits()[count - 1]?.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
+      await expect.poll(() => page.evaluate(() => {
+        const trail = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}');
+        const last = trail.recent?.filter((entry: any) => entry.kind === 'save').at(-1);
+        return [last?.step, last?.layoutResult, last?.layoutStage];
+      })).toEqual(['layout', 'verified', 'readback']);
+    };
+    if (fullClock) {
+      console.log('Initial return', card.state.bootId, 'backup commits', commits().length);
+      await verifyBackup(1);
+    }
+    const backupHead = card.state.projectStore?.head;
     const afterSave = card.state.bootId;
     if (proof === 'changed revision') card.state.projectRevision++;
     if (proof === 'missing fingerprint') card.state.projectFingerprint = '';
@@ -170,7 +194,10 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
     }
     // A save stops the stream. Give this edit its full 9s frame budget
     // before quiet save can start. The init script restores 900ms on reload.
-    await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 11_000; });
+    await page.evaluate(full => {
+      if (full) delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__;
+      else (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 11_000;
+    }, fullClock);
     const firstRequest = card.requests.length;
     const pickedAt = Date.now();
     try {
@@ -178,7 +205,14 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
       // choose waits for an accepted frame, not merely an attempted POST.
       expect(configs().length, 'The new frame must arrive before the next config').toBe(1);
       await expect(chip).toHaveText('Save pending');
+      if (fullClock) console.log('Waiting on the normal Studio clock', new Date().toISOString());
       await verifiedSave('plasma', 2, afterSave);
+      if (fullClock) {
+        const elapsed = configs()[1].at - pickedAt;
+        console.log('Quiet config after', elapsed, 'ms, returned', card.state.bootId, 'backup commits', commits().length);
+        expect(elapsed).toBeGreaterThanOrEqual(120_000);
+        await verifyBackup(2, backupHead);
+      }
       await reopen('plasma', true);
       expect(configs()).toHaveLength(2);
       expect(posts().filter(r => /^\/api\/(wiring|update|wifi|control)\b/.test(r.path))).toEqual([]);
@@ -319,4 +353,74 @@ test('a resumed 12-light Plasma comp keeps its grant through one 800ms renderer 
   await expect(menu).toHaveAttribute('data-state', 'owned');
   expect(await generation()).toBe(grant);
   expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(config|projects|wiring|control|update|wifi|reboot)\b/.test(r.path))).toEqual([]);
+});
+
+test('a changed physical output explains a blocked quiet save without writing or opening a setup screen', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, status } = await openSeparateDraft(page, true, true);
+  const cell = page.getByTestId('comp-cell-c1-whole');
+  const save = page.locator('header').getByTestId('pattern-install-on-card');
+  const chip = page.getByTestId('installed-project-chip');
+  const message = page.getByTestId('pattern-card-status');
+  const writes = () => card.requests.filter(r => r.method === 'POST' && /^\/api\/(config|wiring|projects|update|wifi|reboot)\b/.test(r.path));
+  await cell.click();
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect(status).toContainText('Live preview only');
+  await save.click();
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await expect.poll(() => card.state.projectStore?.head, { timeout: 12_000 }).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ripple');
+  const before = writes().length, previousBoot = card.state.bootId, previousHead = card.state.projectStore!.head;
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 3500; });
+  await cell.click();
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(chip).toHaveText('Save pending');
+  // Model another operator changing the pin. This edit cannot authorize a rewire.
+  expect(card.state.explicitOutputs![0].pin).toBe(16);
+  card.state.explicitOutputs![0].pin = 18;
+  card.state.pin = 18;
+  const decisions = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}')
+    .recent?.filter((x: any) => x.kind === 'save' && x.step === 'blocked' && x.saveReason === 'wiring-check')?.length || 0);
+  await expect.poll(decisions, {timeout: 17_000}).toBeGreaterThan(0);
+  await page.screenshot({path: info.outputPath('wiring-reason.png')});
+  expect(writes()).toHaveLength(before);
+  expect(card.state.bootId).toBe(previousBoot);
+  expect(card.state.projectStore?.head).toBe(previousHead);
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ocean');
+  await expect(page).toHaveURL(/#screen=pattern/);
+  await expect(message).toContainText(/wiring|light test/i, { timeout: 2_500 });
+  await expect(message).toBeVisible();
+});
+
+test('a restarted first Patterns save stays busy through the offline copy', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, status } = await openSeparateDraft(page, true, true);
+  const header = page.locator('header').getByTestId('pattern-install-on-card');
+  const chip = page.getByTestId('installed-project-chip');
+  const initialBoot = card.state.bootId;
+  const posts = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
+  await page.getByTestId('comp-cell-c1-whole').click();
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect(status).toContainText('Live preview only');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(0);
+  const release = card.holdNextReply('/api/projects/preflight');
+  try {
+    await header.click();
+    await expect.poll(() => posts('/api/config').length).toBe(1);
+    await expect.poll(() => posts('/api/projects/preflight').length, { timeout: 45_000 }).toBe(1);
+    expect(card.state.bootId).not.toBe(initialBoot);
+    expect(card.state.projectStore).toBeNull();
+    expect(posts('/api/projects/commit')).toHaveLength(0);
+    await expect(chip).toHaveText('Saving changes…', { timeout: 1_000 });
+    await page.screenshot({ path: info.outputPath('waiting-for-backup.png') });
+    await expect(header).toHaveAttribute('data-save-state', 'saving', { timeout: 1_000 });
+    await expect(header).toBeDisabled({ timeout: 1_000 });
+  } finally { release(); }
+  await expect.poll(() => card.state.projectStore?.head, { timeout: 18_000 }).toBeTruthy();
+  await expect(header).toHaveAttribute('data-save-state', 'on-card');
+  expect(posts('/api/config')).toHaveLength(1);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
+  expect(posts('/api/projects/commit')[0].exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
 });

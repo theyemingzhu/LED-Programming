@@ -7,11 +7,12 @@ import { createDefaultProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
+import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
-import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
+import { isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
 
 const TREE_CARD = 'lw-40402bad4f7c';
 const MANDALA_CARD = 'lw-283e4e8fee68';
@@ -49,15 +50,20 @@ async function studio(page: Page, baseURL: string, {
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
-  mixedHints = false, sameSuffix = false, sameElement = false,
+  mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
     ...cardState('installed-different'), projectId: (sharedProject ?? project).id, projectName: (sharedProject ?? project).name, exactWrites: true, ownerNoTouch: true,
     ...(sharedRingRevision ? { pin: 16, pixels: 44 } : {}),
+    ...(durablePair ? { firmwareVersion: '1.9.1', buildNumber: 3500, patternBank: 3, lookZoneSets: true,
+      studioStreamPriority: true, segmentsSaveDirectly: true } : {}),
     ...(signedOut ? { pixels: cardId === TREE_CARD ? 553 : 12, cardNameSupported: true, cardName: cardId === TREE_CARD ? 'Sky' : 'Spirit' } : {}),
   } as any, {
     timing: realTiming ? 'real' : 'fast', cardId, previewPlayback: { syncZones: false, zones: [] },
+    independentLayoutHead: durablePair,
+    // LightweaverPatterns.cpp accepts these even when the saved look list is shorter.
+    ...(durablePair ? { compiledPatternIds: ['aurora', 'plasma', 'fire', 'ocean', 'ripple'] } : {}),
     // Keep the shape of each saved section, even with one GPIO. The small
     // default simulator reports every zone as the entire strip.
     ...(trackWiring && cardId === MANDALA_CARD ? { initialOutputs: [{
@@ -1146,9 +1152,17 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-async function keeping(page: any, baseURL: string, linked = false) {
+async function keeping(page: any, baseURL: string, linked = false, durablePair = false) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
-  const { cards } = await studio(page, baseURL!, { linked, installedTogether: linked });
+  const mandalaDocument = durablePair ? piece('Mandala', 36, 'ring') : mandala;
+  if (durablePair) {
+    const layout = mandalaDocument.layout;
+    layout.strips = layout.strips.slice(0, 1);
+    layout.groupings = playWholeLook(normalizeGroupings({ activeId: 'g1', groupings: [
+      { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: layout.strips[0].id }] }] },
+    ] }, layout.strips), 'g1', { swatchId: 'ripple' });
+  }
+  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair });
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const edited = async (id: string) => {
@@ -1160,7 +1174,7 @@ async function keeping(page: any, baseURL: string, linked = false) {
   // arrive after the installed badge. Check the copy and count it separately
   // from any later automatic install, regardless of which reply arrived first.
   const checkCopy = async (card: any) => {
-    const source = card === cards.tree ? tree : mandala;
+    const source = card === cards.tree ? tree : mandalaDocument;
     await expect.poll(() => card.state.projectStore?.projectId, { timeout: 25_000 }).toBe(source.id);
     const copy = JSON.parse(card.state.projectStore.text);
     expect(copy.project.backup.kind).toBe('layout-only');
@@ -1195,8 +1209,186 @@ async function keeping(page: any, baseURL: string, linked = false) {
     if (follows) await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
     else await expect(page.locator('[data-follow="follows"]')).toHaveCount(0);
   };
-  return { cards, quiet, edited, firstSave, checkCopy, change };
+  return { cards, quiet, edited, firstSave, checkCopy, change, library };
 }
+
+// A project's edit counter starts over when it is opened again. On each
+// visit the library can finish one save before the card has its final look.
+test('two visits with the same edit number keep the last installed look online', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(145_000);
+  const { cards, edited, quiet, firstSave, library } = await keeping(page, baseURL!, true, true);
+  const { tree: sky, mandala: spirit } = cards;
+  await firstSave(sky);
+  sky.setRestartSilence(1_400);
+  await quiet(4_000);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const online = () => library.projects.get('c-tree')!.document;
+  const chip = page.getByTestId('installed-project-chip');
+  const copies = () => configWrites(sky).filter((r: any) => r.path === '/api/projects/commit');
+  const writes = () => configWrites(sky).filter((r: any) => r.path === '/api/config');
+  const selectTree = async () => {
+    await edited(MANDALA_CARD);
+    await expect.poll(() => openId(page)).toBe(mandala.id);
+    await edited(TREE_CARD);
+    await expect.poll(() => openId(page)).toBe(tree.id);
+    await expect(chip).toHaveText('On the card · Installed project', { timeout: 15_000 });
+  };
+  const playback = (d: any) => [d.devices.standaloneController.defaultLook.patternId,
+    d.devices.standaloneController.playlist[0]?.patternId, ...d.layout.patchBoard.patches.map((p: any) => p.playback.patternId)];
+  for (const choice of ['ocean', 'plasma']) {
+    await selectTree();
+    const count = copies().length, before = writes().length;
+    const held = process.env.LW_DURABLE_PAIR === 'delayed' && choice === 'plasma';
+    if (held) library.holdNextUpdate();
+    try {
+      await page.getByTestId('pattern-tile-' + choice).click();
+      await expect(chip).toHaveText('Save pending');
+      if (held) await library.delayedUpdateStarted;
+      else await expect.poll(() => online().pattern.activePatternId).toBe(choice);
+      await expect.poll(() => copies().length, { timeout: 35_000 }).toBe(count + 1);
+      await expect(chip).toHaveText('On the card · Installed project');
+      expect(writes()).toHaveLength(before + 1);
+      expect(sky.state.installedStartupPatternId).toBe(choice);
+      expect(playback(JSON.parse(sky.state.projectStore!.text).project)).toEqual(Array(7).fill(choice));
+    } finally { if (held) library.releaseUpdate(); }
+    await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+    await expect.poll(() => playback(online()), { timeout: 5_000 }).toEqual(Array(7).fill(choice));
+    expect(configWrites(spirit)).toHaveLength(0);
+  }
+  const after = configWrites(sky).length;
+  await selectTree();
+  await expect(page.getByTestId('section-pattern-all')).toHaveText('Plasma');
+  expect(configWrites(sky)).toHaveLength(after);
+  expect(configWrites(spirit)).toHaveLength(0);
+});
+
+if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet saves and reopen for All', async ({ page, baseURL }, info) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const real = process.env.LW_DURABLE_PAIR === 'real';
+  const delay = real ? 120_000 : 5_000;
+  test.setTimeout(real ? 1_175_000 : 310_000);
+  await page.setViewportSize({ width: 1370, height: 900 });
+  const { cards, edited, quiet, firstSave, library } = await keeping(page, baseURL!, true, true);
+  const sky = cards.tree, spirit = cards.mandala;
+  const configs = (c: typeof sky) => configWrites(c).filter((r: any) => r.path === '/api/config');
+  const backups = (c: typeof sky) => configWrites(c).filter((r: any) => r.path === '/api/projects/commit');
+  const observe = async () => console.log('Last actions', await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent?.slice(-12)
+      .map(({ kind, step, layoutResult, layoutStage, saveReason, code }: any) =>
+        [kind, step, layoutResult, layoutStage, saveReason, code].filter(Boolean).join('/'))));
+  await firstSave(sky);
+  await edited(MANDALA_CARD);
+  await firstSave(spirit);
+  console.log('Initial copies', [sky, spirit].map(c => [c.state.projectId, c.state.projectStore?.projectId, backups(c).length]));
+  for (const c of [sky, spirit]) {
+    expect(c.state.explicitOutputs?.flatMap(o => o.segments).map(r => r.count)).toEqual(c === sky ? [60, 60, 60, 60, 60] : [12]);
+  }
+  for (const c of [sky, spirit]) c.setRestartSilence(real ? 14_000 : 1_400);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const chip = page.getByTestId('installed-project-chip');
+  const menu = page.getByTestId('controller-menu');
+  const whole = page.getByTestId('comp-cell-c1-whole');
+  const button = page.locator('header').getByTestId('pattern-install-on-card');
+  const stored = new Map<string, string>();
+  if (real) await page.evaluate(() => { delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__; });
+  else await quiet(delay);
+  const checkOpen = async (id: string, project: typeof tree) => {
+    await expect(menu).toHaveAttribute('data-card-id', id, { timeout: 20_000 });
+    await expect.poll(() => openId(page)).toBe(project.id);
+    await expect(chip).toHaveText('On the card · Installed project', { timeout: 18_000 });
+    if (stored.has(id) && id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', stored.get(id)!);
+    if (stored.has(id) && id === TREE_CARD) await expect(page.getByTestId('section-pattern-all')).toHaveText(new RegExp('^' + stored.get(id)! + '$', 'i'));
+  };
+  try {
+    for (const [id, pattern] of [
+      [TREE_CARD, 'ocean'], [MANDALA_CARD, 'aurora'], [TREE_CARD, 'plasma'], [MANDALA_CARD, 'fire'], [TREE_CARD, 'ripple'],
+    ] as const) {
+      const a = id === TREE_CARD ? sky : spirit, b = a === sky ? spirit : sky;
+      const project = a === sky ? tree : mandala;
+      console.log('Switch', project.name, pattern, new Date().toISOString());
+      const choices = (c: typeof a) => c.requests.filter(r => r.method === 'POST' && r.path === '/api/control' && r.body?.patternId).map(r => r.body.patternId);
+      const state = (c: typeof a) => [c.state.bootId, c.state.projectId, c.state.projectFingerprint, c.state.projectStore?.head, configWrites(c).length, c.frames.length, choices(c)];
+      const other = state(b);
+      const initial = configs(a).length, previous = backups(a).length, boot = a.state.bootId, copy = a.state.projectStore?.head;
+      await edited(id);
+      await checkOpen(id, project);
+      await page.screenshot({ path: info.outputPath('before-' + pattern + '.png') });
+      const frames = a.frames.length;
+      const commands = choices(a).length;
+      if (id === MANDALA_CARD) await whole.click({ timeout: 5_000 });
+      else await expect(page.getByTestId('section-target-all')).toHaveAttribute('aria-pressed', 'true');
+      await page.getByPlaceholder('Search patterns').fill(pattern, { timeout: 5_000 });
+      const chosen = Date.now();
+      await page.getByTestId('pattern-tile-' + pattern).click({ timeout: 5_000 });
+      if (id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', pattern);
+      else await expect(page.getByTestId('section-pattern-all')).toHaveText(new RegExp('^' + pattern + '$', 'i'));
+      await expect.poll(() => a.frames.length > frames || choices(a).length > commands, { timeout: 9000 }).toBe(true);
+      if (choices(a).length > commands) {
+        expect(choices(a).slice(commands)).toEqual([pattern]);
+        await a.waitForPlaying(pattern, 5000);
+      }
+      await expect(chip).toHaveText('Save pending');
+      console.log('Confirmed preview after', Date.now() - chosen);
+      await expect.poll(() => configs(a).length, { timeout: delay + 22_000 }).toBe(initial + 1);
+      const req = configs(a)[initial];
+      expect(req.exact).toEqual({ cardId: id, bootId: boot });
+      expect(req.at - chosen).toBeGreaterThanOrEqual(delay);
+      expect(JSON.stringify(req.body)).toContain(pattern);
+      await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50_000 });
+      await expect(chip).toHaveText('On the card · Installed project', { timeout: 8_000 });
+      await expect.poll(() => backups(a).length, { timeout: 16_000 }).toBe(previous + 1);
+      expect(a.state.bootId).not.toBe(boot);
+      expect(backups(a)[previous].exact).toEqual({ cardId: id, bootId: a.state.bootId });
+      expect(a.state.projectStore?.head).not.toBe(copy);
+      expect(a.state.projectStore?.projectId).toBe(project.id);
+      expect(a.state.projectFingerprint).toBe(req.body.projectFingerprint);
+      await expect.poll(() => page.evaluate(() => {
+        const entries = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [];
+        const last = entries.filter((r: any) => r.kind === 'save' && r.step === 'start').at(-1);
+        return last?.code === 'quiet-save' && entries.some((r: any) => r.kind === 'save' && r.click === last.click &&
+          r.step === 'layout' && r.layoutResult === 'verified' && r.layoutStage === 'readback');
+      }), { timeout: 8000 }).toBe(true);
+      await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+      const document = () => library.projects.get(a === sky ? 'c-tree' : 'c-mandala')!.document;
+      if (a === sky) {
+        await expect.poll(() => document().layout.patchBoard.patches.map((p: any) => p.playback.patternId)).toEqual(Array(5).fill(pattern));
+        expect(document().devices.standaloneController.defaultLook.patternId).toBe(pattern);
+        expect(document().devices.standaloneController.playlist[0].patternId).toBe(pattern);
+      } else {
+        await expect.poll(() => document().layout.groupings.groupings[0].whole.look.swatchId).toBe(pattern);
+      }
+      expect(a.state.installedZones?.map(z => z.patternId)).toEqual(Array(a === sky ? 5 : 1).fill(pattern));
+      expect(req.body.zones?.map((z: any) => z.patternId)).toEqual(a.state.installedZones?.map(z => z.patternId));
+      expect(configs(a)).toHaveLength(initial + 1);
+      expect(state(b)).toEqual(other);
+      stored.set(id, pattern);
+      console.log('Saved', project.name, pattern, req.at - chosen, Date.now() - chosen, 'ms');
+      await page.screenshot({ path: info.outputPath('kept-' + pattern + '.png') });
+    }
+    const totals = () => [configWrites(sky).length, configWrites(spirit).length];
+    const before = totals();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await checkOpen(TREE_CARD, tree);
+    await edited(MANDALA_CARD);
+    await checkOpen(MANDALA_CARD, mandala);
+    await page.getByTestId('topbar-brand').click();
+    const projects = page.getByRole('dialog', { name: 'Projects' });
+    await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+    await projects.getByRole('button', { name: 'All together' }).click();
+    const panel = page.getByTestId('place-panel');
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found', { timeout: 15_000 });
+    await panel.getByTestId('place-chooser').getByRole('radio', { name: 'All', exact: true }).click();
+    await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora', exact: true }).click({ timeout: 8000 });
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+    expect([sky.state.currentId, spirit.state.currentId]).toEqual(['aurora', 'aurora']);
+    expect(totals()).toEqual(before);
+    await page.screenshot({ path: info.outputPath('group-return.png') });
+  } catch (error) {
+    if (!page.isClosed()) { await observe(); await page.screenshot({ path: info.outputPath('stopped.png') }); }
+    throw error;
+  }
+});
 
 // Use the existing guarded practice cards. Stop at the first wrong recipient,
 // wrong stored project or missing acknowledgement. The test clock never runs

@@ -56,6 +56,8 @@ test('first Wi-Fi lookup, Guest project identity and a cold picture select the m
   assert.equal(chooseCheck([], ['lightweaver/src/v3/CardPickup.jsx']), 'restore');
   assert.equal(chooseCheck([], ['lightweaver/src/v3/useFoundCard.js']), 'restore');
   assert.equal(chooseCheck([], ['lightweaver/src/lib/keepOnPiece.js']), 'revision');
+  assert.equal(chooseCheck([], ['lightweaver/src/state/CloudLibraryContext.jsx']), 'library');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/emptyCardProject.js']), 'library');
   assert.equal(chooseCheck([], ['lightweaver/src/hooks/useKeepOnPiece.js']), 'viewer');
   assert.equal(chooseCheck([], ['lightweaver/tests/top-bar.spec.ts']), 'viewer');
   assert.equal(chooseCheck([], ['lightweaver/src/lib/previewRecovery.js']), 'preview');
