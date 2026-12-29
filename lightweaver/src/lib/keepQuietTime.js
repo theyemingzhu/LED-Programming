@@ -22,6 +22,22 @@ export function quietDeliveryCurrent(clock, delivery) {
     && delivery.ackAt > clock.resumedAt);
 }
 
+// Describe the clock's actual transition, separate from eligibility or the
+// visible follow label. Unchanged publications produce no log traffic.
+export function quietTimerReason(previous, next, state, due) {
+  if (!next) {
+    if (previous && state === 'reconnecting') return 'stream-reset';
+    return due ? 'no-deadline' : previous ? 'timer-ended' : '';
+  }
+  if (previous === next) return '';
+  if (next.pausedAt != null) return next.lastFrameAt != null ? 'frame-wait' : 'renderer-wait';
+  if (!previous) return 'timer-set';
+  if (previous.scope === next.scope && previous.pausedAt != null && next.spent > 0) {
+    return previous.lastFrameAt != null ? 'frame-resume' : 'renderer-resume';
+  }
+  return previous.stream && next.stream && previous.stream !== next.stream ? 'new-stream' : 'timer-restart';
+}
+
 // One clock per mounted editor. A scope belongs to a single authorized
 // edit and attempt. A paused clock has no deadline and cannot write.
 export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, now, quietMs, delivery }) {

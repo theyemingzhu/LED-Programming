@@ -11,6 +11,42 @@ function bench() {
   return { trail: load(), load, storage, advance: ms => { at += ms; }, raw: () => raw };
 }
 
+test('save timer notes follow one accepted edit, stay bounded and stop at a new action or Clear', () => {
+  const b = bench(), t = b.trail;
+  const press = () => t.begin('pattern', { screen: 'pattern', cardId: 'private-card', projectId: 'secret-piece' });
+  const id = press();
+  t.finish(id, 'ok', { code: 'frame-accepted' });
+  b.advance(110000);
+  t.timer(id, 'frame-wait');
+  t.timer(id, 'frame-wait');
+  t.timer(id, 'Private network password');
+  assert.deepEqual(t.read().recent.map(e => [e.click, e.step]), [[1, 'start'], [1, 'ok'], [1, 'timer']]);
+  assert.equal(t.read().recent.at(-1).elapsed, 110000);
+  assert.match(formatCardActionTrail(b.load().read()), /waiting for a frame/i);
+  for (let i = 0; i < 20; i++) {
+    t.timer(id, 'frame-resume');
+    t.timer(id, 'frame-wait');
+  }
+  assert.ok(t.read().recent.length <= 14);
+  assert.equal(t.read().recent[1].code, 'frame-accepted');
+  assert.deepEqual(t.read().frozen, []);
+  assert.doesNotMatch(b.raw(), /private-card|secret-piece|Private network/);
+  const next = press();
+  t.timer(id, 'frame-resume');
+  assert.equal(t.read().recent.at(-1).click, 2);
+  t.finish(next, 'ok', { code: 'preview-only' });
+  t.timer(next, 'frame-wait');
+  assert.equal(t.read().recent.at(-1).code, 'preview-only');
+  const last = press();
+  t.finish(last, 'ok', { code: 'frame-accepted' });
+  const reloaded = b.load();
+  reloaded.timer(last, 'frame-wait');
+  assert.equal(reloaded.read().recent.at(-1).step, 'ok');
+  t.clear();
+  t.timer(last, 'frame-wait');
+  assert.deepEqual(t.read().recent, []);
+});
+
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
   const b = bench();
   const t = b.trail;
@@ -84,7 +120,7 @@ test('no arbitrary strings, identifiers, payloads or credentials enter the repor
   const b = bench();
   const secret = 'TOPSECRET';
   const context = Object.fromEntries(['password', 'message', 'token', 'projectId', 'patternId', 'cardId', 'bootId',
-    'screen', 'transport', 'payload', 'projectName', 'revision', 'code'].map(field => [field, secret]));
+    'screen', 'transport', 'payload', 'projectName', 'revision', 'code', 'saveReason'].map(field => [field, secret]));
   context.host = 'http://192.168.4.1/private';
   context.path = 'C:/Users/someone';
   b.trail.begin(secret, context);

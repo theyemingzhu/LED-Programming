@@ -8,7 +8,8 @@ import { getCardController } from '../lib/cardController.js';
 import { getCardLinkState } from '../lib/cardLink.js';
 import { subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { getLightsDirector } from '../lib/lightsDirector.js';
-import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent } from '../lib/keepQuietTime.js';
+import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent, quietTimerReason } from '../lib/keepQuietTime.js';
+import { noteCardTimer } from '../lib/cardActionTrail.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
 // Shared by Layout and Patterns in this window, never by another window or
@@ -23,7 +24,7 @@ const previewedUnder = new Map();
 // and `loadKey` with every project load, so a load is never taken for an edit.
 // `pending` is true only while the piece holds an older version of this design,
 // `stored` only while it holds this one: a card that drops out is neither.
-export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '', projectId = '', projectName, editKey, loadKey, pending, stored = false, held = false, rendererWaiting = false, saving = false, save }) {
+export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '', projectId = '', projectName, editKey, loadKey, pending, stored = false, held = false, rendererWaiting = false, saving = false, save, compAction }) {
   const paused = useEditorPaused(cardId, projectId);
   const { projectLifecycle: { generation: documentGeneration } } = useProject();
   const control = useEditorController(cardId);
@@ -34,6 +35,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const seen = useRef({ projectId, loadKey, editKey });
   const saveRef = useRef(null);
   const savingEdit = useRef(null);
+  const observed = useRef(null);
   const marker = editedUnder.get(key);
   useEffect(() => {
     if (active && !paused && editorLeads(control) && editorMaySend(cardId, projectId, screen, control.generation)) {
@@ -68,6 +70,10 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       token: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random() };
     supersedeOtherEdits(editedUnder.values(), change, getCardController, previewedUnder);
     editedUnder.set(key, change);
+    // Keep the receipt in this editor only. Never persist it with the edit
+    // marker or use a previous tile's click for a subsequent edit.
+    const id = compAction?.current?.takeTimer?.(getCardLinkState()?.readiness);
+    observed.current = id ? { id, marker: change } : null;
     change.writing = setKeepOwed(projectId, true, undefined, change);
     void change.writing.then(() => {
       change.writing = null;
@@ -96,7 +102,14 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
   saveRef.current = due ? { scope, save } : null;
   useEffect(() => {
-    if (!scope) { clock.current = null; return; }
+    const note = reason => {
+      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason);
+    };
+    if (!scope) {
+      note(quietTimerReason(clock.current, null, follow.state, due));
+      clock.current = null;
+      return;
+    }
     let timer;
     const current = () => {
       const link = getCardLinkState();
@@ -111,7 +124,11 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     };
     const schedule = () => {
       clearTimeout(timer);
-      if (!current()) { clock.current = null; return; }
+      if (!current()) {
+        if (clock.current || due) note(document.hidden ? 'hidden' : 'no-deadline');
+        clock.current = null;
+        return;
+      }
       // A child may have published a fresh frame since this render. Read
       // both the status and its eligibility from the same publication.
       const status = getFollow();
@@ -119,15 +136,20 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const now = performance.now();
       const next = nextKeepQuietTime(clock.current, { scope, who, state, delivery: deliveryFor(status), waiting: rendererWaiting,
         due: !rendererWaiting && eligible(getCardController(cardId), status), now, quietMs: quietMs() });
+      note(quietTimerReason(clock.current, next, state, due));
       clock.current = next;
       if (next?.deadline == null) return;
       timer = setTimeout(() => {
         // The owner's press can precede React's timer cleanup.
         const latest = getFollow();
         if (saveRef.current?.scope !== scope || clock.current !== next || !current()
-          || latest.who !== who || latest.state !== state || !eligible(getCardController(cardId), latest)) return;
+          || latest.who !== who || latest.state !== state || !eligible(getCardController(cardId), latest)) {
+          if (clock.current === next) note(document.hidden ? 'hidden' : 'no-deadline');
+          return;
+        }
         clock.current = null;
-        if (!quietDeliveryCurrent(next, deliveryFor(latest))) { schedule(); return; }
+        if (!quietDeliveryCurrent(next, deliveryFor(latest))) { note('frame-unverified'); schedule(); return; }
+        note('timer-due');
         setTries(count => count + 1);
         saveRef.current.save();
       }, Math.ceil(next.deadline - now));

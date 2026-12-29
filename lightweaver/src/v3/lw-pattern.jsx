@@ -3213,7 +3213,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         const stillOurs = await prepareEditorSave(cardLink, byItself);
-        if (!stillOurs) return reportStoppedSave(byItself);
+        if (!stillOurs) {
+          if (byItself) finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'control-unverified' });
+          return reportStoppedSave(byItself);
+        }
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun(byItself === true, stillOurs, saveAction);
       } catch (error) {
@@ -3308,7 +3311,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           getCardWiringStatus({ host: safety.host || cardHost, transport: cardLink?.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }),
         ]), { onRetry: keepChecking });
         assertCardDeploymentPreflightIdentity(before, cardStatus);
-        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) return;
+        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) {
+          finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'copy-unverified' });
+          return;
+        }
         if ((wiringStatus.cardId && wiringStatus.cardId !== before.cardId)
           || (wiringStatus.buildId && wiringStatus.buildId !== before.buildId)) {
           throw new Error('The card changed during the wiring check. Nothing was sent.');
@@ -3318,7 +3324,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         );
         if (wiringStatus.hasCandidate || wiringNeedsTest) {
           // A store nobody pressed never takes the owner to another page.
-          if (byItself) return;
+          if (byItself) {
+            finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'wiring-check' });
+            return;
+          }
           // The Card status installer owns staging, activation, the timed real-
           // light test, and confirmation. Patterns has no authority to confirm
           // a changed physical section layout or re-post an existing candidate.
@@ -4435,6 +4444,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       });
     };
     const keeping = useKeepOnPiece({
+      compAction,
       active: active && !switchingCard && !colorOrderOpen, projectId, projectName, cardId: liveCardId,
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,

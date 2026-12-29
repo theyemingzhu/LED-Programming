@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { KEEP_QUIET_MS, keepIsDue } from './keepOnPiece.js';
-import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent } from './keepQuietTime.js';
+import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent, quietTimerReason } from './keepQuietTime.js';
 
 const cardId = 'lw-001122334455';
 const projectId = 'mandala';
@@ -28,6 +28,29 @@ function clock() {
 }
 
 const receipt = (stream, ackAt, ageMs = 0) => ({ stream, ackAt, ageMs, delivered: ageMs === 0 });
+test('Recent check distinguishes a frame delay, a new stream, a renderer wait and no deadline', () => {
+  const stream = {};
+  let clock;
+  function step(now, state, delivery, due = true) {
+    const before = clock;
+    clock = nextKeepQuietTime(clock, { scope, who: 'patterns', now, state, delivery, due, quietMs: KEEP_QUIET_MS });
+    return quietTimerReason(before, clock, state, due);
+  }
+  assert.equal(step(0, 'follows', receipt(stream, 0)), 'timer-set');
+  assert.equal(step(100, 'follows', receipt(stream, 100)), '');
+  assert.equal(step(2100, 'reconnecting', receipt(stream, 100, 2000)), 'frame-wait');
+  assert.equal(step(3100, 'follows', receipt(stream, 3100)), 'frame-resume');
+  assert.equal(step(5200, 'reconnecting', receipt(stream, 3100, 2100)), 'frame-wait');
+  assert.equal(step(6200, 'follows', receipt({}, 6200)), 'new-stream');
+  assert.equal(step(7100, 'preview-waiting', null, false), 'renderer-wait');
+  assert.equal(step(7900, 'starting', null), '');
+  assert.equal(step(8000, 'follows', receipt({}, 8000)), 'renderer-resume');
+  assert.equal(step(8800, 'reconnecting', null), 'stream-reset');
+  assert.equal(step(9100, 'reconnecting', null), 'no-deadline');
+  assert.equal(step(10300, 'follows', receipt(stream, 10300)), 'timer-set');
+  assert.equal(step(12300, 'reconnecting', receipt(stream, 10300, 2000)), 'frame-wait');
+  assert.equal(step(16800, 'follows', receipt(stream, 16800)), 'timer-restart');
+});
 test('a brief gap in the same accepted Patterns stream pauses the quiet save from the last frame', () => {
   const check = clock(), stream = {};
   assert.equal(check(3, 'follows', { delivery: receipt(stream, 3000) }), 123);

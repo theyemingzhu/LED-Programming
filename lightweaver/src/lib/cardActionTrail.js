@@ -4,9 +4,31 @@ const KEY = 'lw_card_action_trail_v1';
 const LIMIT = 80;
 const values = text => new Set(text.trim().split(/\s+/));
 const kinds = values('switch pattern save group usb install restore release');
-const steps = values('open port identity startup return wifi project selected sent accepted verified preview stored erase verify upload checking reply storing waiting');
+const steps = values('open port identity startup return wifi project selected sent accepted verified preview stored erase verify upload checking reply storing waiting timer');
 const outcomes = values('ok failed blocked cancelled');
+// Closed vocabulary for both Recent check and its copy. Never persist the
+// runtime scope, source, arbitrary status strings or transport errors.
+const saveReasons = {
+  'timer-set': 'Save countdown started',
+  'timer-restart': 'Save countdown restarted',
+  'frame-wait': 'Save paused while waiting for a frame to reach the card',
+  'frame-resume': 'Save countdown resumed after the frame arrived',
+  'renderer-wait': 'Save paused while Studio drew the next picture',
+  'renderer-resume': 'Save countdown resumed after drawing the picture',
+  'new-stream': 'Save countdown restarted with a new preview session or picture source',
+  'stream-reset': 'No save deadline while the preview reconnects',
+  'no-deadline': 'Changes pending with no save deadline',
+  'timer-ended': 'Save countdown stopped',
+  'timer-due': 'Save countdown reached its deadline',
+  'hidden': 'Save countdown stopped while the tab was hidden',
+  'frame-unverified': 'Studio could not confirm fresh frames at the save deadline',
+  'control-unverified': 'Studio could not confirm control of the same card',
+  'copy-unverified': 'Studio could not verify the installed copy',
+  'wiring-check': 'The wiring needs a check before saving',
+};
+export const saveReasonText = key => typeof key === 'string' && Object.hasOwn(saveReasons, key) ? saveReasons[key] : '';
 const fields = {
+  saveReason: new Set(Object.keys(saveReasons)),
   screen: values('card cards install pattern patterns layout group discovery setup'),
   transport: values('usb direct bridge wifi local direct-lna'),
   // The common built-ins can be named. Never include a custom pattern name.
@@ -87,6 +109,7 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
   let frozen = restore(saved?.frozen);
   let click = Math.max(0, ...recent.map(e => e.click), ...frozen.map(e => e.click));
   const pending = new Map();
+  let pattern;
   const listeners = new Set();
   function publish() {
     try {
@@ -113,6 +136,7 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     if (!kinds.has(kind)) return null;
     const id = Symbol();
     const action = { click: ++click, kind, start: now(), details: allowed(context, windowId) };
+    pattern = kind === 'pattern' && action.details.screen === 'pattern' ? { id, action, count: 0 } : null;
     if (pending.size >= LIMIT) pending.delete(pending.keys().next().value);
     pending.set(id, action);
     append(action, 'start', action.details, action.start);
@@ -122,11 +146,24 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     const action = pending.get(id);
     if (action && steps.has(step)) append(action, step, allowed(context, windowId), now());
   }
+  // The timer can outlive a successful frame receipt. Keep its notes on
+  // that one press, never on a later action. Preserve the original receipt.
+  function timer(id, saveReason) {
+    if (!pattern || pattern.id !== id || !saveReasonText(saveReason) || pattern.last === saveReason) return;
+    if (pending.has(id)) { pattern.waiting = saveReason; return; }
+    pattern.last = saveReason;
+    if (pattern.count >= 12) {
+      const first = recent.findIndex(e => e.click === pattern.action.click && e.step === 'timer');
+      if (first >= 0) recent.splice(first, 1);
+    } else pattern.count++;
+    append(pattern.action, 'timer', { screen: 'pattern', saveReason }, now());
+  }
   function finish(id, outcome, context) {
     const action = pending.get(id);
     if (!action || !outcomes.has(outcome)) return;
     pending.delete(id);
     const details = allowed(context, windowId);
+    if (pattern?.id === id && (outcome !== 'ok' || details.code !== 'frame-accepted')) pattern = null;
     // A reply can describe a different target from the start of the check.
     const base = action.details;
     if (details.cardId && details.cardId !== base.cardId) return append(action, outcome, details, now());
@@ -136,14 +173,16 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     }
     if (details.projectId && details.projectId !== base.projectId) delete base.revision;
     append(action, outcome, { ...base, ...details }, now());
+    if (pattern?.id === id && pattern.waiting) timer(id, pattern.waiting);
   }
   function clear() {
     recent = [];
     frozen = [];
     pending.clear();
+    pattern = null;
     publish();
   }
-  return { begin, note, finish, clear,
+  return { begin, note, timer, finish, clear,
     read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })), persistent: !!storage }),
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
@@ -152,6 +191,7 @@ let shared;
 const trail = () => shared ||= createCardActionTrail();
 export const beginCardAction = (kind, context) => trail().begin(kind, context);
 export const noteCardAction = (id, step, context) => trail().note(id, step, context);
+export const noteCardTimer = (id, reason) => { if (id) trail().timer(id, reason); };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
@@ -161,7 +201,7 @@ function describe(event) {
   const { at, click, kind, step, elapsed, cardId, bootId, projectId, revision, patternId, transport, screen, code } = event;
   return [new Date(at).toISOString(), '#' + click, kind, step, '+' + elapsed + 'ms', screen, transport,
     cardId && 'card ' + cardId, bootId && 'boot ' + bootId, projectId && 'project ' + projectId,
-    revision != null && 'rev ' + revision, patternId, code].filter(Boolean).join(' · ');
+    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason)].filter(Boolean).join(' · ');
 }
 
 export function formatCardActionTrail(snapshot = readCardActionTrail()) {
