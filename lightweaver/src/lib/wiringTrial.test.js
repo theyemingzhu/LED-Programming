@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ownsWiringCandidate, verifyTrialBoot } from './wiringTrial.js';
+import { ownsWiringCandidate, saveTrialWiringPoll, verifyTrialBoot } from './wiringTrial.js';
+import { activateAndWaitForCardWiring, CardWiringSafetyError } from './cardWiringSafety.js';
 
 const board = { app: 'Lightweaver', cardId: 'lw-aabbccddeeff', buildId: 'b'.repeat(40), firmwareVersion: '1.5.0' };
 const outputs = [{ id: 'out1', pin: 17, pixels: 20 }];
@@ -39,6 +40,99 @@ function saveRestart() {
   } };
   return { candidate, link, pairing, options, reports };
 }
+
+// Bench build 2464. After the 3.5 s candidate, read-back and activation
+// checks, the restart and a Wi-Fi gap consume two full 15 s polls. The
+// two last replies take 3.5 + 5.5 s and 3.5 + 7.5 s on the same boot.
+async function slowSaveTrial({ connected = false, change = () => {}, statusPatch = {}, wirePatch = {} } = {}) {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const { candidate, link, pairing, options, reports } = saveRestart();
+  const { attempt, activationId } = candidate;
+  attempt.verifyTestOutputs = false;
+  attempt.previousStatus = { ...trial.before, outputDriverReady: true,
+    pixelCapacity: { allocatedBoot: 512 }, outputs: [{ id: 'bench-18', pin: 18, pixels: 256 }] };
+  const status = { ...testing, pixelCapacity: { allocatedBoot: 512 },
+    wiringProbation: { active: true, remainingMs: 90000 } };
+  const transaction = { ...wiring, remainingMs: 90000, outputs, ...wirePatch };
+  const writes = [], reads = [];
+  let now = 11130, polls = 0, statusReads = 0;
+  const readWiring = async ({ timeoutMs }) => {
+    reads.push(['wiring', now]);
+    if (++polls < 3) {
+      now += timeoutMs;
+      if (polls === 2) {
+        if (connected) Object.assign(link, { state: 'connected-direct', requiresStableRevalidation: false,
+          validatedBootId: status.bootId, readiness: { ...status } });
+        else link.candidateBootId = status.bootId;
+      }
+      throw new CardWiringSafetyError('timeout', 'Unanswered read');
+    }
+    const start = now;
+    await Promise.resolve();
+    now = Math.max(now, start + 9000);
+    return transaction;
+  };
+  const readStatus = async ({ host, transport, timeoutMs }) => {
+    assert.equal(host, attempt.host);
+    assert.equal(transport, 'direct');
+    assert.ok(timeoutMs <= 15000);
+    reads.push(['outputs', now]);
+    const start = now;
+    await Promise.resolve();
+    now = Math.max(now, start + 11000);
+    change({ link, pairing });
+    return { ...status, ...(Array.isArray(statusPatch) ? statusPatch[statusReads++] : statusPatch) };
+  };
+  const deps = { ...options, now: () => now, readStatus, readWiring };
+  candidate.wiring = await activateAndWaitForCardWiring(activationId, {
+    host: attempt.host, transport: 'direct', timeoutMs: 45000, requestTimeoutMs: 15000,
+    activateImpl: async id => { writes.push(id); now += 3650; },
+    statusImpl: saveTrialWiringPoll(candidate, deps), nowImpl: deps.now, waitImpl: async ms => { now += ms; },
+  });
+  const answer = await settleSaveTrialBoot(candidate, deps);
+  return { answer, reports, reads, writes, now };
+}
+
+test('after two interrupted polls the slow bench trial reaches confirmation within 60 s of staging', async () => {
+  for (const connected of [false, true]) {
+    const { answer, reports, reads, writes, now } = await slowSaveTrial({ connected });
+    assert.ok(now < 60000, 'confirmation took ' + now + ' ms after staging');
+    assert.deepEqual(writes, [wiring.activationId]);
+    assert.equal(answer.bootId, testing.bootId);
+    assert.equal(reports.length, connected ? 0 : 1);
+    assert.deepEqual(reads, [['wiring', 14780], ['wiring', 30280], ['wiring', 45780], ['outputs', 45780]]);
+  }
+});
+
+test('a delayed earlier sample cannot certify the test by arriving after its transaction', async () => {
+  const wirePatch = { remainingMs: 75000 };
+  const later = { wiringProbation: { active: true, remainingMs: 69000 } };
+  const result = await slowSaveTrial({ wirePatch, statusPatch: [{}, later] });
+  assert.equal(result.answer.wiringProbation.remainingMs, 69000);
+  assert.equal(result.reports.length, 1);
+  assert.deepEqual(result.reads.slice(-2), [['outputs', 45780], ['outputs', 56780]]);
+  assert.deepEqual(result.writes, [wiring.activationId]);
+  await assert.rejects(slowSaveTrial({ wirePatch }), /changed/);
+  await assert.rejects(slowSaveTrial({ wirePatch, statusPatch: [{}, { ...later, projectHead: 'changed' }] }), /changed/);
+});
+
+test('overlapped reads cannot confer approval across another activation, target, boot or expired test', async () => {
+  for (const change of [
+    ({ pairing }) => { pairing.pickerSelectionId = 'new'; },
+    ({ link }) => { link.operationGeneration++; },
+    ({ link }) => { link.rivalBootId = 'newer'; },
+    ({ link }) => { link.transport = 'bridge'; },
+    ({ link }) => { link.host = 'another.local'; },
+  ]) await assert.rejects(slowSaveTrial({ change }), /changed/);
+  for (const statusPatch of [
+    { bootId: 'old' }, { bootId: 'newer' }, { projectId: 'another' }, { cardId: 'lw-111111111111' },
+    { wiringRevision: 8 }, { projectFingerprint: '' }, { configValid: undefined },
+    { outputs: [{ pin: 18, pixels: 20 }] }, { wiringProbation: { active: true, remainingMs: 10900 } },
+  ]) await assert.rejects(slowSaveTrial({ statusPatch }), /changed|did not answer/);
+  for (const wirePatch of [{ raw: { bootId: 'different' } }, { remainingMs: 10000 }, { projectRevision: 3 }]) {
+    await assert.rejects(slowSaveTrial({ wirePatch }), /changed|did not answer/);
+  }
+});
 
 test('a single unanswered status read at restart still settles the test on two fresh replies, without a redundant output read', async () => {
   const { settleSaveTrialBoot } = await import('./wiringTrial.js');

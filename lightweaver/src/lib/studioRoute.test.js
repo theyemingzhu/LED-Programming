@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 import {
   bareRouteFor,
@@ -23,6 +25,31 @@ import {
 
 const SCREEN_KEYS = ['card', 'layout', 'pattern', 'pattern-lab', 'show', 'discovery'];
 const options = { screenKeys: SCREEN_KEYS, fallbackView: 'layout' };
+
+test('a direct web Patterns entry starts its own download without loading Layout', async () => {
+  // Run the shell's pre-render choice with a recording loader, without
+  // evaluating any JSX or mounting a screen that could contact a card.
+  const source = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
+  const prepare = source.match(/async function prepareInitialScreen\(\) \{[\s\S]*?\n\}/)[0].replaceAll('import(', 'load(');
+  async function downloads(hash, overrides = {}) {
+    const requests = [];
+    const lazyScreen = {};
+    const screens = { pattern: lazyScreen };
+    await runInNewContext(`(${prepare})()`, {
+      __LIGHTWEAVER_BUILD_TARGET__: 'public-https', originalStudioEntryHash: hash,
+      accessVisit: false, firstVisit: false, openedByWelcomeLink: false, bootstrapFirstRunSetupRoute() {},
+      studioViewFromHash, SCREEN_KEYS, SCREEN_BY_ID: screens, ...overrides,
+      async load(path) { requests.push(path); return {}; },
+    });
+    assert.equal(screens.pattern, lazyScreen, 'the lazy screen still owns fallback and recovery');
+    return requests;
+  }
+  assert.deepEqual(await downloads('#screen=pattern'), ['./lw-pattern.jsx']);
+  assert.deepEqual(await downloads('#screen=pattern', { __LIGHTWEAVER_BUILD_TARGET__: 'card-local' }), ['./lw-layout.jsx']);
+  assert.deepEqual(await downloads('#screen=pattern', { accessVisit: true }), ['../components/projects/StudioAccessLanding.jsx']);
+  assert.deepEqual(await downloads('#screen=card&section=install'), []);
+  assert.deepEqual(await downloads('#screen=layout'), ['./lw-layout.jsx']);
+});
 
 function reconcile(hash) {
   // Exactly what the shell does: the screen is read out of the hash, and the

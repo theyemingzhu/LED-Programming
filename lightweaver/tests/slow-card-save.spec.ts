@@ -96,6 +96,53 @@ test('Patterns: a pre-save read that times out is retried, and the save succeeds
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
 });
 
+test('a missed read during Save keeps the verified address until the exact write', async ({ page }) => {
+  const card = createCardSimulator(realCardState(), { restartAfterSaveMs: 3000 });
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await waitForCardProject(page);
+  await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
+  const button = page.getByTestId('pattern-install-on-card');
+  await expect(button).toBeEnabled({ timeout: 20_000 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).toBe('lightweaver.local');
+
+  // All three addresses return the same card. Miss a single status reply
+  // on the verified address right after the press. Later evidence at this
+  // address is available. A discovery fallback must not move the save.
+  await button.evaluate(el => {
+    const observations = { missed: 0, routes: [] as string[] };
+    (window as any).__saveRoute = observations;
+    el.addEventListener('click', () => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const u = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (['lightweaver.local', '192.168.4.1', '192.168.18.70'].includes(u.hostname)) {
+          observations.routes.push(u.hostname + u.pathname);
+          if (u.hostname === 'lightweaver.local' && u.pathname === '/api/status' && !observations.missed) {
+            observations.missed++;
+            throw new TypeError('Failed to fetch');
+          }
+        }
+        return original(input, init);
+      };
+    }, { capture: true, once: true });
+  });
+  await startFalseFailureWatch(page, ['could not confirm control', 'retry card save', 'nothing was sent']);
+  await button.click();
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50_000 });
+  const { routes, missed } = await page.evaluate(() => (window as any).__saveRoute);
+  const write = routes.indexOf('lightweaver.local/api/config');
+  expect(missed).toBe(1);
+  expect(write, JSON.stringify(routes)).toBeGreaterThan(0);
+  const checks = routes.slice(0, write);
+  expect(checks).toContain('lightweaver.local/api/firmware-info');
+  expect(checks.filter((r: string) => r.endsWith('/api/status')).length).toBeGreaterThanOrEqual(2);
+  expect(checks.filter((r: string) => r.endsWith('/api/status') && !r.startsWith('lightweaver.local/'))).toEqual([]);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+  expect(await falseFailures(page)).toEqual([]);
+});
+
 test('Patterns: working watch measures a gap during Save but excludes time after success', async ({ page }) => {
   await page.clock.install({ time: 1000 });
   await page.clock.pauseAt(60000);

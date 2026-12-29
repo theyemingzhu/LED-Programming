@@ -528,7 +528,12 @@ export async function prepareInitialScreen() {
   // Card can reconnect without downloading the drawing editor. Entering
   // Layout directly still mounts its canvas and menus with the saved work.
   const entry = hash || window.location.hash;
-  if (studioViewFromHash(entry, { screenKeys: SCREEN_KEYS }) !== 'card') {
+  const screen = studioViewFromHash(entry, { screenKeys: SCREEN_KEYS });
+  if (__LIGHTWEAVER_BUILD_TARGET__ === 'public-https' && screen === 'pattern') {
+    // Start Patterns alongside reconnection. The lazy screen still handles
+    // a slow or failed download when it mounts.
+    void import('./lw-pattern.jsx').catch(() => {});
+  } else if (screen !== 'card') {
     SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
   }
 }
@@ -611,6 +616,9 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
     : null;
   return (
     <header className="topbar">
+      {/* One Menu button on every page, first in the bar. Layout fills the slot with its full menus (a portal);
+          the other pages carry the app menus (File, View, Help) from here. */}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar pending={loadingLayout} menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
       {customerHome ? (
         <div className="brand" role="img" aria-label="Lightweaver"><BrandMark className="glyph" /><span className="name">Lightweaver</span></div>
       ) : (
@@ -620,10 +628,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
           <span className="sr-only">Open Projects</span>
         </button>
       )}
-      {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
-          the other pages carry the app menus (File, View, Help) from here. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar pending={loadingLayout} menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
-      {/* Card, Layout, Patterns: always right after the Menu button, so the pages sit in
+      {/* Card, Layout, Patterns: always right after the logo, so the pages sit in
           the same place whatever the page puts in the bar after them. */}
       {roomSwitch}
       {/* Card Home names and renames the project in its own status row, so
@@ -3992,7 +3997,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
-      <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      {/* Picking up a starter layout would cancel a customer's pending read of the published piece. */}
+      <CardPickup cardLink={cardLink} active={!customerHome && !inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
       <DesignCard active={!customerHome && !artworkReadOnly} />
 
       {wrapRoom(

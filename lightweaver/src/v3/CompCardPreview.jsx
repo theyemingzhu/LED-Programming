@@ -97,7 +97,8 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
   }, [auto]);
   const lights = lightsStateOf({ wanted: running, live });
   useFollowRetry(problem, () => setProblem(''), lights?.tone === 'live');
-  const state = previewError?.waiting ? 'preview-waiting' : previewError ? 'preview-stopped'
+  // A passive draft's renderer can be late without a card waiting for it.
+  const state = previewError?.waiting ? (viewer ? 'viewing' : 'preview-waiting') : previewError ? 'preview-stopped'
     : viewer ? 'viewing' : live?.otherWindow ? 'window' : followOf(lights, problem);
   usePublishFollow('patterns', !reason, checking ? 'light-test' : powerHold || (paused ? 'paused' : state), previewError?.waiting ? '' : previewError || problem);
   return null;

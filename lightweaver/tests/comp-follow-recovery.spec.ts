@@ -796,6 +796,53 @@ test('three late Aurora replies give way to a fresh comp picture without a new c
     && ['/api/control', '/api/config', '/api/projects/commit', '/api/wiring/activate'].includes(r.path))).toEqual([]);
 });
 
+test('spaced Ripple delays retire the late renderer and label previous frames while waiting', async ({ page }) => {
+  await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
+  const { card, follows } = await tree(page, undefined, { wholePlasma: true });
+  await page.getByPlaceholder('Search patterns').fill('Ripple');
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'ripple');
+  await follows();
+  const before = card.requests.length;
+  const panel = page.getByTestId('controller-panel');
+  await page.getByTestId('controller-menu').click();
+  await expect(panel).toContainText('Ripple');
+  await expect(panel).toContainText('Last frame accepted');
+  await page.evaluate(() => {
+    const post = MessagePort.prototype.postMessage;
+    const probe = (window as any).__ripple = { sent: 0, delays: 0, waiting: false, previous: false };
+    // Observe short labels in the same paint, even on a loaded test computer.
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="piece-status"][data-follow="preview-waiting"]')) return;
+      probe.waiting = true;
+      if (document.querySelector('[data-testid="controller-panel"]')?.textContent?.includes('Previous picture')) probe.previous = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-follow'] });
+    Object.defineProperty(MessagePort.prototype, 'postMessage', { configurable: true,
+      value(this: MessagePort, ...args: any[]) {
+        const job = args[0]?.type === 'render' && args[0].job;
+        if (job && job.sources.some((code: string) => code.includes('params.freq * TAU - t * params.speed * TAU'))
+          && [1, 14, 27].includes(++probe.sent)) {
+          probe.delays++;
+          setTimeout(() => Reflect.apply(post, this, args), 800);
+          return;
+        }
+        return Reflect.apply(post, this, args);
+      },
+    });
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__ripple.delays), { timeout: 12000 }).toBe(3);
+  await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__ripple)).toMatchObject({ waiting: true, previous: true });
+  await follows();
+  await expect(panel).not.toContainText('Previous picture');
+  const count = card.frames.length;
+  const picture = latestPicture(card.frames);
+  await expect.poll(() => card.frames.length).toBeGreaterThan(count + 12);
+  expect(latestPicture(card.frames)).not.toEqual(picture);
+  expect(card.requests.slice(before).filter(r => r.method === 'POST'
+    && ['/api/control', '/api/config', '/api/projects/commit', '/api/wiring/activate'].includes(r.path))).toEqual([]);
+});
+
 test('a stopped preview releases the stream and a new pattern restores delivery', async ({ page }) => {
   const { card, follows, status, marker, pick, attempts } = await tree(page);
   const renderer = page.locator('iframe[data-pattern-isolation]');

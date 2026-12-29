@@ -280,6 +280,10 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
     authorize,
     wiringOperations,
     installedConfig: () => structuredClone(installedConfig),
+    restoreSnapshot: (receipt: { projectId: string, projectRevision: number, projectFingerprint: string }) => {
+      expect(receipt.projectId).toBe(cardProject.id);
+      Object.assign(installedConfig, receipt);
+    },
   };
 }
 
@@ -657,13 +661,15 @@ test('staged light test restores the last Studio-confirmed look after a lost act
   expect(card.installedConfig()).toEqual(confirmedConfig);
 });
 
-test('bounded marker failure releases the stream back to the last Studio-confirmed look', async ({ page }) => {
+for (const stopConfirmed of [true, false]) test(stopConfirmed
+  ? 'bounded marker failure releases the stream back to the last Studio-confirmed look'
+  : 'a refused stop after marker failure never says the working look was restored', async ({ page }) => {
   const controls: any[] = [];
   const cardId = 'lw-a1b2c3d4e5f6';
   const firmwareVersion = HARDENING_FIRMWARE_VERSION;
   const buildId = 'a'.repeat(40);
   let installedConfig: any = null;
-  await mockConnectedCard(page, cardId, {
+  const card = await mockConnectedCard(page, cardId, {
     firmwareVersion,
     buildId,
     onConfigRequest: (config: any) => { installedConfig = config; },
@@ -671,6 +677,10 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
   await page.route('**/api/control', async route => {
     const body = JSON.parse(route.request().postData() || '{}');
     controls.push(body);
+    if (body.cancelStream && Object.keys(body).length === 1 && !stopConfirmed) {
+      await route.fulfill({ status: 409, json: { ok: false, cardId } });
+      return;
+    }
     await route.fulfill({ json: { ok: true, cardId, patternId: body.patternId, revision: body.revision } });
   });
 
@@ -681,11 +691,16 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   await expect.poll(() => controls.length).toBeGreaterThan(0);
   expectOceanInStartup(installedConfig);
+  // End the old project grant before simulating a separate setup session.
+  await page.getByTestId('controller-menu').click();
+  await page.getByTestId('controller-release').click();
+  await expect(page.getByTestId('controller-claim')).toBeEnabled();
+  await page.getByTestId('controller-panel').getByRole('button', { name: 'Close' }).click();
   controls.length = 0;
 
   // The old Layout Wire surface owned this check. Card's consolidated setup
   // now owns it as the bounded marker test for an installed project.
-  await page.evaluate(async ({ id, firmwareVersion, buildId }) => {
+  const receipt = await page.evaluate(async ({ id, firmwareVersion, buildId }) => {
     const api = await import('/src/lib/cardCommissioningFlow.js');
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const lifecycle = JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || 'null');
@@ -719,7 +734,26 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
       },
     };
     await api.writeCardCommissioning(flow, { locks: null });
+    return {
+      projectId: flow.project.snapshot.id,
+      projectRevision: flow.project.revision,
+      projectFingerprint: flow.project.restoredFingerprint,
+    };
+  }, { id: cardId, firmwareVersion, buildId });
 
+  // Setup restores the saved snapshot, whose fingerprint differs from the
+  // earlier Patterns install. The simulated card and the shared status must
+  // agree before the button makes its own independent request.
+  card.restoreSnapshot(receipt);
+  expectOceanInStartup(card.installedConfig());
+  const installed = await page.evaluate(async () => {
+    const api = await import('/src/lib/cardLink.js');
+    const { host, transport } = api.getCardLinkState();
+    const status = await (await fetch('/api/status')).json();
+    return api.reportCardStatusEnvelope({ host, transport, status }).readiness;
+  });
+  expect(installed).toMatchObject({ cardId, ...receipt });
+  await page.evaluate(() => {
     class FailedSocket {
       static OPEN = 1;
       readyState = 0;
@@ -733,11 +767,25 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
     }
     window.WebSocket = FailedSocket as any;
     window.location.hash = 'screen=card&section=install';
-  }, { id: cardId, firmwareVersion, buildId });
-  await page.getByRole('button', { name: 'Start bounded marker test', exact: true }).click();
-  await expect(page.getByText('Frame delivery failed.', { exact: true })).toBeVisible();
-  // Releasing the frame stream returns firmware to the installed Ocean look.
-  await expect.poll(() => controls.some(body => body.cancelStream === true)).toBe(true);
+  });
+  const start = page.getByRole('button', { name: 'Start bounded marker test', exact: true });
+  await expect(start).toBeEnabled();
+  await page.getByTestId('controller-menu').click();
+  await page.getByTestId('controller-claim').click();
+  await expect(page.getByTestId('controller-owner')).toContainText('This window');
+  await page.getByTestId('controller-panel').getByRole('button', { name: 'Close' }).click();
+  await start.click();
+  // The stop must be checked before either message. Never replay a refused stop.
+  const notice = stopConfirmed
+    ? 'Frame delivery failed.'
+    : 'Studio could not confirm that the marker test stopped. Check the card before testing again.';
+  await expect(page.getByText(notice, { exact: true })).toBeVisible();
+  await expect(page.getByText(/working look is restored/i)).toHaveCount(0);
+  // Ordinary previews include cancelStream alongside the requested pattern.
+  // Count only the explicit release from the marker session.
+  expect(controls.filter(body => body.cancelStream === true && Object.keys(body).length === 1))
+    .toEqual([{ cancelStream: true }]);
+  expectOceanInStartup(card.installedConfig());
 });
 
 test('Show reports live only after the first frame acknowledgement', async ({ page }) => {

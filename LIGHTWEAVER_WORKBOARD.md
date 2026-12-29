@@ -9,6 +9,65 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Restoring Neon · 28 Dec, 14:16 PST · active
+
+Studio 3519 opened Tree on Oxygen and Mandala Test on Neon. Both reported
+firmware 1.9.1 build 3500. The first paused Layout picture timed out on
+open and reload (R720, R722). The online copy was current. A fresh Chrome
+window opened the exported file and showed 12 lights on GPIO 16 with
+Ripple (R726–735). This is Adrian's test project. No lamp observations.
+
+Before the next reinstall, verify the published fix and the full Neon ID
+on COM4. Keep Oxygen, all originals and electrical limits intact. Check
+the returning project, startup copy and controller after automatic restart.
+The practice tests caught a stale grant after setup and a marker stop that
+could go unconfirmed. Require a matching restore and an acknowledged stop.
+
+### Customer opening and USB return · 28 Dec, 13:46 PST · active
+
+Studio 3519 on Chrome Guest found Neon on COM4 and opened Mandala Test.
+Settings said Neon, the tab said Spirit, and a second cable check confirmed
+the same ID. Settings reported 1.9.1 build 3500 (R695–713). No hardware
+write. A guarded slow download also exposed a customer opening race on
+reconnect. The published project now keeps priority over automatic pickup.
+Verify the restart and return via COM4 on the published repair, with the
+full Neon ID and a recovery file. Preserve Oxygen and the saved originals.
+
+### First opening and offline save · 28 Dec, 13:15 PST · active
+
+Studio 3518 and firmware 1.9.1 build 3500 on Oxygen and Neon. Both were
+reachable on the returning profile. Studio acknowledged all five pattern
+previews. The last Fire save warned “The lights are updated. The offline
+layout copy was not refreshed.” Guest later saw Plasma in the editor for
+Tree. Evidence R568–636 and R660–666. The lamps are unobserved.
+
+Guest failed automatic Wi-Fi discovery twice. The 4f7c and ee68 checks
+worked. Find another card located Neon but opening Mandala Test disconnected.
+The offline copy then opened as Ripple. Play patterns displayed an old
+Fire message after the switch (R639–694). No save in Guest. Next, verify
+the USB return on COM4 and repeat that exact fresh-browser switch after
+release. Only the full Neon ID is eligible for a reinstall. Keep the saved
+projects and Oxygen protected. The numbered element names are a separate
+browser change.
+
+### Hardware names and recovery · 28 Dec, 12:14 PST · active
+
+Studio 3517. Sky is now Oxygen (…4f7c, Tree, 553 LEDs) and Spirit is
+Neon (…ee68, Mandala Test, 12 LEDs). Both remained on 1.9.1 build 3500
+and kept the names across a real Wi-Fi reload (R567). The original
+Mandala was never built. Rhodium is an offline account entry. No person
+is watching the LEDs. Only the controller with the full confirmed Neon
+ID is an installation target. Never erase, reboot or update Oxygen.
+
+The next clear check is Guest → Find my card on Windows, with a fresh
+USB choice, then compare Settings and the active project. Check the
+saved revision and layout separately. A warning after a matching save
+and an early group availability count still need hardware follow-up.
+Keep automatic name allocation, shared project switching and deliberate
+two-tab takeover separate from these USB checks. Opening the same online
+project on a second card must retain all its compositions. A tab switch
+alone cannot authorize a write.
+
 ### Connect, return and keep the right project · 28 Dec, 10:05 PST · active
 
 Shipped — Studio build 3517, firmware build 3500 (#892). Ordinary Chrome

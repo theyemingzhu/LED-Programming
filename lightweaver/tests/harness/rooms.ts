@@ -42,7 +42,15 @@ export async function openStudioPlace(page: Page, name: string) {
     return;
   }
   await railItem(page, place.room).click();
-  if (place.timeline) await page.evaluate(() => window.dispatchEvent(new Event('lw:timeline-open')));
+  if (place.timeline) {
+    // Layout can load on demand after a fresh Patterns start. A window
+    // event sent before it mounts disappears. Use the worker's own control.
+    const timeline = page.getByTestId('timeline');
+    await timeline.waitFor({ state: 'visible' });
+    if (await timeline.getAttribute('data-open') !== 'true') {
+      await timeline.getByTestId('timeline-toggle').click();
+    }
+  }
   if (place.tab === 'stacks') await openSavedLooks(page);
   else if (place.tab) await page.getByTestId(`room-tab-${place.tab}`).click();
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectUsbStation, openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
-import { connectEspWithResetSequence, releaseEspTransport, serialPortCleanupState } from './flashConnection.js';
+import { connectEspWithResetSequence, quarantineSerialPort, releaseEspTransport, serialPortCleanupState } from './flashConnection.js';
 const expected = { cardId: 'lw-123456789abc', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40), buildNumber: 123 };
 
 test('a reload can resume only the interrupted new card inspection with a complete install target', async () => {
@@ -695,6 +695,229 @@ function disconnectingPort() {
     get opens() { return opens; },
   };
 }
+
+test('post-install USB cancellation while releasing a UART stops before the next line and the hello', async () => {
+  const controller = new AbortController();
+  const events = [];
+  const port = Object.assign(fakePort(r => response(r)), {
+    getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+    async setSignals(lines) { events.push(lines); controller.abort(); },
+    async close() { events.push('close'); },
+  });
+  await assert.rejects(openUsbWifiSession({ port, expected, afterInstall: true, signal: controller.signal }), { code: 'disconnected' });
+  assert.deepEqual(events, [{ requestToSend: false }, 'close']);
+  assert.deepEqual(port.writes, []);
+});
+
+for (const name of ['NotFoundError', 'NetworkError']) test(`post-install USB recovers a stale native ${name} through the single returning grant`, async t => {
+  const tick = serialClock(t, 3000);
+  let opens = 0, grants = 0, prompts = 0;
+  const old = { connected: true, getInfo: espUsb, async open() { opens++; throw new DOMException('Failed to open serial port.', name); } };
+  const replacement = Object.assign(fakePort(r => response(r, { hasProject: false })), { getInfo: espUsb, connected: true });
+  const serial = { async getPorts() { grants++; return [replacement]; }, requestPort() { prompts++; } };
+  let session;
+  try {
+    session = await tick(openUsbWifiSession({
+      port: old, expected: { ...expected, previousBootId: 'boot-old', requireEmpty: true },
+      serial, afterInstall: true, helloReadyTimeoutMs: 12_000,
+    }).catch(error => ({ error: error.code })));
+    assert.deepEqual({ opens, grants, prompts, error: session.error }, { opens: 1, grants: 1, prompts: 0, error: undefined });
+    assert.ok(performance.now() < 12000);
+    assert.equal(session.identity.cardId, expected.cardId);
+    assert.equal(session.identity.bootId, 'boot-new');
+    assert.equal(session.reconnectedPort, replacement);
+    assert.deepEqual(replacement.writes.map(r => r.command), ['hello']);
+  } finally { await session?.close?.(); }
+});
+
+test('post-install USB NetworkError retains a busy original through its initial deadline without repeated lookups', async t => {
+  const tick = serialClock(t, 3000);
+  for (const lookup of ['same', 'unavailable', 'hung', 'no-api', 'ordinary']) {
+    const started = performance.now();
+    const old = Object.assign(fakePort(r => response(r)), { connected: true, getInfo: espUsb });
+    const open = old.open.bind(old);
+    let grants = 0;
+    old.open = async () => {
+      if (performance.now() - started < 9000) throw new DOMException('Temporarily busy', 'NetworkError');
+      await open();
+    };
+    const serial = { async getPorts() {
+      grants++;
+      if (lookup === 'unavailable') throw new Error('Device list unavailable');
+      if (lookup === 'hung') return new Promise(() => {});
+      return [old];
+    } };
+    const session = await tick(openUsbWifiSession({ port: old, expected, serial: lookup === 'no-api' ? {} : serial,
+      afterInstall: lookup !== 'ordinary', helloReadyTimeoutMs: 12_000 }));
+    try {
+      assert.equal(grants, ['no-api', 'ordinary'].includes(lookup) ? 0 : 1, lookup);
+      assert.equal(session.reconnectedPort, undefined, lookup);
+      assert.ok(performance.now() - started <= 12_000, lookup);
+      assert.deepEqual(old.writes.map(r => r.command), ['hello'], lookup);
+    } finally { await session.close(); }
+  }
+});
+
+test('post-install USB NetworkError must prove the old handle is gone and the new one is usable and exact', async t => {
+  const tick = serialClock(t, 3000);
+  for (const scenario of ['ambiguous', 'active-old', 'active-new', 'denied', 'wrong', 'stale', 'build', 'adapter', 'abort']) {
+    const controller = new AbortController();
+    let opens = 0, grants = 0;
+    const old = { connected: true, getInfo: espUsb, async open() {
+      opens++;
+      throw new DOMException('Fehler', 'NetworkError');
+    } };
+    const reply = { wrong: { cardId: 'lw-111111111111' }, stale: { bootId: 'boot-old' }, build: { buildId: 'b'.repeat(40) } }[scenario];
+    const replacement = Object.assign(fakePort(r => response(r, reply)), {
+      getInfo: scenario === 'adapter' ? () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }) : espUsb,
+    });
+    const serial = { async getPorts() {
+      grants++;
+      if (scenario === 'denied') throw new DOMException('Denied', 'SecurityError');
+      if (scenario === 'active-old') old.readable = {};
+      if (scenario === 'active-new') replacement.writable = {};
+      if (scenario === 'abort') controller.abort();
+      return scenario === 'ambiguous' ? [old, replacement] : [replacement];
+    } };
+    const code = { wrong: 'identity_mismatch', stale: 'stale_boot', build: 'identity_mismatch', denied: 'port_denied' }[scenario] || 'disconnected';
+    await assert.rejects(tick(openUsbWifiSession({ port: old, expected: { ...expected, previousBootId: 'boot-old' },
+      signal: controller.signal, serial, afterInstall: true, openTimeoutMs: 1200, helloReadyTimeoutMs: 1200 })), { code }, scenario);
+    assert.equal(grants, 1, scenario);
+    assert.equal(opens, 1, scenario);
+    assert.deepEqual(replacement.writes.map(r => r.command), reply ? ['hello'] : [], scenario);
+  }
+});
+
+test('post-install USB NotFoundError recovery cannot reopen a missing handle or bypass a refusal', async t => {
+  const tick = serialClock(t, 3000);
+  for (const scenario of ['same', 'busy', 'pending', 'denied', 'ordinary', 'transient', 'ambiguous', 'cancel', 'wrong', 'stale']) {
+    const abort = new AbortController();
+    let opens = 0, grants = 0, signals = 0;
+    const old = { connected: true, getInfo: espUsb, async open() {
+      opens++;
+      if (scenario === 'pending') return new Promise(() => {});
+      throw new DOMException('Rejected', scenario === 'denied' ? 'NotAllowedError'
+        : scenario === 'transient' ? 'UnknownError' : 'NotFoundError');
+    } };
+    const reply = scenario === 'wrong' ? { cardId: 'lw-111111111111' } : scenario === 'stale' ? { bootId: 'boot-old' } : {};
+    const replacement = Object.assign(fakePort(r => response(r, reply)), {
+      getInfo: espUsb, setSignals: async () => { signals++; },
+    });
+    const serial = { async getPorts() {
+      grants++;
+      if (scenario === 'busy') old.readable = {};
+      if (scenario === 'cancel') abort.abort();
+      return scenario === 'same' ? [old] : scenario === 'ambiguous' ? [old, replacement] : [replacement];
+    } };
+    const code = { denied: 'port_denied', wrong: 'identity_mismatch', stale: 'stale_boot' }[scenario] || 'disconnected';
+    const started = performance.now();
+    await assert.rejects(tick(openUsbWifiSession({
+      port: old, expected: { ...expected, previousBootId: 'boot-old' }, signal: abort.signal,
+      serial, afterInstall: scenario !== 'ordinary', openTimeoutMs: 1200, helloReadyTimeoutMs: 1200,
+    })), { code }, scenario);
+    assert.ok(performance.now() - started <= 1200, scenario);
+    assert.equal(grants, ['pending', 'denied', 'ordinary', 'transient'].includes(scenario) ? 0 : 1, scenario);
+    if (scenario !== 'ordinary' && scenario !== 'transient') assert.equal(opens, 1, scenario);
+    if (scenario === 'pending') assert.equal(serialPortCleanupState(old), 'pending');
+    assert.equal(signals, 0, scenario);
+    assert.deepEqual(replacement.writes.map(r => r.command), ['wrong', 'stale'].includes(scenario) ? ['hello'] : [], scenario);
+  }
+});
+
+test('post-install USB waits for the returning native grant and reads only the signed target hello', async t => {
+  const tick = serialClock(t, 3000);
+  const old = Object.assign(disconnectingPort(), { connected: false });
+  const replacement = Object.assign(fakePort(request => response(request, { hasProject: false })), { getInfo: espUsb, connected: true });
+  const lookups = [];
+  let prompts = 0;
+  const serial = {
+    async getPorts() {
+      lookups.push(performance.now());
+      if (performance.now() < 1500) return lookups.length === 1 ? [] : [old];
+      return [old, replacement];
+    },
+    requestPort() { prompts++; },
+  };
+  const session = await tick(openUsbWifiSession({
+    port: old, expected: { ...expected, previousBootId: 'boot-old', requireEmpty: true },
+    serial, afterInstall: true, helloReadyTimeoutMs: 12_000,
+  }));
+  try {
+    assert.equal(session.reconnectedPort, replacement);
+    assert.equal(session.identity.cardId, expected.cardId);
+    assert.equal(session.identity.bootId, 'boot-new');
+    assert.equal(old.opens, 0);
+    assert.equal(prompts, 0);
+    assert.ok(lookups[0] <= 500 && lookups.at(-1) >= 1500 && lookups.at(-1) <= 2000);
+    assert.deepEqual(replacement.writes.map(r => r.command), ['hello']);
+  } finally { await session.close(); }
+});
+
+test('post-install USB never falls back to a stale connected handle on an ambiguous grant list', async t => {
+  const tick = serialClock(t, 3000);
+  const old = disconnectingPort();
+  old.close = async function () { this.readable = null; this.writable = null; };
+  const replacement = Object.assign(fakePort(r => response(r)), { getInfo: espUsb });
+  let reads = 0;
+  const serial = { async getPorts() { reads++; return [old, replacement]; } };
+  await assert.rejects(tick(openUsbWifiSession({ port: old, expected, serial, afterInstall: true })), { code: 'disconnected' });
+  assert.equal(old.opens, 1, 'the failed original was not selected again');
+  assert.equal(reads, 1);
+  assert.deepEqual(replacement.writes, []);
+});
+
+test('post-install USB only waits on an empty list and stops on cancellation or port cleanup', async t => {
+  const tick = serialClock(t, 3000);
+  for (const scenario of ['unknown', 'refused', 'old-cleanup', 'new-cleanup', 'cancel', 'hung', 'late']) {
+    const old = Object.assign(disconnectingPort(), { connected: false });
+    const replacement = Object.assign(fakePort(r => response(r)), { getInfo: espUsb });
+    const abort = new AbortController();
+    const start = performance.now();
+    const reads = [];
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const serial = { async getPorts() {
+      reads.push(performance.now() - start);
+      switch (scenario) {
+        case 'unknown': return [replacement, { connected: true, getInfo() { throw new Error('unknown'); } }];
+        case 'refused': throw new Error('refused');
+        case 'old-cleanup': quarantineSerialPort(old, pending); return [replacement];
+        case 'new-cleanup': quarantineSerialPort(replacement, pending); return [replacement];
+        case 'cancel': setTimeout(() => abort.abort(), 50); return [];
+        case 'hung': return pending;
+        case 'late': return performance.now() - start >= 1200 ? [replacement] : [];
+      }
+    } };
+    try {
+      const session = openUsbWifiSession({ port: old, expected, serial, afterInstall: true,
+        signal: abort.signal, openTimeoutMs: 1200, helloReadyTimeoutMs: 1200 });
+      await assert.rejects(tick(session), { code: 'disconnected' }, scenario);
+      const elapsed = performance.now() - start;
+      if (scenario === 'late') {
+        assert.equal(elapsed, 1200);
+        assert.ok(reads.length > 1 && reads.every(at => at < 1200));
+      } else {
+        assert.equal(reads.length, 1, scenario);
+        assert.ok(elapsed <= (scenario === 'hung' ? 1200 : 600), scenario);
+      }
+      assert.equal(old.opens, 0);
+    } finally { finish([replacement]); }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(replacement.readable, undefined, scenario);
+    assert.deepEqual(replacement.writes, [], scenario);
+  }
+});
+
+test('post-install USB shares one elapsed budget with the returning handle and its hello', async t => {
+  const tick = serialClock(t, 3000);
+  const old = Object.assign(disconnectingPort(), { connected: false });
+  const replacement = Object.assign(fakePort(() => null), { getInfo: espUsb });
+  const serial = { getPorts: async () => [replacement] };
+  await assert.rejects(tick(openUsbWifiSession({ port: old, expected, serial, afterInstall: true,
+    openTimeoutMs: 1200, requestTimeoutMs: 300, helloReadyTimeoutMs: 1200 })), { code: 'timeout' });
+  assert.equal(performance.now(), 1200);
+  assert.ok(replacement.writes.length > 0 && replacement.writes.every(request => request.command === 'hello'));
+});
 
 test('after installation a dropped USB handle can recover the exact new boot by hello only', async () => {
   const old = disconnectingPort();

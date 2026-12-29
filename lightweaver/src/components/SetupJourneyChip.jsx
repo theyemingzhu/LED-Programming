@@ -22,12 +22,12 @@ import { useSetupJourney } from '../hooks/useSetupJourney.js';
 // the owner to confirm what they could see on the strip while this chip — blind
 // to the wiring status, because nothing had handed it one — reported the setup
 // finished and removed itself.
-export function SetupJourneyChip({ cardLink, cardLifecycle, project }) {
+export function SetupJourneyChip({ cardLink, cardLifecycle, project, saveStatus = '' }) {
   const journey = useSetupJourney({ cardLink, cardLifecycle, project });
   const session = deriveCardSessionView({ link: cardLink, lifecycle: cardLifecycle, project });
   if (session.capabilities.installedControl) {
     const label = cardLifecycle?.projectIdRelationship === 'different' ? 'Card holds another project'
-      : session.draft.relationship === 'matches' ? 'On the card · Installed project' : 'Draft kept separately';
+      : saveStatus || (session.draft.relationship === 'matches' ? 'On the card · Installed project' : 'Draft kept separately');
     return <button type="button" className="setup-journey-chip" data-testid="installed-project-chip"
                    onClick={() => { window.location.hash = '#screen=card&section=overview'; }}>{label}</button>;
   }

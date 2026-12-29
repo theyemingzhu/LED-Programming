@@ -105,6 +105,28 @@ test('practice build and preview timings stay separate and recent errors prevent
   assert.match(summarizeRuns(runs), /target met/);
 });
 
+test('a green unrelated case cannot clear a requested failed reinstall', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'lw-unrelated-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'runs.jsonl');
+  const report = new Feedback({ file, mode: 'single', action: 'reinstall' });
+  report.onTestEnd({ title: 'quick two-card check', location: { file: 'cards-bar.spec.ts' } }, { duration: 1, status: 'passed' });
+  assert.deepEqual(report.onEnd({ status: 'passed' }), { status: 'failed' });
+  assert.deepEqual(readRuns(file), []);
+});
+
+test('a missing USB return, moved artwork, stale Guest startup and restart each have their own reproduction', () => {
+  for (const [path, key] of [
+    ['lib/cardCommissioningReturn.test.js', 'reinstall'],
+    ['lib/cardDiscoveryHints.js', 'addresses'],
+    ['lib/cardTabRecovery.js', 'startup'],
+    ['lib/cardLiveControl.js', 'restart'],
+  ]) {
+    assert.equal(chooseCheck([], ['lightweaver/src/' + path]), key);
+    assert.equal(chooseCheck([record(key, 3, 'failed')]), key);
+  }
+});
+
 test('a test list never writes a history record or changes a listing to a failure', t => {
   const dir=mkdtempSync(join(tmpdir(),'lw-list-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));

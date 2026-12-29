@@ -36,7 +36,7 @@ import { STRIP_DISCOVERY_ROUTE } from '../../lib/cardAction.js';
 import { assignProductionWiringIdentity } from '../../lib/productionWiringIdentity.js';
 import { canPushDirectlyToCard, discoverCardStatus, readStoredCardHost, readStoredCardHostHistory } from '../../lib/cardConnection.js';
 import { compileWiring } from '../../lib/wiringCompiler.js';
-import { createWiringChaseSession } from '../../lib/wiringChase.js';
+import { createCommissioningMarkerSession, verifiedMarkerLink } from '../../lib/wiringChase.js';
 import { authorizeCommissioningTrial, captureCommissioningTrial } from '../../lib/wiringTrial.js';
 import {
   CARD_COMMISSIONING_CHANGED_EVENT,
@@ -302,6 +302,8 @@ export function CardCommissioningPanel({
   // already-on-LAN route remains a secondary recovery instead of asking the
   // owner to diagnose which boot path the card took.
   const markerSessionRef = useRef(null);
+  const markerRestore = useRef(null);
+  const markerRun = useRef(0);
   const activatedTrial = useRef(null);
   const markerTimeoutRef = useRef(null);
   const acknowledgementPersistenceRef = useRef('');
@@ -351,6 +353,8 @@ export function CardCommissioningPanel({
   }, []);
 
   useEffect(() => () => {
+    markerRun.current += 1;
+    markerRestore.current = null;
     if (markerTimeoutRef.current != null) window.clearTimeout(markerTimeoutRef.current);
     markerTimeoutRef.current = null;
     const session = markerSessionRef.current;
@@ -1058,6 +1062,7 @@ export function CardCommissioningPanel({
       return;
     }
     setRestoreState('working');
+    markerRestore.current = null;
     setFailure('');
     let lease = null;
     try {
@@ -1094,6 +1099,7 @@ export function CardCommissioningPanel({
           const next = markCardProjectRestored(flow, evidence);
           adoptCommissionedCardBridgeIdentity(flow.flowId);
           await saveVerifiedRestoration(next);
+          markerRestore.current = { flow: next, link };
           markCommissioningProjectInstalled(flow, {
             cardId: flow.expectedCard.id,
             projectRevision: flow.project.revision,
@@ -1185,6 +1191,7 @@ export function CardCommissioningPanel({
       const next = markCardProjectRestored(flow, evidence);
       adoptCommissionedCardBridgeIdentity(flow.flowId);
       await saveVerifiedRestoration(next);
+      markerRestore.current = { flow: next, link };
       markCommissioningProjectInstalled(flow, {
         cardId: flow.expectedCard.id,
         projectRevision: flow.project.revision,
@@ -1366,6 +1373,10 @@ export function CardCommissioningPanel({
         ? 'The exact wiring candidate is no longer awaiting this card’s physical verdict. Nothing was changed.'
         : 'Checking card. The exact installed card and firmware must be command-ready before changing the light test.');
     }
+    const checkedLink = flow.project.pendingActivationId ? observed : verifiedMarkerLink({
+      flow, link: observed, status, restore: markerRestore.current,
+      getLink: getCardLinkState, report: reportCardStatusEnvelope,
+    });
     const claim = await claimCardLightCheckMutation(flow);
     if (!claim.ok) throw new Error('Another Studio tab is changing this light check. Wait for it to finish, then try again.');
     try {
@@ -1387,7 +1398,7 @@ export function CardCommissioningPanel({
         ? await authorizeCommissioningTrial({
           trial: activatedTrial.current, flow, observed, status, wiring, mutation: verdictType, assertAuthority,
         }) : undefined;
-      return { lease: claim.lease, host: observed.host, assertAuthority, trial, checkWiringTarget };
+      return { lease: claim.lease, host: observed.host, link: checkedLink, status, assertAuthority, trial, checkWiringTarget };
     } catch (error) {
       await releaseCardRestoration(flow.flowId, claim.lease.id).catch(() => false);
       throw error;
@@ -1397,6 +1408,7 @@ export function CardCommissioningPanel({
   const startLightCheck = async () => {
     const activationId = flow.project.pendingActivationId;
     if (lightCheckState !== 'idle') return;
+    const run = ++markerRun.current;
     setFailure('');
     setLightCheckNotice('');
     setLightCheckState('starting');
@@ -1404,28 +1416,43 @@ export function CardCommissioningPanel({
     try {
       mutationAuthority = await acquireFreshLightCheckMutation();
       if (!activationId) {
+        const assertStart = () => {
+          if (markerRun.current !== run) throw new Error('The marker test was cancelled.');
+          mutationAuthority.assertAuthority();
+        };
+        assertStart();
         const frame = commissioningMarkerFrame(flow.project.snapshot);
         if (!frame.length) throw new Error('The saved project has no LED outputs to test.');
         const startMarkers = window.__LW_START_COMMISSIONING_MARKERS_FOR_TEST__;
         let session;
         if (typeof startMarkers === 'function') {
-          mutationAuthority.assertAuthority();
           session = await startMarkers(frame, { host: mutationAuthority.host });
         } else {
-          session = createWiringChaseSession({ host: mutationAuthority.host });
+          session = await createCommissioningMarkerSession({
+            link: mutationAuthority.link, status: mutationAuthority.status,
+            getLink: getCardLinkState, assertAuthority: assertStart,
+          });
         }
+        if (markerRun.current !== run) { await session.stop(); return; }
         markerSessionRef.current = session;
         if (typeof startMarkers !== 'function') {
-          mutationAuthority.assertAuthority();
+          assertStart();
           await session.show(frame);
         }
-        markerTimeoutRef.current = window.setTimeout(() => {
-          const active = markerSessionRef.current;
+        if (markerSessionRef.current !== session) return;
+        markerTimeoutRef.current = window.setTimeout(async () => {
+          if (markerSessionRef.current !== session) return;
           markerSessionRef.current = null;
           markerTimeoutRef.current = null;
-          void active?.stop?.().catch(() => {});
-          setLightCheckState('idle');
-          setLightCheckNotice('The 30-second marker test ended and the working look is restored.');
+          setLightCheckState('restoring');
+          try {
+            await session.stop();
+            if (markerRun.current === run) setLightCheckNotice('The card confirmed the 30-second marker test stopped.');
+          } catch (error) {
+            if (markerRun.current === run) setFailure(error.message);
+          } finally {
+            if (markerRun.current === run) setLightCheckState('idle');
+          }
         }, 30_000);
         setLightCheckState('testing');
         return;
@@ -1441,6 +1468,7 @@ export function CardCommissioningPanel({
       activatedTrial.current = mutationAuthority.trial;
       setLightCheckState('testing');
     } catch (error) {
+      if (markerRun.current !== run) return;
       const session = markerSessionRef.current;
       markerSessionRef.current = null;
       if (session) await session.stop().catch(() => {});
@@ -1469,12 +1497,14 @@ export function CardCommissioningPanel({
       mutationAuthority = await acquireFreshLightCheckMutation(activationId
         ? (visible ? 'wiring-confirm' : 'wiring-rollback') : '');
       if (!activationId) {
+        const session = markerSessionRef.current;
+        if (!session) return; // The 30-second limit already owns the stop.
+        mutationAuthority.assertAuthority();
         if (markerTimeoutRef.current != null) window.clearTimeout(markerTimeoutRef.current);
         markerTimeoutRef.current = null;
-        const session = markerSessionRef.current;
         markerSessionRef.current = null;
+        await session.stop();
         mutationAuthority.assertAuthority();
-        await session?.stop?.();
         if (visible) {
           await clearCardCommissioning({ flowId: flow.flowId });
           setLightCheckState('complete');
@@ -1528,7 +1558,7 @@ export function CardCommissioningPanel({
       }
     } catch (error) {
       setFailure(error?.message || 'The card could not finish the wiring check. It will restore the previous setup when the test window ends.');
-      setLightCheckState('testing');
+      setLightCheckState(activationId || markerSessionRef.current ? 'testing' : 'idle');
     } finally {
       if (mutationAuthority?.lease) {
         await releaseCardRestoration(flow.flowId, mutationAuthority.lease.id).catch(() => false);

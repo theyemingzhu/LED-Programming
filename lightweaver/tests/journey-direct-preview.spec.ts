@@ -55,35 +55,26 @@ async function refuseDirectRoutes(page: Page, hosts: readonly string[]) {
   }
 }
 
-/**
- * Delay the first `times` direct-transport probes to `host` by `delayMs`
- * before letting the simulator answer normally. Match the explicit JSON Accept header so background status polling is unaffected.
- *
- * Exists because Playwright's mocked network answers a probe in well under a
- * millisecond — too fast for a scripted click to reliably land before it
- * resolves, the opposite of the real card this ticket was scoped from, where
- * an actual network round-trip left a genuine window for a hard-reload tap to
- * land while the link was still bootstrapping. This puts that window back.
- *
- * Registered AFTER `card.install(page)` so it intercepts first (Playwright
- * matches routes in reverse registration order).
- */
-async function delayDirectTransportProbe(page: Page, host: string, delayMs: number, times = 1) {
-  let remaining = times;
-  const maybeDelay = async (route: Route) => {
+/** Keep the status probe in flight through the first real tile click.
+ * A fixed delay can expire before the browser has even mounted Patterns.
+ * Other requests still reach the same practice card as usual. */
+async function holdDirectProbe(page: Page, host: string) {
+  let release!: () => void;
+  const clicked = new Promise<void>(resolve => { release = resolve; });
+  let held = 0, answered = 0;
+  const intercept = async (route: Route) => {
     const request = route.request();
-    const url = new URL(request.url());
-    const isProbe = request.method() === 'GET'
-      && url.pathname === '/api/status'
-      && (request.headers()['accept'] || '') === 'application/json';
-    if (isProbe && remaining > 0) {
-      remaining -= 1;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/status'
+      && request.headers()['accept'] === 'application/json') {
+      held++;
+      await clicked;
+      answered++;
     }
     return route.fallback();
   };
-  await page.route(`http://${host}/**`, maybeDelay);
-  await page.route(`https://${host}/**`, maybeDelay);
+  await page.route(`http://${host}/**`, intercept);
+  await page.route(`https://${host}/**`, intercept);
+  return { release, held: () => held, answered: () => answered };
 }
 
 /** Count open calls while preserving real browser popup behavior. */
@@ -247,7 +238,7 @@ for (const phase of [
     const host = '192.168.18.70', cardId = 'lw-112233aabbcc';
     const card = createCardSimulator({ ...spec, exactWrites: true, ownerNoTouch: true }, { cardId });
     await card.install(page, [host]);
-    await installHttpsStudio(page, testBaseURL);
+    await installHttpsStudio(page, testBaseURL, { reuseModules: true });
     await countWindowOpen(page);
     await page.addInitScript(({ id, host, phase, quietMs }) => {
       if (window !== window.top) return;
@@ -480,7 +471,7 @@ test('[J21-first-tap] the first tap after a hard load goes direct with no pop-up
 
   const card = createCardSimulator(spec);
   await card.install(page);
-  await delayDirectTransportProbe(page, MATRIX_HOST, 1000);
+  const probe = await holdDirectProbe(page, MATRIX_HOST);
   await installHttpsStudio(page, testBaseURL);
   await countWindowOpen(page);
   await seedKnownCard(page);
@@ -488,15 +479,13 @@ test('[J21-first-tap] the first tap after a hard load goes direct with no pop-up
   await page.goto(`${STUDIO_ORIGIN}/#screen=pattern`, { waitUntil: 'domcontentloaded' });
   expect(page.url().startsWith(STUDIO_ORIGIN), 'the page did not actually land on the https origin').toBe(true);
 
-  // Deliberately do NOT wait for the background link to settle
-  // (no `ensureConnectedDirect` here, unlike [J17-direct] above) — the whole
-  // point of this test is a tap landing before that has happened. Click the
-  // first chip the instant it attaches; pattern tiles render off the local
-  // pattern bank, not off card state, so they attach well before the
-  // (deliberately delayed) direct-transport probe resolves.
   const tile = page.locator(`.pm-cards .pmcard[data-pattern-id="${target.id}"]`);
-  await expect(tile, `no pattern tile for "${target.id}"`).toHaveCount(1, { timeout: 15000 });
-  await tile.click();
+  try {
+    await expect(tile, `no pattern tile for "${target.id}"`).toHaveCount(1, { timeout: 15000 });
+    await tile.click();
+    expect(probe.held(), 'the first tap did not overlap a direct status check').toBeGreaterThan(0);
+    expect(probe.answered()).toBe(0);
+  } finally { probe.release(); }
 
   // A — the CARD is playing what was tapped: the strongest proof a command
   // actually reached it, same discipline as [J17-direct].

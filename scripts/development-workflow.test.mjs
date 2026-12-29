@@ -12,18 +12,23 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer'];
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart'];
   for (const name of [...actions, 'parallel']) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
     assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');
     assert.equal(job.env.LW_PRACTICE_TIMING, 'fast');
     assert.ok(job.args.includes('--retries=0'));
-    assert.ok(job.args.includes('--trace=retain-on-failure'));
+    assert.deepEqual(job.args.filter(arg => arg.startsWith('--trace=')), [
+      name === 'parallel' ? '--trace=off' : '--trace=retain-on-failure',
+    ]);
+    assert.equal(job.env.LW_QUICK_ACTION, name);
     assert.ok(job.args.includes(name === 'parallel' ? '--workers=3' : '--workers=1'));
     assert.ok(job.args.includes('--config=tests/quick-playwright.config.ts'));
     assert.ok(job.args.some(arg => arg.startsWith('--output=test-results/quick-')));
     assert.ok(!job.args.includes('--pass-with-no-tests'));
   }
+  const config = await readFile(new URL('lightweaver/tests/quick-playwright.config.ts', repoRoot), 'utf8');
+  assert.match(config, /screenshot:\s*'only-on-failure'/);
   const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
   for (const name of actions) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
@@ -46,12 +51,21 @@ test('the local release runs each unfiltered desktop spec once', async () => {
     }
   }
   assert.ok(seen.has('tests/first-card-usb.spec.ts') && seen.has('tests/slow-card-lights-strip-count.spec.ts'));
+  assert.ok(seen.has('tests/card-layout-backup.spec.ts'), 'The offline layout recovery must run in the release suite');
   assert.equal(duplicates.length, 0, 'Repeated desktop specs: ' + duplicates.length + ' including ' + duplicates.slice(0, 3).join(', '));
 });
 
 test('the checkpoint runs the repair history regressions', async () => {
   const command = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['test:unit'];
   assert.ok(command.split(/\s+/).includes('../scripts/lightweaver-feedback.test.mjs'));
+  for (const file of [
+    'src/components/layout/shared/CardPushControl.test.js',
+    'src/components/card/controllerFrameTimes.test.js',
+    'src/components/topbar/compPreviewStatus.test.js',
+    'src/v3/compReplayWait.test.js',
+  ]) {
+    assert.ok(command.split(/\s+/).includes(file), 'Include the card control check ' + file);
+  }
 });
 
 test('every quick spec also runs exactly once in the UI release suite', async () => {

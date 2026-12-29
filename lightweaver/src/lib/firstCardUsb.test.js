@@ -7,6 +7,7 @@ import { disconnectCardLink, getCardLinkState, getSharedCardLink, resumeCardLink
 import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
+import { connectedUsbIdentity } from './connectedUsbCard.js';
 
 function bench() {
   const calls = [];
@@ -276,6 +277,35 @@ function restartingCable(t, change, finalRead) {
   });
   return { options, port, answers, reads, history, releases, issue: () => issue };
 }
+
+test('first Find hands Card settings only the verified cable and the final matching boot', async t => {
+  for (const kind of ['same boot', 'restarted', 'changed cable', 'wrong card', 'silent cable', 'disconnected']) {
+    await t.test(kind, async t => {
+      const { options, port, answers, reads } = restartingCable(t, kind === 'disconnected' ? 'removed' : '');
+      if (kind === 'same boot') reads[0].bootId = answers[0].bootId;
+      if (kind === 'changed cable') answers[1].cardId = 'lw-112233445566';
+      if (kind === 'wrong card') reads[0].cardId = 'lw-112233445566';
+      if (kind === 'silent cable') answers[0] = null;
+      const proofs = [];
+      const result = await findFirstCardOverUsb({ ...options, onVerifiedCable: proof => proofs.push(proof) });
+      if (kind !== 'same boot' && kind !== 'restarted') {
+        assert.notEqual(result, 'connected');
+        assert.deepEqual(proofs, []);
+        return;
+      }
+      assert.equal(result, 'connected');
+      assert.equal(proofs.length, 1);
+      const [proof] = proofs;
+      assert.equal(proof.port, port);
+      assert.equal(proof.bootId, kind === 'same boot' ? 'first' : 'second');
+      const link = getCardLinkState();
+      assert.equal(connectedUsbIdentity(link, proof)?.id, 'lw-001122aa4455');
+      assert.equal(connectedUsbIdentity({ ...link, card: { id: 'lw-112233445566' } }, proof), null);
+      port.connected = false;
+      assert.equal(connectedUsbIdentity(link, proof), null);
+    });
+  }
+});
 
 test('first Find refuses a changed installed project even without a restart', async t => {
   for (const [what, patch] of [

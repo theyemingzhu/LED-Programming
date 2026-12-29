@@ -20,7 +20,7 @@ import { publishCardJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { cardReturnDestination, clearCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { ladderOwnsPrimary as deriveLadderOwnsPrimary } from '../lib/setupJourneyInputs.js';
-import { CARD_COMMISSIONING_CHANGED_EVENT, inspectCardCommissioning } from '../lib/cardCommissioningFlow.js';
+import { CARD_COMMISSIONING_CHANGED_EVENT, factoryWriteReturn, inspectCardCommissioning } from '../lib/cardCommissioningFlow.js';
 import { hasResumableCommissioning, hasResumablePreservingUsbUpdate, openCardFlow } from '../lib/cardFlowEntry.js';
 import { readFirmwareUpdateSession } from '../lib/cardFirmwareUpdater.js';
 import { openLocalCardPage } from '../lib/cardBridge.js';
@@ -61,7 +61,7 @@ import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
-import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT } from '../lib/studioHardwareOperation.js';
+import { beginStudioHardwareOperation, hasStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT } from '../lib/studioHardwareOperation.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 
 // The reconstruction itself moved to lib/cardProjectAdoption.js (the
@@ -148,6 +148,11 @@ function discoveryEvidence(project) {
   };
 }
 
+function subscribeHardwareActivity(onChange) {
+  window.addEventListener(STUDIO_HARDWARE_OPERATION_EVENT, onChange);
+  return () => window.removeEventListener(STUDIO_HARDWARE_OPERATION_EVENT, onChange);
+}
+
 export function SetupScreen({
   connected,
   cardHost,
@@ -157,6 +162,7 @@ export function SetupScreen({
   pairingInDialog = false,
   // Counts the presses of "Find another card" on the short home.
   findAnother = 0,
+  firstCable,
   settingsHasNewCardLink = false,
   onOpenInstallerConnection = onOpenConnectionCenter,
   cardLink,
@@ -201,6 +207,7 @@ export function SetupScreen({
   const [resolution, setResolution] = useState({ kind: 'unknown' });
   // True while the card is behind the open project and its row offers Save.
   const [cardSavePending, setCardSavePending] = useState(false);
+  const hardwareActive = useSyncExternalStore(subscribeHardwareActivity, hasStudioHardwareOperation, hasStudioHardwareOperation);
   const [recheckTick, setRecheckTick] = useState(0);
   const requestedRecheck = useRef(null);
   const switchingCard = useSyncExternalStore(subscribeCardSwitch,
@@ -214,7 +221,7 @@ export function SetupScreen({
   // !ownerAskedToAdoptRef.current with nothing recorded. role="status", not
   // role="alert" — a status line, not a warning.
   const [adoptionNotice, setAdoptionNotice] = useState('');
-  const find = useFindCard({ cardLink, onFound: () => setRecheckTick(tick => tick + 1) });
+  const find = useFindCard({ cardLink, firstCable, onFound: () => setRecheckTick(tick => tick + 1) });
   const findButton = useRef(null);
   const [wifiPageError, setWifiPageError] = useState('');
   const [ledCountDraft, setLedCountDraft] = useState('');
@@ -1171,6 +1178,22 @@ export function SetupScreen({
       if (pairingInDialog && taskId === 'pair-card') {
         return <p className="lw-setup-task" role="status">Confirm this card in the open connection panel.</p>;
       }
+      const returning = taskId === 'update-firmware' && factoryWriteReturn(commissioningFlow);
+      if (returning) {
+        const ready = returning === 'find';
+        return (
+          <div className="lw-setup-task" data-testid="setup-active-task">
+            <p role="status">{ready
+              ? 'The software write finished. Find this card on Wi-Fi to check it.'
+              : 'The software write finished. Studio needs to verify the official release before checking this card on Wi-Fi.'}</p>
+            {ready && <FindCardPanel find={find} label="Find my card" buttonRef={findButton}
+              onLook={() => find.look({ wifiOnlyId: commissioningFlow.installTarget.id })}
+              onStop={find.stop} stopLabel="Stop" onOptions={() => onOpenConnectionCenter?.()} />}
+            <button type="button" className="btn" disabled={find.busy || find.chosen?.busy || hardwareActive}
+              onClick={() => go('#screen=card&section=install')}>Resume USB setup</button>
+          </div>
+        );
+      }
       const connectionLabel = taskId === 'pair-card' ? 'Connect this card'
         : taskId === 'reconnect-card' ? 'Reconnect this card'
           : 'Find my card';
@@ -1183,6 +1206,11 @@ export function SetupScreen({
       // here. It now offers the two things that actually resolve it — adopt
       // what the card holds, or carry on setting up the open project.
       if (taskId === 'load-matching-project') {
+        if (hardwareActive) return (
+          <p className="lw-setup-task" role="status" data-testid="setup-active-task">
+            Wait for the current card operation to finish before choosing a project.
+          </p>
+        );
         const installedId = cardState.status?.projectId || cardLink?.readiness?.projectId || '';
         const hasMatch = resolution.resolved && cardActions?.adoptCardProject;
         return (
@@ -1835,7 +1863,9 @@ export function SetupScreen({
         {/* The connect phase renders these same two actions when its active
             task IS the unresolved card project, so the banner stands down
             rather than showing a second copy of them. */}
-        {!knownEdit && !installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
+        {/* The previous project reply can outlive its write and reappear
+            during the planned restart. Let verification finish first. */}
+        {!hardwareActive && !saveDeadline && !knownEdit && !installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
           <section className="card-support-panel lw-setup-banner" aria-labelledby="setup-project-choice">
             <h2 id="setup-project-choice">Which project do you want to use?</h2>
             <p>Open a file or a copy from the card in Studio. {cardCopyWarning} {replaceWarning}</p>

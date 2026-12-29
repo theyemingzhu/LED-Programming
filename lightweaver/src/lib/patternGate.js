@@ -1,9 +1,55 @@
+// Save follows the editor, even if Connect moved the live controls. Only
+// name both destinations while the selected card and its boot still match.
+export function splitPatternCardNotice(cards, link, projectId) {
+  const edited = cards?.edited;
+  const status = link?.readiness;
+  if (!cards?.connected || cards.switchingCard || !projectId || edited?.projectId !== projectId
+    || !edited.displayName || !cards.liveId || cards.liveId === edited.id || cards.liveId !== link?.card?.id
+    || status?.cardId !== cards.liveId || !status.bootId || status.bootId !== link.validatedBootId
+    || !status.projectId || status.projectId === projectId) return '';
+  const live = cards.tabs.find(tab => tab.id === cards.liveId);
+  if (!live?.displayName || live.projectId !== status.projectId || live.wifiPending || live.empty) return '';
+  return `Connected to ${live.displayName}. Save still goes to ${edited.displayName}. Choose the ${live.displayName} tab to open its project.`;
+}
+
 // For a change observed by the link watcher only. A deliberate disconnect
 // (including a failed card switch) cancels pending work without reporting a
 // tap the owner never made. Real command refusals bypass this watcher.
 export function passivePatternAccessLoss({ previousAccess, access, transitionalBridgeCheck, explicitReadinessLoss, switchingCard, userDisconnected }) {
   if (previousAccess !== 'ready' || access === 'ready' || (transitionalBridgeCheck && !explicitReadinessLoss)) return '';
   return switchingCard || userDisconnected ? 'invalidate' : 'warn';
+}
+
+// A status poll and this window's verified installation can arrive in
+// either order. This only identifies the original selection, never a grant.
+export function samePatternSaveTarget(initial, before, link) {
+  const live = link?.readiness;
+  return Boolean(initial?.host && before?.cardId && before.bootId && before.projectId && live
+    && link.card?.id === before.cardId && link.validatedBootId === before.bootId
+    && initial.card?.id === before.cardId && initial.validatedBootId === before.bootId
+    && ['host', 'transport', 'operationGeneration', 'disconnectGeneration', 'bridgeLifecycle']
+      .every(key => initial[key] === link[key])
+    && initial.expectedCard?.pickerSelectionId === link.expectedCard?.pickerSelectionId
+    && ['cardId', 'bootId', 'firmwareVersion', 'buildId', 'projectId']
+      .every(key => before[key] && before[key] === live[key]));
+}
+
+// Defer only the passive warning for the interval between the two proofs.
+// A different edit (including a section draft with no revision bump) or
+// any unexpected reading must still be reported.
+export function awaitingPatternSave(save, { link, projectId, lifecycle, drafts }) {
+  if (!save || !samePatternSaveTarget(save.link, save.before, link)) return false;
+  const { receipt, before } = save;
+  if (receipt.cardId !== before.cardId || receipt.projectId !== projectId || projectId !== before.projectId
+    || receipt.generation !== lifecycle.generation || receipt.projectRevision !== lifecycle.editedRevision) return false;
+  const matches = (a, b) => Boolean(a?.projectFingerprint) && a.projectFingerprint === b.projectFingerprint
+    && a.projectRevision === b.projectRevision;
+  if (matches(before, receipt)) return false;
+  const installed = lifecycle.installedRevision === lifecycle.editedRevision
+    && lifecycle.installation?.verified && lifecycle.installation.cardId === receipt.cardId
+    && matches(lifecycle.installation, receipt);
+  if (installed) return !Object.keys(drafts).length && matches(link.readiness, before);
+  return drafts === save.drafts && matches(link.readiness, receipt);
 }
 
 // Whether a Patterns "not sent" refusal may step down by itself.

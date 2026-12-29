@@ -22,21 +22,72 @@ const changed = message => Object.assign(new Error(message), { reason: 'candidat
 
 export const testOutputTimeout = 'The card did not answer while Studio checked the test outputs. Check outputs again or restore the working setup.';
 
+function canCheckSaveOutputs(attempt) {
+  // Older boards report the allocation and driver without candidateRollback.
+  const previous = attempt.previousStatus;
+  return attempt.verifyTestOutputs || (Number.isSafeInteger(previous?.pixelCapacity?.allocatedBoot)
+    && typeof previous.outputDriverReady === 'boolean' && Array.isArray(previous.outputs));
+}
+
+function selectedSaveTrial({ attempt, generation, selection, assertCurrent }, getLink, getPairing) {
+  assertCurrent?.(attempt);
+  const link = getLink();
+  const pairing = getPairing();
+  const id = attempt.prepared.cardId;
+  if (currentCardSwitch() || link.handoffCorrelation || link.host !== attempt.host || link.transport !== 'direct'
+    || link.operationGeneration !== generation || link.card?.id !== id
+    || (link.expectedCard?.id && link.expectedCard.id !== id)
+    || pairing?.id !== id || pairing.pickerSelectionId !== selection
+    || (!isCardTransportConnected(link) && link.state !== 'revalidating')) return null;
+  return link;
+}
+
+const observedTrialBoot = link => link && !link.rivalBootId
+  && (isCardTransportConnected(link) ? link.validatedBootId : link.candidateBootId);
+
+// After a restart and a Wi-Fi gap cost two whole polls, avoid serialising
+// two slow GETs. Only pair the next poll once the link has seen the new
+// boot. A response belongs to this poll alone, never a later transaction.
+export function saveTrialWiringPoll(trial, {
+  getLink = getCardLinkState, getPairing = readPersistedCardIdentity, now = Date.now,
+  readWiring = getCardWiringStatus, readStatus = readCardStatusEnvelope,
+} = {}) {
+  let timeouts = 0;
+  return async options => {
+    const { attempt, activationId, generation } = trial;
+    trial.outputRead = null;
+    const link = timeouts === 2 && generation != null && !options.activationRefused
+      && options.activationId === activationId && options.host === attempt.host && options.transport === 'direct'
+      && canCheckSaveOutputs(attempt) && selectedSaveTrial(trial, getLink, getPairing);
+    const bootId = observedTrialBoot(link);
+    const started = now();
+    const transaction = readWiring(options);
+    if (bootId && bootId !== attempt.bootBeforeTest && attempt.bootBeforeTest) {
+      const result = readStatus({ host: attempt.host, transport: 'direct', timeoutMs: options.timeoutMs })
+        .then(status => ({ status }), error => ({ error }));
+      trial.outputRead = { bootId, started, result };
+    }
+    try {
+      const wiring = await transaction;
+      timeouts = 0;
+      return wiring;
+    } catch (error) {
+      timeouts = error.reason === 'timeout' ? timeouts + 1 : 0;
+      throw error;
+    }
+  };
+}
+
 // A planned direct restart needs two matching replies, which the link can
 // also obtain itself. Its last fresh status already contains the output
 // evidence. Spend the former extra GET only on an interrupted read. The
 // person's later verdict still takes a new, independent reading.
-export async function settleSaveTrialBoot({ attempt, activationId, wiring, generation, selection, assertCurrent }, {
+export async function settleSaveTrialBoot(trial, {
   getLink = getCardLinkState, report = reportCardStatusEnvelope, readStatus = readCardStatusEnvelope,
   getPairing = readPersistedCardIdentity, now = Date.now,
 } = {}) {
-  if (generation == null || !wiring?.bootedCandidate) return;
-  // The original bench firmware reports the boot allocation and driver
-  // separately, without advertising candidateRollback. Check the actual
-  // new allocation below, never infer it from the previous setup.
-  const previous = attempt.previousStatus;
-  if (!attempt.verifyTestOutputs && !(Number.isSafeInteger(previous?.pixelCapacity?.allocatedBoot)
-    && typeof previous.outputDriverReady === 'boolean' && Array.isArray(previous.outputs))) return;
+  const { attempt, activationId, wiring, generation, outputRead } = trial;
+  if (generation == null || !wiring?.bootedCandidate || !canCheckSaveOutputs(attempt)) return;
   const { host, prepared, bootBeforeTest } = attempt;
   const mismatch = () => changed('The card or the active light test changed. Check the card again.');
   if (!bootBeforeTest || !activationId || wiring.state !== 'testing' || !wiring.hasCandidate || !wiring.bootedCandidate
@@ -44,17 +95,11 @@ export async function settleSaveTrialBoot({ attempt, activationId, wiring, gener
     throw mismatch();
   }
   const check = () => {
-    assertCurrent?.(attempt);
-    const link = getLink();
-    const pairing = getPairing();
-    if (currentCardSwitch() || link.handoffCorrelation || link.host !== host || link.transport !== 'direct'
-      || link.operationGeneration !== generation || link.card?.id !== prepared.cardId
-      || (link.expectedCard?.id && link.expectedCard.id !== prepared.cardId)
-      || pairing?.id !== prepared.cardId || pairing.pickerSelectionId !== selection
-      || (!isCardTransportConnected(link) && link.state !== 'revalidating')) throw mismatch();
+    const link = selectedSaveTrial(trial, getLink, getPairing);
+    if (!link || (outputRead && observedTrialBoot(link) !== outputRead.bootId)) throw mismatch();
     return link;
   };
-  const until = now() + Math.min(3 * CARD_SLOW_READ_MS, wiring.remainingMs);
+  const until = (outputRead?.started ?? now()) + Math.min(3 * CARD_SLOW_READ_MS, wiring.remainingMs);
   let interrupted = false;
   let first, failedOutputs;
   for (let read = 0; read < 3; read++) {
@@ -63,7 +108,11 @@ export async function settleSaveTrialBoot({ attempt, activationId, wiring, gener
     if (timeoutMs <= 0) throw changed(testOutputTimeout);
     let status;
     try {
-      status = await readStatus({ host, transport: 'direct', timeoutMs });
+      if (!read && outputRead) {
+        const reply = await outputRead.result;
+        if (reply.error) throw reply.error;
+        status = reply.status;
+      } else status = await readStatus({ host, transport: 'direct', timeoutMs });
     } catch (error) {
       check();
       if (error?.reason || error?.status || error?.delivery === 'rejected' || error?.name !== 'AbortError') throw error;
@@ -78,6 +127,22 @@ export async function settleSaveTrialBoot({ attempt, activationId, wiring, gener
       || (before.candidateBootId && before.candidateBootId !== status.bootId)
       || (first && (first.bootId !== status.bootId || first.projectHead !== status.projectHead))) throw mismatch();
     const verified = verifyCardWiringTestOutputs(prepared, status, bootBeforeTest);
+    if (outputRead) {
+      // Both endpoints sample one on-card probation deadline. Network
+      // arrival order is not sampling order. If outputs were sampled
+      // earlier, require the ordinary fresh serial read before use.
+      const remaining = status.wiringProbation.remainingMs;
+      const elapsed = now() - outputRead.started;
+      if (status.bootId !== outputRead.bootId || (wiring.raw?.bootId && wiring.raw.bootId !== status.bootId)
+        || elapsed < 0 || !Number.isSafeInteger(remaining) || !Number.isSafeInteger(wiring.remainingMs)
+        || remaining <= elapsed || (verified.ok && !isExactProbationWiringMutation(
+          'wiring-confirm', { activationId }, status, wiring, prepared))) throw mismatch();
+      if (verified.ok && remaining > wiring.remainingMs) {
+        if (read) throw mismatch();
+        first = status;
+        continue;
+      }
+    }
     if (!verified.ok) {
       if (!['output-not-ready', 'output-allocation'].includes(verified.reason)) throw mismatch();
       // Finish binding the exact boot for Restore, but never mask a failed

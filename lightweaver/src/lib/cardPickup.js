@@ -45,25 +45,26 @@ export function canFollowPickerCopy({ project, read, status, next, pending = fal
   const state = read?.();
   if (!state || pending || hasUnsavedChanges(state) || state.restored || state.editedRevision !== 0
     || !status?.cardId || !status.bootId || status.commandReady !== true || status.knownGoodProject !== true
-    || status.provisionalSetup || status.safeMode || status.productionJobId || !status.projectHead
+    || status.provisionalSetup || status.safeMode || status.productionJobId || typeof status.projectHead !== 'string'
     || !Number.isSafeInteger(status.projectRevision) || !FINGERPRINT.test(status.projectFingerprint || '')
     || !project?.id || project.id !== status.projectId || project.layout?.starterPending
     || !next?.id || next.id === status.cardId || !next.projectId || next.noProject) return false;
-  const installed = currentInstallation(state);
-  if (next.projectId === project.id) {
-    // Two installations of the same work remain a controls-only switch.
-    // A different layout sharing the ID may replace only the pristine,
-    // saved readback from this session, never a library document or draft.
+  const sharedId = next.projectId === project.id;
+  if (!sharedId && status.projectHead && project.origin?.kind === 'card-partial' && project.origin.cardId === status.cardId
+    && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision)) return true;
+  // A reconstruction has an installation receipt and its own saved first
+  // view, not a layout receipt. The source may have no offline layout at all.
+  // Keep the stricter shared-ID and full-library requirements unchanged.
+  if (!status.projectHead && (sharedId || !project.origin)) return false;
+  if (sharedId || project.origin) {
     if (!next.exactWrites || !next.wifiChoice?.binding || next.wifiChoice.id !== next.id || next.wifiChoice.host !== next.host
       || !Number.isSafeInteger(next.projectRevision) || next.projectRevision < 0
       || !FINGERPRINT.test(next.projectFingerprint || '') || next.projectFingerprint === status.projectFingerprint
       || project.origin?.kind !== 'card-partial' || project.origin.cardId !== status.cardId
       || project.cardBinding?.cardId !== status.cardId || project.cardBinding.projectRevision !== status.projectRevision
       || !freshRecovery?.()) return false;
-  } else if (project.origin) {
-    return project.origin.kind === 'card-partial' && project.origin.cardId === status.cardId
-      && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision);
   }
+  const installed = currentInstallation(state);
   return installed?.verified === true && installed.cardId === status.cardId
     && installed.projectRevision === status.projectRevision && installed.projectFingerprint === status.projectFingerprint;
 }
