@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
-import { controllerLink, controllerListVersion, controllerRows, noteSeenCard, releaseCardControl, subscribeCardControllers } from '../../lib/cardController.js';
-import { placeMemberAvailable } from '../../lib/placeController.js';
+import { controllerLink, controllerListVersion, noteSeenCard, releaseCardControl, subscribeCardControllers } from '../../lib/cardController.js';
+import { groupControlSummary } from '../../lib/placeController.js';
 import { preparePlaceLook } from '../../lib/placeLook.js';
 import { finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { actionTarget, beginGroupLook, finishGroupLook } from '../../lib/editorTrail.js';
@@ -314,7 +314,7 @@ export function usePlaceSession({
     if (!permissions.current()) return;
     setSending(true);
     setAllLook('');
-    setOutcome(null);
+    setOutcome({ choice, statusOnly: false });
     setSentence(row.owned ? `Releasing ${piece.name}…` : `Checking ${piece.name}…`);
     try {
       let failure;
@@ -472,7 +472,7 @@ export function usePlaceSession({
     if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    setOutcome(null);
+    setOutcome({ choice, statusOnly: false });
     const list = together(piecesRef.current);
     const permissions = await prepare(list, () => true, available => glow(available), subset);
     if (!permissions) return;
@@ -593,7 +593,6 @@ export function usePlaceSession({
   const nobody = pieces && !pieces.some(piece => piece.reachable);
   const missing = pieces?.filter(piece => !piece.reachable) || [];
   const canSearch = missing.length > 0 && !finding && !sending && !searching && !blocked;
-  const rows = !report?.summary && reachable.length ? controllerRows() : [];
 
   // Nothing more to say about the last press. That no piece was found stays said.
   const hush = () => { if (pieces?.some(piece => piece.reachable)) setSentence(''); };
@@ -602,9 +601,7 @@ export function usePlaceSession({
     hush, acceptedRef, members,
     controllerActions: { onControl, required: feedback?.choice === choice && feedback.required ? feedback : null },
     runAvailable: report?.retry,
-    controlSummary: report?.summary || { discovered: reachable.length, accepted: 0, verified: 0,
-      statusOnly: report?.statusOnly, pending: sending || searching,
-      available: reachable.filter(piece => placeMemberAvailable(piece, rows)).length },
+    controlSummary: groupControlSummary(report, reachable, sending || searching),
     pieces, reachable, nobody, missing, choices, allOff, blocked,
     finding, sending: sending || finding || searching, searching, sentence, spread,
     find, searchWifi, canSearch,

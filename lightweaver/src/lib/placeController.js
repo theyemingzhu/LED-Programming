@@ -51,6 +51,15 @@ export function placeMemberAvailable(piece, rows = controllerRows()) {
     : !piece.controller?.busy && !piece.controller?.active;
 }
 
+export function groupControlSummary(report, reachable, pending) {
+  if (report?.summary) return report.summary;
+  const rows = reachable.length ? controllerRows() : [];
+  // Choice changes retire the previous receipt. Missing evidence for the
+  // new selection is a status check, not a zero-result command.
+  return { discovered: reachable.length, accepted: 0, verified: 0, statusOnly: report?.statusOnly ?? true, pending,
+    available: reachable.filter(piece => placeMemberAvailable(piece, rows)).length };
+}
+
 // Only revise availability for members whose control changed. An earlier
 // refusal for a missing look, wrong identity or unreachable card still stands.
 export function currentPlaceSummary(summary, controls) {

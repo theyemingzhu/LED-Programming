@@ -11,6 +11,7 @@ import {
 import { recallRipple } from './placeRipple.js';
 import * as session from './placeSession.js';
 import { groupControlLine, groupLookReport, playingAfter, pieceLookLine } from './placePlaying.js';
+import { groupControlSummary } from './placeController.js';
 import { resumeOf } from './pieceResume.js';
 
 const LOOKS = {
@@ -594,6 +595,32 @@ test('group status checks do not look like failed commands, including after a ve
     '2 discovered · 1 available · Last command · 2 accepted · 2 verified');
   assert.equal(groupControlLine({ ...totals, available: 1, accepted: 0, verified: 0 }),
     '2 discovered · 1 available · 0 accepted · 0 verified');
+});
+
+test('returning to All after a solo play has no group receipt until the next All command', async () => {
+  const pieces = await liveRoom(3).read();
+  const all = { target: 'all' };
+  const right = { target: 'piece-2' };
+  const back = { ...all };
+  const line = (scope, feedback, outcome, pending = false) => {
+    const { report } = session.placeFeedback(scope, feedback, outcome);
+    return groupControlLine(groupControlSummary(report, pieces, pending));
+  };
+  const sent = { choice: all, summary: { discovered: 2, available: 2, accepted: 2, verified: 2 } };
+  const read = { choice: all, statusOnly: true };
+  const solo = { choice: right, text: 'Changed on Mandala.' };
+  assert.equal(line(all, null, sent), '2 discovered · 2 available · 2 accepted · 2 verified');
+  assert.equal(line(all, null, { ...sent, summary: { ...sent.summary, historical: true, available: 1 } }),
+    '2 discovered · 1 available · Last command · 2 accepted · 2 verified');
+  assert.equal(line(all, null, read), '2 discovered · 2 available · Status only');
+  assert.equal(line(back, solo, read), '2 discovered · 2 available · Status only');
+  assert.equal(line(back, solo, sent), '2 discovered · 2 available · Status only');
+  assert.equal(line(back, solo, null, true), '2 discovered · 2 available');
+  const blocked = { choice: back, summary: { discovered: 2, available: 1, accepted: 0, verified: 0 } };
+  assert.equal(line(back, null, blocked), '2 discovered · 1 available · 0 accepted · 0 verified');
+  const retake = { choice: back, statusOnly: false };
+  assert.equal(line(back, null, retake), '2 discovered · 2 available · 0 accepted · 0 verified');
+  assert.equal(line({ ...back }, solo, retake), '2 discovered · 2 available · Status only');
 });
 
 test('a room read distinguishes current streams from the installed look and stale source labels', () => {
