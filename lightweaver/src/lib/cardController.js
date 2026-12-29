@@ -298,10 +298,17 @@ export function createCardController({
       : entry.expiresAway === entry.expires;
     if (entry.snapshot.state === 'owned' && idle && entry.expires <= now()
       && previous?.owner === tabId && previous.generation === entry.wire?.generation && previous.expiresAt <= now()
-      && !previous.busy && !entry.testing && !entry.commands && !entry.flight && !entry.expected
+      && !previous.busy && !entry.testing && !entry.flight && !entry.expected
       && !blocked(entry.target.id, true)) {
-      stop(entry, 'lost');
-      entry.parked = false;
+      if (!entry.commands) {
+        stop(entry, 'lost');
+        entry.parked = false;
+      } else if (entry.commands === 1 && entry.groupClock?.signal === entry.groupSignal
+        && entry.groupSignal?.aborted === false) {
+        // The clock was still on the wire when this local grant expired.
+        // Keep it parked. Only its own completion may offer an explicit rejoin.
+        entry.groupClock.expired = { generation: previous.generation, expiresAt: previous.expiresAt };
+      }
     }
     const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now(), recheck: needsLocalRead(entry.target, saved) }
       : { generation: previous?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
@@ -705,7 +712,7 @@ export function createCardController({
   }
   // A group command is shorter than an installation, but a pagehide can
   // still land between sending it and receiving its acknowledgement.
-  function holdCommand(link, generation, { config = false } = {}) {
+  function holdCommand(link, generation, { config = false, groupClock = false } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry) || generation !== entry.snapshot.generation
@@ -720,10 +727,25 @@ export function createCardController({
     // A first output setup can restart the card before the POST returns.
     // An ordinary installed project's live save keeps its heartbeat.
     const pending = setup && (entry.activation = { configPending: true });
+    const clock = groupClock && !config && target.localOnly && Number(target.status.capabilities?.sharedClock) >= 1
+      && !entry.commands && entry.groupSignal?.aborted === false
+      ? (entry.groupClock = { signal: entry.groupSignal }) : null;
     entry.commands = (entry.commands || 0) + 1;
     return (interrupted = false, outcome) => {
       lease?.release();
       entry.commands -= 1;
+      if (clock && entry.groupClock === clock) {
+        entry.groupClock = null;
+        const last = clock.expired && localRecord(target);
+        if (last?.active && !last.busy && last.owner === tabId && last.generation === clock.expired.generation
+          && last.expiresAt === clock.expired.expiresAt && last.expiresAt <= now()
+          && !interrupted && !retired && !clock.signal.aborted && entries.get(target.id) === entry
+          && entry.target.key === target.key && entry.target.host === target.host && entry.target.transport === target.transport
+          && entry.snapshot.reason === 'lost' && entry.snapshot.generation === generation + 1
+          && !entry.commands && !entry.flight && !entry.snapshot.busy && !blocked(target.id, true)) {
+          publish(entry, { rejoinable: true });
+        }
+      }
       // A dropped save may still be writing. Later renewals cannot extend
       // this hold or transfer it to another grant.
       if (interrupted && entry.snapshot.generation === generation) entry.interruptedUntil = entry.expires;

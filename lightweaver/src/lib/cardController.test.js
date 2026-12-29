@@ -176,6 +176,75 @@ test('after 310 seconds a foreground room can play again on the next press if on
   }
 });
 
+test('a room that slept during its shared clock can explicitly rejoin only after the requests settle', async () => {
+  const memory = storage();
+  const room = bench({ storage: memory });
+  const panel = new AbortController();
+  const members = [sky, spirit].map(id => link(status(id, { capabilities: { sharedClock: 1 }, controller: undefined })));
+  const finish = [];
+  for (const target of members) {
+    assert.ok((await room.request(target, { group: true })).ok);
+    room.note(target, 'All together', { groupSignal: panel.signal, source: 'Ocean' });
+    finish.push(room.holdCommand(target, room.get(target.card.id).generation, { groupClock: true }));
+  }
+  room.advance(310000);
+  for (const target of members) await room.renew(target.card.id);
+  assert.deepEqual(room.rows().map(row => row.rejoin), [undefined, undefined]);
+  for (const end of finish) end();
+  for (const target of members) {
+    const id = target.card.id;
+    room.observe(target);
+    assert.equal(room.get(id).state, 'view');
+    assert.equal(room.canControl(target), false);
+    assert.equal((await room.request(target, { group: true })).reason, 'controller-required');
+    const row = room.rows().find(row => row.id === id);
+    assert.equal(row.label, '');
+    assert.equal(row.owned, false);
+    assert.ok(row.rejoin, 'Take control must be reachable on each unclaimed row');
+    assert.ok((await room.request(target, { group: true, rejoin: row.rejoin })).ok);
+    assert.equal(room.canControl(target), true);
+    assert.equal(room.get(id).source, '');
+  }
+  assert.deepEqual(room.sent, [], 'rejoining never replays Ocean or a clock');
+});
+
+test('a late shared clock cannot offer control for a different grant, draft, closed room or protected write', async () => {
+  for (const change of ['look', 'save', 'busy', 'draft', 'closed', 'rival', 'new expiry', 'removed', 'route', 'boot', 'project', 'interrupted']) {
+    const memory = storage();
+    let busy = false;
+    const room = bench({ storage: memory, blocked: () => busy });
+    const panel = new AbortController();
+    const target = link(status(spirit, { capabilities: { sharedClock: 1 }, controller: undefined }));
+    await room.request(target, { group: true });
+    room.note(target, 'All together', { groupSignal: panel.signal });
+    const end = room.holdCommand(target, room.get(spirit).generation, { groupClock: change !== 'look' });
+    const save = change === 'save' && room.holdCommand(target, room.get(spirit).generation, { config: true });
+    room.advance(310000);
+    await room.renew(spirit);
+    const key = 'lw_card_controller_v1:' + spirit;
+    const previous = JSON.parse(memory.getItem(key));
+    if (change === 'busy') busy = true;
+    if (change === 'draft') room.view(target);
+    if (change === 'closed') panel.abort();
+    if (change === 'removed') memory.removeItem(key);
+    if (change === 'new expiry') memory.setItem(key, JSON.stringify({ ...previous, expiresAt: previous.expiresAt + 1 }));
+    if (change === 'route') room.observe({ ...target, host: '192.168.1.71' });
+    if (change === 'boot') room.observe(link({ ...target.readiness, bootId: 'next' }));
+    if (change === 'project') room.observe(link({ ...target.readiness, projectRevision: 2 }));
+    if (change === 'rival') {
+      const peer = bench({ storage: memory, tabId: 'b' });
+      peer.advance(310000);
+      assert.ok((await peer.request(target, { group: true })).ok);
+      assert.ok((await peer.release(target)).ok);
+    }
+    end(change === 'interrupted');
+    if (save) save();
+    assert.equal(room.rows()[0].rejoin, undefined, change);
+    assert.equal(room.canControl(target), false, change);
+    assert.deepEqual(room.sent, [], change);
+  }
+});
+
 test('a sleeping room must not treat a newer or missing local record as its own idle expiry', async () => {
   for (const change of ['released by peer', 'different expiry', 'missing']) {
     const memory = storage();

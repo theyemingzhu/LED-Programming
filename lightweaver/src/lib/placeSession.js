@@ -489,7 +489,7 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   try {
     const proof = reservation.verify(piece);
     const init = withControllerHeaders(request.init, proof);
-    end = proof?.holdCommand?.();
+    end = proof?.holdCommand?.({ groupClock: body.clockMs !== undefined });
     sent();
     const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
     const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
