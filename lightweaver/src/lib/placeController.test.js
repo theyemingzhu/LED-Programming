@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pieceFromReads, placeFeedback, reservePlace, sendSentence, sendToAll } from './placeSession.js';
-import { placeMemberAvailable } from './placeController.js';
+import { groupControlSummary, placeMemberAvailable } from './placeController.js';
+import { groupControlLine } from './placePlaying.js';
+import { clockPlan, sendClock } from './placeClock.js';
 import { controllerLink, controllerRows, createCardController, getCardController, noteSeenCard, observeCardController, releaseCardControl } from './cardController.js';
 
 const action = { kind: 'look', name: 'Fire' };
@@ -109,6 +111,35 @@ test('a room that lost its card lease can explicitly claim the newly free genera
   assert.equal(editor.canControl(link), false);
   panel.abort();
   editor.close();
+});
+
+test('the final All receipt waits until both shared-clock requests settle', async () => {
+  const r = room(296);
+  const panel = new AbortController();
+  for (const piece of r.pieces) piece.sharedClock = true;
+  const report = await r.send({ assignment: panel.signal });
+  const replies = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let pending = true;
+  let clocks = 0;
+  const line = () => groupControlLine(groupControlSummary(report, r.pieces, pending));
+  const clock = sendClock(r.pieces, clockPlan(r.pieces), {
+    reservation: report.reservation,
+    fetchImpl: async (url, init) => {
+      assert.equal(JSON.parse(init.body).clockMs, 0);
+      if (++clocks === 2) started.resolve();
+      await replies.promise;
+      return r.fetchImpl(url, init);
+    },
+  }).finally(() => { pending = false; });
+  await started.promise;
+  const during = line();
+  replies.resolve();
+  const { results } = await clock;
+  panel.abort();
+  assert.deepEqual(results.map(result => result.status), ['changed', 'changed']);
+  assert.equal(during, '2 discovered · 2 available');
+  assert.equal(line(), '2 discovered · 2 available · 2 accepted · 2 verified');
 });
 
 test('a takeover retires the in-step claim, keeps the last receipt and never replays it after release', async () => {

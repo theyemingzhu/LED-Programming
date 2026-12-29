@@ -52,7 +52,9 @@ export function placeMemberAvailable(piece, rows = controllerRows()) {
 }
 
 export function groupControlSummary(report, reachable, pending) {
-  if (report?.summary) return report.summary;
+  // The look can arrive before its shared clock. Keep the final receipt
+  // pending until the whole press has settled on both cards.
+  if (report?.summary) return pending ? { ...report.summary, pending } : report.summary;
   const rows = reachable.length ? controllerRows() : [];
   // Choice changes retire the previous receipt. Missing evidence for the
   // new selection is a status check, not a zero-result command.
