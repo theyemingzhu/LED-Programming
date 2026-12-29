@@ -193,7 +193,5 @@
 .lw-led-chevron { fill: none; stroke: var(--text-lo); stroke-linecap: round; stroke-linejoin: round; }
 
 /* ── The rounded frame around a selected strip (SelectedSleeves.jsx) ───── */
-.lw-selected-sleeve-edge { stroke: oklch(86% 0.11 85); }
-.lw-selected-sleeve-inside { stroke: oklch(27% 0.03 75); }
-:root[data-theme="daylight"] .lw-selected-sleeve-edge { stroke: oklch(66% 0.15 65); }
-:root[data-theme="daylight"] .lw-selected-sleeve-inside { stroke: oklch(94% 0.035 85); }
+.lw-selected-sleeve-edge { stroke: var(--strip-frame); }
+.lw-selected-sleeve-inside { stroke: var(--strip-frame-inside); }
