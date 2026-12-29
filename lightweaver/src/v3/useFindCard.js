@@ -59,6 +59,12 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const paired = readPersistedCardIdentity();
   const pairedId = paired?.id || cardLink?.expectedCard?.id || cardLink?.card?.id || '';
   const liveId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
+  const { setSearchRows } = actions;
+  useEffect(() => {
+    if (!setSearchRows || !state.listing || !found.length) return;
+    setSearchRows(found.filter(card => card.id !== liveId));
+    return () => setSearchRows([]);
+  }, [setSearchRows, state.listing, found, liveId]);
   const connection = liveId && JSON.stringify([liveId, cardLink.validatedBootId, cardLink.operationGeneration,
     cardLink.disconnectGeneration, cardLink.expectedCard?.pickerSelectionId]);
   const cableIds = firstCable?.id === liveId ? [liveId] : cableAnswers
@@ -277,7 +283,8 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
       if (listing) {
         onProgress(wifiOnlyId ? 'Looking for this card on Wi-Fi.' : 'Looking for other cards on your Wi-Fi.');
         const hosts = found.map(card => card.host).filter(Boolean);
-        const search = await searchPickerCards({ hosts, sweep: true, accountCards: memory.accountCards, signal, onCard: note });
+        const search = await searchPickerCards({ hosts, sweep: true, runSweepBatch: actions.runSweepBatch,
+          accountCards: memory.accountCards, signal, onCard: note });
         const answered = search.cards.some(card => wifiOnlyId ? card.id === wifiOnlyId : card.id !== liveId);
         end({ ok: false, message: answered ? '' : wifiOnlyId ? 'This card did not answer on Wi-Fi. Check its Wi-Fi setup and try again.' : NO_OTHER });
         return;

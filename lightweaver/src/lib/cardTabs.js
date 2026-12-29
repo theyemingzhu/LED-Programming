@@ -40,6 +40,41 @@ export function cardTabRecords(records, artworks) {
   return [...byId.values()];
 }
 
+// Find can reach a card at a new address before this browser or the
+// account knows it. Only add the host that actually answered, and only
+// to an existing tab. Never adopt the search's installation or pairing.
+export function withSearchHost(record, searchRows = []) {
+  const row = searchRows.find(item => item.id === record.id);
+  if (!row?.host || !row.exactWrites || !row.bootId || row.wifiPending
+    || row.incompatible || row.usb || cardTabHosts(record).includes(row.host)) return record;
+  return { ...record, lookupHosts: [...(record.lookupHosts || []), row.host] };
+}
+
+// A connected search issues many short requests to unknown addresses.
+// Finish the current batch before starting a tab's status deadline, and
+// hold the next batch until that read completes. Independent tab checks
+// still run together. A foreground check never waits on an older poll.
+export function createCardReadTurns() {
+  const batches = new Set();
+  const checks = new Set();
+  async function run(ours, work) {
+    const pending = Promise.resolve().then(work);
+    ours.add(pending);
+    try { return await pending; }
+    finally { ours.delete(pending); }
+  }
+  return {
+    async batch(work) {
+      while (checks.size) await Promise.allSettled(checks);
+      return run(batches, work);
+    },
+    check: work => run(checks, async () => {
+      if (batches.size) await Promise.allSettled(batches);
+      return work();
+    }),
+  };
+}
+
 // A USB setup supplies a new verified route, even if the router handed
 // out the same address again. Only polls started on that row can replace
 // its answer. Keep the new route for retries if one of those polls fails.
@@ -103,13 +138,13 @@ export function visibleEditedCardId(editedId, liveId, hash) {
  * @param {object} numbers     { [cardId]: number } from cardNumbers.js
  * @param {string[][]} groups  linked cards, each in wall order
  */
-export function deriveCardTabs({ records = [], answers = {}, checking = false, live = null, numbers = {}, words = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
+export function deriveCardTabs({ records = [], answers = {}, searchRows, checking = false, live = null, numbers = {}, words = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
   const byId = new Map(records.map(record => [record.id, record]));
   if (live?.id && !byId.has(live.id)) byId.set(live.id, { id: live.id });
   const tabs = [...byId.values()].map(known => {
     const isLive = live?.id === known.id;
     const answer = isLive ? null : answers[known.id];
-    const record = answer?.joined || known;
+    const record = isLive ? known : withSearchHost(answer?.joined || known, searchRows);
     const wifiPending = isLive ? live.wifiPending === true : answer?.reason === 'wifi-pending';
     const restarting = isLive && live.restarting === true && !live.verified;
     const said = isLive && live.projectId !== undefined ? live : answer?.reachable ? answer.piece : null;

@@ -393,6 +393,7 @@ export function useFoundCard() {
 
   return {
     memory, pieces, starter, project, tabs: cards?.tabs, remoteId: cloud?.activeRemoteProject?.id || '',
+    setSearchRows: cards?.setSearchRows, runSweepBatch: cards?.runSweepBatch,
     saveOpenWork, openItem: item => cardActions?.openPieceItem?.(item),
     openPiece, putPiece, newPiece, newLayout,
   };
