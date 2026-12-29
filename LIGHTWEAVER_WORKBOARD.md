@@ -9,6 +9,23 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### USB to Wi-Fi · 28 Dec, 21:34 PST · active
+
+Studio 3525 in Guest, firmware 1.9.1 build 3500. Inspect card over USB
+identified the configured card and its installed project twice, including
+after a reload. Both times the summary said “Not checked yet” and the
+Wi-Fi check failed. Entering the address reported by the cable in the
+separate Card screen worked immediately. Studio verified the same card
+and opened the installed project. No reset, install or Wi-Fi change.
+
+In #904 the standalone inspection keeps the valid USB firmware reading
+separate from Wi-Fi authority. The first status request can time out
+before a second, slower reply. Test a lost request plus a three-second
+reply as well as HTTP and malformed replies. All three reproduced the
+generic error before the repair. The exact hardware cause remains open.
+Retest an unpaired Guest through the manual installer and a second
+independent launch, then confirm the five real saves and linked patterns.
+
 ### First use and save receipts · 28 Dec, 21:02 PST · active
 
 Studio 3524, firmware 1.9.1 build 3500. On the first returning Chrome open
