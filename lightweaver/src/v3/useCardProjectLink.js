@@ -20,6 +20,7 @@ import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
+import { PROJECT_LIBRARY_FULL } from '../lib/projectStorage.js';
 import { cardElement } from '../lib/cardElements.js';
 import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
@@ -366,8 +367,11 @@ export function useCardProjectLink() {
         }
         return opened;
       }
-      case 'make-from-strips':
-        return makeFromStrips();
+      case 'make-from-strips': {
+        const made = await makeFromStrips();
+        if (made?.reason === 'library-full') report?.({ status: 'error', message: PROJECT_LIBRARY_FULL.message });
+        return made;
+      }
       default:
         return { ok: false, reason: 'unknown-action' };
     }

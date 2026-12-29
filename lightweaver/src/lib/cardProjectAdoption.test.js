@@ -186,6 +186,7 @@ function makeDeps({
 }
 
 test('a failed switch names the unsaved copy and tells the worker where to continue', () => {
+  assert.match(projectSwitchSaveFailureMessage('library-full'), /browser library is full.*On this device.*make room/i);
   assert.equal(projectSwitchSaveFailureMessage('browser-recovery-failed'),
     'Studio couldn’t back up your open project in this browser. Free up browser storage and try again.');
   assert.equal(projectSwitchSaveFailureMessage('browser-library-failed'),

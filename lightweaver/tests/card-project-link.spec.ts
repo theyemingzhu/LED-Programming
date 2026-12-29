@@ -6,7 +6,7 @@ import { createCardSimulator, readyInstallProject } from './harness/cardSimulato
 import { BENCH_DISCOVERY_STATE, BENCH_DISCOVERY_OUTPUTS } from './harness/benchDiscoveryCard';
 import { LAYOUT_BACKUP_CARD_STATE } from './harness/cardStates';
 import { openCardHome } from './harness/cardHomeSetup';
-import { openProjectsPanel } from './harness/projectActions';
+import { browserRecordIds, openProjectsPanel } from './harness/projectActions';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { LibraryFixture, portable } from './harness/libraryFixture';
 import { MATRIX_CARD_ID, MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
@@ -238,6 +238,21 @@ test('incident replay: Test Strip open, card holds the strip-finding setup', asy
   expect(pixels).toBe(41);
   // Test Strip is still in the browser library.
   expect(await libraryNames(page)).toContain('Test Strip');
+});
+
+test('a full browser library keeps all originals when opening a card setup', async ({ page }) => {
+  const card = strip41Card();
+  await card.install(page);
+  await seedTestStrip(page);
+  await openCardHome(page, card);
+  const make = page.getByTestId('card-project-link-secondary');
+  await expect(make).toHaveText('Make a project from these strips', { timeout: 40_000 });
+  const originals = await browserRecordIds(page, { fill: true });
+  await make.click();
+  await expect(page.getByTestId('card-project-link')).toContainText(/browser library is full.*On this device/i, { timeout: 10_000 });
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Save Test Strip to card');
+  expect(await browserRecordIds(page)).toEqual(originals);
+  expect(card.requests.filter(request => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
 });
 
 test('incident replay: the card tab names the strip-finding setup, not Test Strip', async ({ page }) => {
