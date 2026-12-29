@@ -213,7 +213,8 @@ test('a named stream in another browser survives ordinary navigation in the old 
     await openMenu(page);
     await expect(panel(page)).toContainText('Another Studio window took the lights.');
     await other.screenshot({ path: info.outputPath('new-operator-playing.png') });
-    await press(page, 'take');
+    await panel(page).getByRole('button', { name: 'Take control', exact: true }).click();
+    await controls(page, 'owned');
     await pick(page, 'Plasma');
     const regained = received();
     await expect.poll(name).toBe(first);

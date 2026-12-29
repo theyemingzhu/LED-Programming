@@ -648,6 +648,46 @@ for (const delayMs of [750, 1_400]) test(`two delayed Plasma replies after paint
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(0);
 });
 
+test('one lost permission reply does not restart a healthy preview before its quiet save', async ({ page }, info) => {
+  test.setTimeout(155_000);
+  const { card, follows, pick } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length;
+  const checks: number[] = [];
+  const opening = Date.now();
+  let countWhenLate = 0;
+  let missed = false;
+  await page.route('**/api/exact/v1/owner/capability', async route => {
+    if (route.request().method() === 'POST') {
+      const elapsed = Date.now() - opening;
+      checks.push(elapsed);
+      if (elapsed > 28_000 && !missed) {
+        missed = true;
+        countWhenLate = card.frames.length;
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        return route.abort('timedout').catch(() => {});
+      }
+    }
+    return route.fallback();
+  });
+  expect(writes()).toBe(1);
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 68_000; });
+  await pick('Aurora');
+  await follows();
+  const bindingCount = card.httpLeaseLog.length;
+  expect(bindingCount).toBeGreaterThan(0);
+  await expect.poll(() => missed, { timeout: 50_000 }).toBe(true);
+  await expect.poll(() => card.frames.length).toBeGreaterThan(countWhenLate + 2);
+  await expect.poll(() => checks.filter(t => t > 28_000).length, { timeout: 9_000 }).toBe(2);
+  await expect.poll(() => Date.now() - opening, { timeout: 29_000 }).toBeGreaterThan(64_000);
+  await follows();
+  expect(card.httpLeaseLog).toHaveLength(bindingCount);
+  expect(writes()).toBe(1);
+  await expect.poll(writes, { timeout: 14_000 }).toBe(2);
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('saved-after-renewal.png') });
+  expect(writes()).toBe(2);
+});
+
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }) => {
   const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
   const quietMs = 12_000;
