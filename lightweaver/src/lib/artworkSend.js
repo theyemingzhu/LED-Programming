@@ -42,6 +42,19 @@ export function readOnlyArtworkFrom(origin, role = null) {
   return { artworkId, revision: revisionOf(origin.revision) };
 }
 
+// A second Open of the same published version still replaces the document.
+// Only the requested generation may start an install. During a pending render
+// the live marker and the card selection must continue to match the request.
+export function publishedLoadState(load, { lifecycle, role, origin, current }) {
+  if (!current || !load?.marker || !lifecycle) return 'changed';
+  if (lifecycle.generation < load.marker.generation) return 'waiting';
+  const shown = readOnlyArtworkFrom(origin, role);
+  if (lifecycle.generation !== load.marker.generation || lifecycle.editedRevision !== load.marker.revision
+    || !shown || shown.artworkId !== load.artworkId || shown.revision !== load.version
+    || origin.cardId !== load.cardId) return 'changed';
+  return 'ready';
+}
+
 // Screens a read-only artwork project can reach. The card screen holds the
 // looks, brightness, play and pause, and Save to card.
 export const READ_ONLY_SCREEN_KEYS = Object.freeze(['card']);

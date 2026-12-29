@@ -81,11 +81,15 @@ const rowText = async (page: Page) => {
 async function confirmLightsIfAsked(page: Page) {
   const confirm = page.getByTestId('wiring-test-confirm');
   const start = page.getByTestId('wiring-test-start');
-  await expect(confirm.or(start)).toBeVisible({ timeout: 60000 }).catch(() => {});
+  // A refused install cannot reach light confirmation. Surface the actual
+  // refusal here instead of timing out on an unrelated later library read.
+  const stale = page.getByText('The project changed after this card attempt was prepared.', { exact: false }).first();
+  await confirm.or(start).or(stale).first().waitFor({ timeout: 60000 }).catch(() => {});
+  if (await stale.isVisible()) throw new Error(await stale.innerText());
   if (await start.isVisible().catch(() => false)) await start.click();
-  if (await confirm.isVisible().catch(() => false) || await confirm.waitFor({ timeout: 30000 }).then(() => true).catch(() => false)) {
-    await confirm.click();
-  }
+  await confirm.or(stale).first().waitFor({ timeout: 30000 }).catch(() => {});
+  if (await stale.isVisible()) throw new Error(await stale.innerText());
+  if (await confirm.isVisible()) await confirm.click();
 }
 
 test('an owner saves to the artwork card and the row reads the version that is now on it', async ({ page }) => {
@@ -395,6 +399,60 @@ test('a confirmed load no longer offers to reinstall the same version if the nex
   await expect(row).not.toContainText(/load version 2|version 2 ready/i);
   expect(fixture.reports.filter(report => report.installedRevision === 2)).toHaveLength(1);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length).toBeLessThanOrEqual(1);
+});
+
+test('a published version arriving after the selected card restarts cannot replace the open document or install', async ({ page }) => {
+  const { fixture, card } = await customerAtCard(page);
+  const load = page.getByTestId('card-project-link-primary');
+  await expect(load).toHaveText('Load version 2', { timeout: 60_000 });
+  const origin = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').origin);
+  await expect.poll(origin).toMatchObject({ kind: 'artwork-readonly', revision: 2, at: expect.any(Number) });
+  const original = await origin();
+  let resume!: () => void;
+  const pending = new Promise<void>(resolve => { resume = resolve; });
+  let reading = false;
+  await page.route(url => /^\/api\/library\/artworks\/[^/]+\/published$/.test(url.pathname), async route => {
+    reading = true;
+    await pending;
+    await route.fallback();
+  });
+  try {
+    await load.click();
+    await expect.poll(() => reading).toBe(true);
+    await expect(load).toBeDisabled();
+    card.state.bootId = 'boot-after-version-click';
+    await expect.poll(() => page.evaluate(async () => {
+      const { getCardLinkState } = await import('/src/lib/cardLink.js');
+      return getCardLinkState().validatedBootId;
+    }), { timeout: 30_000 }).toBe(card.state.bootId);
+  } finally { resume(); }
+  await expect(load).toBeEnabled();
+  await expect(page.getByTestId('card-project-link')).toContainText('The card or version changed while opening.');
+  await page.waitForTimeout(800);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(fixture.reports.filter(report => report.installedRevision === 2)).toHaveLength(0);
+  await expect(page).not.toHaveURL(/task=install-project/);
+  expect(await origin()).toEqual(original);
+});
+
+test('a Load for version 2 does not open a different published version returned for the same card', async ({ page }) => {
+  const { fixture, card, artwork } = await customerAtCard(page);
+  const load = page.getByTestId('card-project-link-primary');
+  await expect(load).toHaveText('Load version 2', { timeout: 60_000 });
+  const origin = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').origin);
+  await expect.poll(origin).toMatchObject({ kind: 'artwork-readonly', revision: 2, at: expect.any(Number) });
+  const original = await origin();
+  await page.route(url => /^\/api\/library\/artworks\/[^/]+\/published$/.test(url.pathname), async route => {
+    artwork.publishedRevision = 1;
+    await route.fallback();
+  });
+  await load.click();
+  await expect(page.getByTestId('card-project-link')).toContainText('The card or version changed while opening.');
+  await page.waitForTimeout(800);
+  expect(await origin()).toEqual(original);
+  await expect(page).not.toHaveURL(/task=install-project/);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(fixture.reports.filter(report => report.installedRevision != null)).toEqual([]);
 });
 
 test('a delayed published project survives a customer card reconnect during Open Lotus', async ({ page }) => {

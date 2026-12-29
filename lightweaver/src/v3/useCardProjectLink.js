@@ -22,7 +22,7 @@ import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
 import { PROJECT_LIBRARY_FULL } from '../lib/projectStorage.js';
 import { cardElement } from '../lib/cardElements.js';
-import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
+import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError, publishedLoadState } from '../lib/artworkSend.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 
 // A customer's Load is the ordinary install handoff: the save starts on its own
@@ -31,6 +31,7 @@ import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 // reach, so the route settles on Card Home (lib/artworkSend.js).
 export { LOAD_VERSION_ROUTE };
 export const INSTALL_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns';
+const LOAD_CHANGED = 'The card or version changed while opening. Check the card and choose the version again. Nothing was sent.';
 const REPLACE_ROUTE = `${INSTALL_ROUTE}&replace=project`;
 
 function useLibrarySafely() {
@@ -53,6 +54,13 @@ function backupSelectionKey(link) {
     installedProjectIdFromCardStatus(status), status?.projectHead, status?.projectRevision, status?.projectFingerprint,
     link?.host, link?.transport, link?.operationGeneration, link?.disconnectGeneration,
   ]);
+}
+
+function sameLoadTarget(route, target) {
+  const live = getCardLinkState();
+  return window.location.hash === route && !cardSwitchPending()
+    && isCardLinkConnected(live) && !live.missedPings
+    && !wifiJoinPending(live.readiness?.wifi) && backupSelectionKey(live) === target;
 }
 
 export function useCardProjectLink() {
@@ -260,6 +268,27 @@ export function useCardProjectLink() {
     return openCardProject({ cloudId: record.id, report });
   }, [archivedRecord, library, openCardProject]);
 
+  // Opening the published version updates the live marker immediately.
+  // The installer also needs the matching rendered project. A hash change
+  // can otherwise start it from the previous render, even for the same ID.
+  const [openingVersion, setOpeningVersion] = useState(null);
+  useEffect(() => {
+    if (!openingVersion) return;
+    const { marker, artworkId, version, route, target, report, stillOpen } = openingVersion;
+    // switchingCard includes this render gap as well as actual card switches.
+    // Wait only for this exact pending document while the selected card stays put.
+    const current = signedIn && stillOpen() && isProjectLifecycleMarkerCurrent(marker) && sameLoadTarget(route, target)
+      && newVersion?.artworkId === artworkId && !newVersion.maker && newVersion.version === version;
+    const state = publishedLoadState(openingVersion, { lifecycle: projectLifecycle, origin: projectOrigin, role, current });
+    if (state === 'waiting') return;
+    setOpeningVersion(null);
+    if (state !== 'ready' || switchingCard) {
+      report?.({ status: 'error', message: LOAD_CHANGED });
+      return;
+    }
+    window.location.hash = LOAD_VERSION_ROUTE;
+  }, [openingVersion, projectLifecycle, projectOrigin, role, newVersion, signedIn, switchingCard, isProjectLifecycleMarkerCurrent]);
+
   const run = useCallback(async (actionId, { report } = {}) => {
     // A menu or a click queued before the switch cannot authorize a save to
     // the new card, even if the originating control has since disappeared.
@@ -347,13 +376,23 @@ export function useCardProjectLink() {
         // A customer: open what the owner sent, read-only, and run the ordinary save.
         const artwork = (library?.artworks || []).find(item => item.id === link?.artworkId);
         if (!artwork || !library?.openArtworkReadOnly) return { ok: false, reason: 'artwork-missing' };
+        const route = window.location.hash;
+        const before = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+        const canApply = () => isProjectLifecycleMarkerCurrent(before) && sameLoadTarget(route, bootKey);
+        if (!newVersion || newVersion.maker || newVersion.artworkId !== artwork.id || !canApply()) {
+          return { ok: false, reason: 'card-project-mismatch' };
+        }
         library.selectArtwork(artwork.id);
-        const opened = await library.openArtworkReadOnly(artwork);
+        const opened = await library.openArtworkReadOnly(artwork, { canApply });
         if (!opened?.ok) {
-          if (nothingSentError(opened?.error)) report?.({ status: 'error', message: NOTHING_SENT_SENTENCE });
+          if (opened?.reason === 'superseded') report?.({ status: 'error', message: LOAD_CHANGED });
+          else if (nothingSentError(opened?.error)) report?.({ status: 'error', message: NOTHING_SENT_SENTENCE });
           return opened || { ok: false, reason: 'open-failed' };
         }
-        window.location.hash = LOAD_VERSION_ROUTE;
+        setOpeningVersion({
+          marker: opened.marker, stillOpen: opened.stillOpen, artworkId: artwork.id, version: newVersion.version,
+          route, cardId, target: bootKey, report,
+        });
         return { ok: true };
       }
       case 'open-artwork-project': {
