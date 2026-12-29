@@ -4125,6 +4125,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         selectedPort={firstFindPort}
         link={cardLink}
         lifecycle={cardLifecycle}
+        studioDraft={{ starterPending, projectLifecycleLabel }}
         onOpenSetup={() => {
           closeConnectionCenter();
           if (footerJourney.taskId === 'configure-wifi' && hasResumablePreservingUsbUpdate({

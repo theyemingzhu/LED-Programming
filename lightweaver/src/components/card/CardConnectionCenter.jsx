@@ -66,6 +66,7 @@ export function CardConnectionCenter({
   selectedPort,
   link,
   lifecycle = null,
+  studioDraft,
   onClose,
   onOpenSetup,
   onOpenBoardManager,
@@ -1020,7 +1021,7 @@ export function CardConnectionCenter({
                     ? 'No reply at the usual addresses. Enter the card ID, its last four characters or the card’s local address.'
                     : 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
                   : directAttempt?.connected
-                    ? directConnectVerdictCopy(lifecycle?.state, lifecycle)
+                    ? directConnectVerdictCopy(lifecycle?.state, lifecycle, studioDraft)
                     : 'Your browser may ask whether Lightweaver Studio can find devices on your local network. Choose Allow so Studio can verify this exact card.'}</p>
             </>
           )}

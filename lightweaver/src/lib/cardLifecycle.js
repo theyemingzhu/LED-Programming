@@ -134,9 +134,14 @@ const DIRECT_CONNECT_WAITING_COPY = 'This exact card answered, but Studio is sti
 // label map the footer chip and identity row already use, so a future state
 // automatically gets a real sentence instead of silently falling into the
 // waiting copy.
-export function directConnectVerdictCopy(state, lifecycle) {
+export function directConnectVerdictCopy(state, lifecycle, studioDraft) {
   if (state === 'ready') return DIRECT_CONNECT_READY_COPY;
   if (state === 'project-mismatch') {
+    // The starter has its own ID, even before the worker creates anything.
+    // A rename or a saved look can leave starterPending set on real work.
+    if (studioDraft?.starterPending === true && studioDraft.projectLifecycleLabel === 'New project') {
+      return 'Continue in Setup to check the project on this card.';
+    }
     const { projectIdRelationship, projectRevisionDiffers } = lifecycle || {};
     const evidence = projectIdRelationship === 'different'
       ? 'This card holds a different project from the one open in Studio.'
