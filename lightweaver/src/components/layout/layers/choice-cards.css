@@ -11,6 +11,8 @@
 .choice-tray { position: fixed; z-index: 1200; display: grid; gap: var(--space-3); box-sizing: border-box; width: min(calc(var(--space-12) * 11), calc(100vw - var(--space-4))); max-height: calc(100vh - var(--space-4)); overflow-y: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: calc(var(--r-lg) * 2); background: var(--bg-panel); box-shadow: 0 var(--space-3) var(--space-12) var(--light-well), 0 0 0 1px var(--border-hair); animation: choice-open var(--dur-out) var(--ease-out); }
 /* Seven cards sit four and three. */
 .choice-tray[data-count="7"] { width: min(calc(var(--space-12) * 14.5), calc(100vw - var(--space-4))); }
+/* Controls instead of cards: Colors and On top. */
+.choice-tray.is-narrow { width: min(calc(var(--space-12) * 7), calc(100vw - var(--space-4))); }
 @keyframes choice-open { from { opacity: 0; transform: translateX(var(--space-2)) scale(0.985); } }
 @keyframes choice-rise { from { transform: translateY(100%); } }
 @keyframes choice-dim { from { opacity: 0; } }

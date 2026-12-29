@@ -24,10 +24,10 @@ export function useChoiceTray() {
 }
 
 // The row's name, as the button that opens its cards.
-export function RowName({ name, kind, open, onToggle, trayId }) {
+export function RowName({ name, kind, open, onToggle, trayId, title = `${name}: see every choice as a picture` }) {
   return (
     <button type="button" className="ptn-flow-label ptn-row-open" aria-expanded={open} aria-controls={open ? trayId : undefined}
-            data-testid={`${kind}-open`} title={open ? `Close the ${name} pictures` : `${name}: see every choice as a picture`}
+            data-testid={`${kind}-open`} title={open ? `Close ${name}` : title}
             onClick={onToggle}>
       <span>{name}</span>
       <svg viewBox="0 0 8 8" aria-hidden="true"><path d="M2 3l2 2 2-2"/></svg>
@@ -118,12 +118,9 @@ function placeBeside(row, tray) {
   return { left: keep(at.left, box.width, view.wide), top: under + box.height + EDGE <= view.tall ? under : keep(at.top - box.height - EDGE / 2, box.height, view.tall) };
 }
 
-// The cards of one row, floating beside it (panels clip what overflows them);
-// on a phone they come up from the bottom. `items` are { id, name, note, icon };
-// `current` is the chosen id ('' when the selection is mixed). `colours` are the
-// colors the selection shows, so the pictures play in them. `children` sit under the cards.
-export function ChoiceTray({ id, kind, question, hint = null, items, current, onChoose, onClose, colours = null, angle = 0, children = null }) {
-  const stops = pictureStops(colours);
+// What one row opens into, floating beside it (panels clip what overflows them);
+// on a phone it comes up from the bottom.
+export function RowTray({ id, kind, label, onClose, head = null, count = undefined, narrow = false, children }) {
   const anchor = useRef(null);
   const tray = useRef(null);
   const [place, setPlace] = useState(null);
@@ -134,8 +131,11 @@ export function ChoiceTray({ id, kind, question, hint = null, items, current, on
     const fit = () => { if (row && tray.current) setPlace(placeBeside(row, tray.current)); };
     fit();
     globalThis.addEventListener('resize', fit);
-    return () => globalThis.removeEventListener('resize', fit);
-  }, [phone, items.length]);
+    // It may grow while it is open, and stays whole on the screen.
+    const grown = new ResizeObserver(fit);
+    grown.observe(tray.current);
+    return () => { globalThis.removeEventListener('resize', fit); grown.disconnect(); };
+  }, [phone]);
   useEffect(() => {
     const away = event => {
       const target = event.target;
@@ -147,13 +147,34 @@ export function ChoiceTray({ id, kind, question, hint = null, items, current, on
     document.addEventListener('keydown', key, true);
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key, true); };
   }, [onClose]);
-  const cards = (
-    <div ref={tray} className={`choice-tray${phone ? ' is-sheet' : ''}`} id={id} data-testid={`${kind}-tray`} data-count={items.length} role="group" aria-label={question}
+  const box = (
+    <div ref={tray} className={`choice-tray${phone ? ' is-sheet' : ''}${narrow ? ' is-narrow' : ''}`} id={id} data-testid={`${kind}-tray`} data-count={count} role="group" aria-label={label}
          style={phone ? undefined : { left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}>
-      <div className="choice-head">
-        <p className="choice-ask">{question}{hint && <span className="choice-hint"> {hint}</span>}</p>
-        {phone && <button type="button" className="choice-done" data-testid={`${kind}-done`} onClick={() => onClose?.()}>Done</button>}
-      </div>
+      {(head || phone) && (
+        <div className="choice-head">
+          {head}
+          {phone && <button type="button" className="choice-done" data-testid={`${kind}-done`} onClick={() => onClose?.()}>Done</button>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+  return (
+    <>
+      <span ref={anchor} hidden/>
+      {createPortal(phone ? <div className="choice-sheet-back">{box}</div> : box, document.body)}
+    </>
+  );
+}
+
+// The picture cards of one row. `items` are { id, name, note, icon };
+// `current` is the chosen id ('' when the selection is mixed). `colours` are the
+// colors the selection shows, so the pictures play in them. `children` sit under the cards.
+export function ChoiceTray({ id, kind, question, hint = null, items, current, onChoose, onClose, colours = null, angle = 0, children = null }) {
+  const stops = pictureStops(colours);
+  return (
+    <RowTray id={id} kind={kind} label={question} count={items.length} onClose={onClose}
+             head={<p className="choice-ask">{question}{hint && <span className="choice-hint"> {hint}</span>}</p>}>
       <div className="choice-cards">
         {items.map(item => {
           const on = current === item.id;
@@ -170,12 +191,6 @@ export function ChoiceTray({ id, kind, question, hint = null, items, current, on
         })}
       </div>
       {children}
-    </div>
-  );
-  return (
-    <>
-      <span ref={anchor} hidden/>
-      {createPortal(phone ? <div className="choice-sheet-back">{cards}</div> : cards, document.body)}
-    </>
+    </RowTray>
   );
 }

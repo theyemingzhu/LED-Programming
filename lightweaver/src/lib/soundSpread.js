@@ -10,7 +10,7 @@ import {
   allLayers, duplicateSwatch, playsOwnLook, setLayerLook, swatchOf, swatchUsage, updateSwatch,
 } from './groupings.js';
 import { columnView } from './compColumns.js';
-import { normalizeReact, sameReact } from './soundReaction.js';
+import { normalizeReact, reactStyle, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
 
 const BANDS = ['bass', 'mid', 'high'];
@@ -35,8 +35,7 @@ export function spreadBands(count) {
 export function bandOfReact(react) {
   const value = normalizeReact(react);
   if (!value) return null;
-  if (value === 'pulse') return 'bass';
-  if (typeof value === 'string') return null;
+  if (reactStyle(value)) return reactStyle(value) === 'pulse' ? 'bass' : null;
   const lit = BANDS.filter(band => value[band] && value[band].to !== 'none' && Number(value[band].amount) > 0);
   return lit.length === 1 ? lit[0] : null;
 }

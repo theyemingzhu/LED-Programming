@@ -1,0 +1,46 @@
+/* The left panel of Patterns: tabs like the ones on Layout's panels, the shelf
+   of your own patterns, and Ideas. Every size is a token (v3-styles.css). */
+.pm.pm-workspace.pm-studio .pt-tabs { display: flex; flex: none; align-items: stretch; box-sizing: content-box; height: var(--control-h); padding: 0; border-bottom: 1px solid var(--border); background: var(--bg-elev-2); }
+.pt-tab { flex: none; padding: 0 var(--space-4); border-top: 2px solid transparent; color: var(--text-mid); font: 500 var(--text-control)/1 var(--font-ui); }
+.pt-tab:hover { color: var(--text-hi); }
+.pt-tab[aria-selected="true"] { margin-bottom: -1px; border-top-color: var(--accent); background: var(--bg-panel); color: var(--text-hi); }
+.pt-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+
+.pt-body { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-panel); }
+.pt-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-4); min-height: 0; padding: var(--space-4); overflow-x: hidden; overflow-y: auto; }
+.pt-title { margin: 0; color: var(--text-hi); font: 600 var(--text-section)/1.25 var(--font-ui); overflow-wrap: anywhere; }
+.pt-kicker { margin: 0; color: var(--text-hi); font: 600 var(--text-control)/1.25 var(--font-ui); }
+.pt-line { margin: 0; color: var(--text-mid); font: 400 var(--text-small)/1.4 var(--font-ui); overflow-wrap: anywhere; }
+.pt-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.pt-body .btn { height: var(--control-h-sm); min-height: 0; padding: 0 var(--space-3); font-size: var(--text-small); }
+
+.pt-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pt-chip { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-h-sm); max-width: 100%; padding: 0 var(--space-3); overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font-size: var(--text-small); white-space: nowrap; }
+.pt-chip:hover { border-color: var(--text-mid); }
+.pt-chip[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+
+.pt-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pl-tile-min-w), 1fr)); gap: var(--space-1); }
+.pt-tiles.is-ideas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.pt-tile { position: relative; display: flex; flex-direction: column; min-width: 0; height: var(--pl-tile-shape-h); padding: 0; overflow: hidden; border: 1px solid transparent; border-radius: var(--r-md); background: var(--bg-canvas); }
+.pt-tile:hover { border-color: var(--border); }
+.pt-tile[aria-pressed="true"] { border-color: var(--control-selected-edge); }
+.pt-tile-pic { display: block; flex: none; width: 100%; height: var(--pl-tile-shape-led-h); }
+.pt-tile-pic > * { display: block; width: 100%; block-size: 100%; }
+.pt-tile-strip { block-size: 100%; }
+.pt-tile-name { flex: 1 1 auto; padding: 0 var(--space-1); overflow: hidden; color: var(--text-mid); font: 400 var(--text-small)/1.6 var(--font-ui); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.pt-tile[aria-pressed="true"] .pt-tile-name { color: var(--text-hi); }
+.pt-yours { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-3); }
+
+.pt-chip:focus-visible, .pt-tile:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+
+.pt-foot { display: flex; flex: none; justify-content: flex-end; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-soft); }
+.pt-name { flex: 1 1 0; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: 400 var(--text-small)/1 var(--font-ui); }
+
+@media (max-width: 760px) {
+  .pt-tab { flex: 1 1 0; padding: 0 var(--space-1); }
+  .pt-name { font-size: var(--text-touch-input); }
+}
+.pt-empty { margin: 0; padding: var(--space-4); color: var(--text-mid); font: 400 var(--text-small)/1.4 var(--font-ui); }
+.pm-browse[hidden] { display: none !important; }
+.pm.pm-workspace.pm-studio .pm-library-col:has(> .pt-tabs) { gap: 0; }
+.pm.pm-workspace.pm-studio .pt-tabs + .pm-browse { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
