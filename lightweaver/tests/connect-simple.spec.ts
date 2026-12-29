@@ -125,7 +125,12 @@ test('an already-set-up card offers installed control and opens Patterns from St
   const installed = page.getByRole('region', { name: 'Installed project' });
   await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeEnabled();
   await waitForCardProject(page, card.state.projectId);
-  await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
+  // This fresh browser knows the card, but has no project file or saved artwork.
+  // A matching playback copy must never be presented as a full restoration.
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').origin,
+  )).toMatchObject({ kind: 'card-partial', cardId: card.state.cardId });
+  await expect(installed.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
   await expect(installed.getByRole('button', { name: 'Open installed project', exact: true })).toHaveCount(0);
   await expect(page.locator('[data-testid^="setup-phase-"]')).toHaveCount(0);
 
