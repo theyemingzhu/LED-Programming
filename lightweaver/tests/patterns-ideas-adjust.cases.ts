@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 async function openPatterns(page: any) {
   await page.route(/lightweaver\.local|192\.168\./, (route: any) => route.abort());
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
+  const piece = await page.evaluate(async () => {
     const { createDefaultProject } = await import(/* @vite-ignore */ '/src/lib/projectModel.js');
     const project: any = createDefaultProject();
     const strip = project.layout.strips[0];
@@ -31,9 +31,15 @@ async function openPatterns(page: any) {
         columns: [{ id: 'c', name: 'Evening', looks, stripLooks: {}, cells: {} }],
       }],
     };
-    localStorage.clear();
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    return JSON.stringify(project);
   });
+  // Written before Studio starts: the page that is leaving saves its own project last.
+  await page.addInitScript((saved: string) => {
+    if (window.top !== window || sessionStorage.getItem('ideas-piece')) return;
+    sessionStorage.setItem('ideas-piece', '1');
+    localStorage.clear();
+    localStorage.setItem('lw_autosave_v3', saved);
+  }, piece);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.cg-label-name', { hasText: /^Top$/ }).click();
   await expect(page.getByTestId('adjust-place')).toHaveText('Top');
