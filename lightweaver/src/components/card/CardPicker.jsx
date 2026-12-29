@@ -184,6 +184,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         hosts: host ? [entered] : [],
         sweep: !host,
         typedAddress: Boolean(host),
+        firstFind: !host && !activeCardId && !defaultCard,
         onPermission: state => {
           if (!signal.aborted) setMessage(state === 'prompt'
             ? { text: 'Waiting for local network access. Choose Allow in your browser.' } : '');
@@ -199,14 +200,16 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       if (signal.aborted) return;
       if (!host) setSearched(true);
       const count = result.cards.length;
-      if (host) {
-        if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
+      if (host && !count) setReachable(previous => checkedPickerRoutes(previous, host));
+      if (result.reason === 'network-denied') {
+        setMessage({ error: 'Local network access is blocked. Allow it in your browser, then try again.' });
+      } else if (result.reason === 'network-prompt-timeout') {
+        setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then try again.' });
+      } else if (result.reason === 'default-not-found') {
+        setMessage('No cards replied. Studio only knew lightweaver.local. Enter a card ID, its last 4 characters or an address, then choose Check address.');
+      } else if (host) {
         if (result.reason === 'wrong-card') {
           setMessage({ error: 'A different card answered. Check the full card ID and try again.' });
-        } else if (result.reason === 'network-denied') {
-          setMessage({ error: 'Local network access is blocked. Allow it in your browser, then check the address again.' });
-        } else if (result.reason === 'network-prompt-timeout') {
-          setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then check the address again.' });
         } else {
           setMessage(count ? { found: result.cards[0] }
             : { text: 'No card replied at this address. Check local network access and the address.' });
