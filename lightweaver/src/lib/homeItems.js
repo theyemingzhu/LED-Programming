@@ -106,7 +106,16 @@ export function sortHomeItems(items, sort = 'recent') {
 }
 
 export function recentHomeItems(items, n = 5) {
-  return sortHomeItems(items.filter(item => !item.archived), 'recent').slice(0, Math.max(0, n));
+  const recent = sortHomeItems(items.filter(item => !item.archived), 'recent').slice(0, Math.max(0, n));
+  // Saved copies can share a project title. Distinguish only the files
+  // shown together in the switcher, without renaming either project.
+  return recent.map(item => {
+    if (item.source !== 'file' || !recent.some(other =>
+      other.source === 'file' && other.key !== item.key && other.title === item.title)) return item;
+    const name = String(item.raw?.fileName || '').split(/[\\/]/).pop();
+    if (!name) return item;
+    return { ...item, label: item.raw.projectName && item.title !== name ? `${item.title} · ${name}` : name };
+  });
 }
 
 // "Just now", "5 minutes ago", "Yesterday", "4 days ago", "3 months ago".

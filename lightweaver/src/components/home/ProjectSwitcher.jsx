@@ -12,6 +12,7 @@ export function SwitcherMenu({ anchorRef, onClose, onOpenItem, onOpenHome, onOpe
     ...recent.map(item => ({
       id: item.key,
       label: item.label || item.title,
+      title: item.source === 'file' ? item.label : undefined,
       badge: SOURCE_LABEL[item.source],
       onSelect: () => void onOpenItem(item),
     })),

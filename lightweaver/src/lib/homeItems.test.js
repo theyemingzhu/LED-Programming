@@ -122,6 +122,26 @@ test('same titles show a version and a person without changing names, IDs, or th
   assert.deepEqual(filterHomeItems(rows, { query: 'ada lee' }).map(item => item.id), ['remote-a']);
 });
 
+test('the quick switcher distinguishes same-title files by basename and keeps their original targets', () => {
+  const files = [
+    { key: 'copy', projectName: 'Tree', fileName: 'C:\\work\\Tree (2).lw.json', savedAt: 5 },
+    { key: 'original', projectName: 'Tree', fileName: '/work/Tree.lw.json', savedAt: 4 },
+    { key: 'other', projectName: 'Moon', fileName: 'other.lw.json', savedAt: 3 },
+  ];
+  const items = buildHomeItems({ fileEntries: files, onlineProjects: [{ id: 'cloud', title: 'Moon', updatedAt: 2 }],
+    browserRecords: [record('browser', 'Tree', 1)] });
+  const recent = recentHomeItems(items);
+  assert.deepEqual(recent.map(item => item.label || item.title),
+    ['Tree · Tree (2).lw.json', 'Tree · Tree.lw.json', 'Moon', 'Moon', 'Tree']);
+  for (const [i, file] of files.entries()) {
+    assert.equal(recent[i].title, file.projectName);
+    assert.equal(recent[i].id, file.key);
+    assert.equal(recent[i].key, 'file:' + file.key);
+    assert.equal(recent[i].raw, file);
+  }
+  assert.equal(recentHomeItems(items, 1)[0].label, undefined, 'only visible duplicates need the filename');
+});
+
 test('a broken browser record does not throw', () => {
   const [item] = buildHomeItems({ browserRecords: [{ id: 'x', name: 'Bad', updatedAt: 1, project: null }] });
   assert.equal(item.summary?.leds ?? 0, 0);
