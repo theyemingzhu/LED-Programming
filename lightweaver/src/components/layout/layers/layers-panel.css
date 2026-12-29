@@ -958,6 +958,7 @@ button.lopt-pin:hover, button.lopt-pin:focus-visible { border-color: var(--accen
 .lyr-kaltag svg { flex: none; width: var(--tag-icon); height: var(--tag-icon); stroke: currentColor; }
 .lyr-kaltag span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lyr-kaltag:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.lyr-times { color: var(--text-lo); font-weight: 400; font-variant-numeric: tabular-nums; }
 .lyr-kalgroup { display: inline-flex; align-items: center; flex: none; height: var(--badge-h); margin-left: var(--space-1); padding: 0 var(--space-1); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-lo); font: 600 var(--text-caption)/1 var(--font-mono); white-space: nowrap; }
 .lyr-kalmenu .arr-item[aria-current="true"] { background: var(--accent-soft); color: var(--text-hi); font-weight: 600; }
 .lopt-radio { display: inline-flex; align-items: center; gap: var(--space-1); }

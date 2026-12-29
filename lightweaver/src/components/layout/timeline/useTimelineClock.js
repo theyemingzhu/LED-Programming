@@ -4,13 +4,14 @@ import { advanceTime } from '../../../lib/timelineClock.js';
 
 // The playhead: time in ms, play and pause, driven by requestAnimationFrame.
 // `loop` is { startMs, endMs } to stay inside one Moment, or null. The time
+// `rate` runs it faster (the 20 second look at the whole show). The time
 // is published about 30 times a second; the exact one is on `timeRef`.
-export function useTimelineClock({ totalMs, end, loop }) {
+export function useTimelineClock({ totalMs, end, loop, rate = 1 }) {
   const [tMs, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const timeRef = useRef(0);
-  const ctx = useRef({ totalMs, end, loop });
-  ctx.current = { totalMs, end, loop };
+  const ctx = useRef({ totalMs, end, loop, rate });
+  ctx.current = { totalMs, end, loop, rate };
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -19,7 +20,7 @@ export function useTimelineClock({ totalMs, end, loop }) {
     let published = 0;
     const tick = now => {
       if (previous !== null) {
-        const step = advanceTime(timeRef.current, Math.min(250, now - previous), ctx.current);
+        const step = advanceTime(timeRef.current, Math.min(250, now - previous) * ctx.current.rate, ctx.current);
         timeRef.current = step.tMs;
         if (now - published >= PREVIEW_FRAME_MS || step.ended) { published = now; setT(step.tMs); }
         if (step.ended) { setPlaying(false); return; }

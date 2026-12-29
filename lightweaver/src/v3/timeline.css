@@ -153,6 +153,14 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
 .tl-moment-label { position: absolute; top: 0; bottom: 0; left: calc(var(--space-1) + var(--join-w, 0px)); right: calc(var(--space-1) * 6); display: flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: nowrap; pointer-events: none; z-index: 2; }
 /* The piece itself, close in, on the dark it is seen in. */
 .tl-moment-pic { flex: none; block-size: calc(var(--space-1) * 9); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-md); background: color-mix(in oklch, black 92%, white); }
+.tl-moment-pic .cg-piece { pointer-events: none; }
+/* The rest of the clip: the same piece a little later, dimmer, behind the name. */
+.tl-film { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(var(--join-w, 0px) + var(--space-1) * 12); right: 0; display: flex; align-items: center; justify-content: space-around; overflow: hidden; pointer-events: none; }
+.tl-film .tl-moment-pic { background: transparent; opacity: 0.6; }
+.tl-moment[data-film] { background-color: color-mix(in oklch, black 74%, var(--bg-elev-2)) !important; }
+.tl-moment[data-film] .tl-moment-fill { opacity: 0.34; }
+.tl-moment[data-film] :is(.tl-moment-name, .tl-moment-len) { padding: calc(var(--space-1) / 2) var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 62%, transparent); color: white; }
+.tl-glance.is-on { color: var(--live); border-color: var(--live); }
 .tl-moment-name { pointer-events: auto; font-weight: 600; font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; }
 .tl-moment-len { flex: none; color: color-mix(in oklch, var(--text-hi) 86%, transparent); font-variant-numeric: tabular-nums; font-size: var(--text-caption); }
 /* The words show only when the clip has room to hold them whole (data-words, set in

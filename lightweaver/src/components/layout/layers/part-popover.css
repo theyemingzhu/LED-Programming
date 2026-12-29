@@ -16,3 +16,7 @@
 @media (pointer: coarse) {
   .part-pop-scope button, .part-pop-swatches button, .part-pop-uncover { height: calc(var(--space-8) + var(--space-3)); }
 }
+/* On a phone it takes the drawer's width, under the thumb. */
+@media (max-width: 600px) {
+  .part-pop { inset-inline: var(--space-2) !important; width: auto; max-width: none; }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { columnView } from '../../../lib/compColumns.js';
+import { swatchOf } from '../../../lib/groupings.js';
 import { compFrame } from '../../../lib/compFrame.js';
 import { swatchColours } from '../timeline/timelineColours.js';
 
@@ -17,7 +18,7 @@ export function useCompClock(enabled, fps = 8) {
 /** The picture of one comp at time t (see lib/compFrame.js). */
 export function frameOfColumn(groupings, groupingId, columnId, strips, t) {
   const view = columnView(groupings, groupingId, columnId);
-  return compFrame({ view, strips, colours: swatchId => swatchColours(groupings, swatchId), t });
+  return compFrame({ view, strips, colours: swatchId => swatchColours(groupings, swatchId), level: swatchId => swatchOf(groupings, swatchId)?.brightness ?? 1, t });
 }
 
 /** Map columnId -> frame for every comp, redrawn at `fps` while `enabled`. */
