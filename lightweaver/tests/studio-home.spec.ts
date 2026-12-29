@@ -323,6 +323,52 @@ test('the switcher names both copies of one project and opens the selected file'
   await expect(open.getByTestId('projects-association')).toHaveText('Opened from file');
   await expect(open).not.toContainText('New project');
   await expect(open).not.toContainText('Not saved yet');
+  const rows = home(page).getByTestId('file-project-row');
+  await expect(rows).toHaveCount(2);
+  const marked = rows.filter({ hasText: 'Open now' });
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toContainText(original);
+  await expect(rows.filter({ hasText: copy })).not.toContainText('Open now');
+
+  // A second session made the other copy more recent. The file open here
+  // must still be the only one identified for opening and saving.
+  await page.evaluate(async name => {
+    const { listProjectFiles, rememberProjectFile } = await import('/src/lib/projectFileHandles.js');
+    const entry = (await listProjectFiles()).find((item: any) => item.fileName === name);
+    const root = await navigator.storage.getDirectory();
+    await rememberProjectFile(await root.getFileHandle(name), { ...entry, openedAt: Date.now() + 1000 });
+  }, copy);
+  await expect(rows.first()).toContainText(copy);
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toContainText(original);
+  await expect(home(page).getByRole('button', { name: 'Save to ' + original, exact: true })).toBeVisible();
+  await expect(home(page).getByRole('button', { name: 'Save to ' + copy, exact: true })).toHaveCount(0);
+  const untouched = await readOpfs(page, copy);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Practice artwork');
+  await page.getByTestId('project-name-input').press('Enter');
+  await page.getByTestId('topbar-brand').click();
+  await home(page).getByRole('button', { name: 'Save to ' + original, exact: true }).click();
+  await expect(page.getByText('Saved to ' + original, { exact: true })).toBeVisible();
+  expect(JSON.parse(await readOpfs(page, original)).name).toBe('Practice artwork');
+  expect(await readOpfs(page, copy)).toBe(untouched);
+
+  // If that file is forgotten, never switch the write target to its sibling.
+  await page.evaluate(async name => {
+    const { listProjectFiles, forgetProjectFile } = await import('/src/lib/projectFileHandles.js');
+    const entry = (await listProjectFiles()).find((item: any) => item.fileName === name);
+    await forgetProjectFile(entry.key);
+  }, original);
+  await expect(rows).toHaveCount(1);
+  await expect(marked).toHaveCount(0);
+  await expect(home(page).getByRole('button', { name: /^Save to / })).toHaveCount(0);
+  await expect(home(page).getByRole('button', { name: 'Save a copy to computer…' })).toBeVisible();
+  // A restored draft carries no file handle. A lone sibling isn't evidence.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(rows).toHaveCount(1);
+  await expect(marked).toHaveCount(0);
+  await expect(home(page).getByRole('button', { name: /^Save to / })).toHaveCount(0);
 });
 
 test('Save a copy to computer remembers the file, and Save to the file writes back to it', async ({ page }) => {

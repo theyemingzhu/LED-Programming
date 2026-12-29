@@ -87,13 +87,17 @@ test('two sides in one click from the offer, drawn and listed by side, and Undo 
   const ids = await seedPiece(page, WINGED);
   // Light the preview so the mirrored colours can be read off the LEDs.
   await page.getByTitle('Turn the light preview on or off').click();
-  const fills = (id: string) => page.evaluate((stripId: string) => Array.from({ length: 24 }, (_, index) =>
-    document.querySelector(`[data-testid="strip-led-${stripId}-${index}"] circle`)?.getAttribute('fill')), id);
-  // Both strips read in one go: the preview animates between reads.
-  const readPair = () => page.evaluate((stripIds: string[]) => stripIds.map(stripId => Array.from({ length: 24 }, (_, index) =>
-    document.querySelector(`[data-testid="strip-led-${stripId}-${index}"] circle`)?.getAttribute('fill'))), [ids['Left top'], ids['Right top']]);
-  await expect.poll(async () => (await fills(ids['Left top'])).every(Boolean)).toBe(true);
-  const [leftBefore, rightBefore] = await readPair();
+  // Resting dots already have a fill. Require the pattern on both strips,
+  // then compare the first painted pair without advancing another frame.
+  const readPair = () => readStrips(page, [ids['Left top'], ids['Right top']]);
+  const painted = (pair: (string | null)[][]) =>
+    lit(pair) && pair.every(strip => new Set(strip).size > 1);
+  let before: (string | null)[][] = [];
+  await expect.poll(async () => {
+    before = await readPair();
+    return painted(before);
+  }).toBe(true);
+  const [leftBefore, rightBefore] = before;
   expect(rightBefore).not.toEqual(leftBefore);
 
   const offer = page.getByTestId('symmetry-offer');
@@ -141,7 +145,7 @@ test('two sides in one click from the offer, drawn and listed by side, and Undo 
   // The right side now plays the left side's colours.
   await expect.poll(async () => {
     const [left, right] = await readPair();
-    return left.every(Boolean) && JSON.stringify(left) === JSON.stringify(right);
+    return painted([left, right]) && JSON.stringify(left) === JSON.stringify(right);
   }).toBe(true);
 
   // Tapping a strip's number on the artwork selects its row.
@@ -455,14 +459,40 @@ test('while playing, the mirrored side copies side 1, and Flip turns it over in 
 
 test('with reduced motion, turning the light on shows a still frame, and Play still plays', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Let the unlit canvas finish, then delay only the first genuine lit
+  // picture. A completed unlit picture is from a different preview time.
+  await page.addInitScript(expectedBytes => {
+    if (window !== window.top) return;
+    const state = (window as any).__reducedStill = { ready: false, delay: false, delivered: false };
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        const port = this.port1;
+        port.addEventListener('message', event => {
+          if (!(event.data?.pixels instanceof Uint8Array) || event.data.pixels.length !== expectedBytes) return;
+          if (!state.delay) { state.ready = true; return; }
+          state.delay = false;
+          const reply = port.onmessage;
+          event.stopImmediatePropagation();
+          setTimeout(() => {
+            reply?.call(port, event);
+            state.delivered = true;
+          }, 390);
+        });
+      }
+    };
+  }, WINGED.length * LEDS_PER_STRIP * 3);
   const ids = await seedPiece(page, WINGED);
   const strip = [ids['Left top']];
+  await expect.poll(() => page.evaluate(() => (window as any).__reducedStill.ready)).toBe(true);
+  await page.evaluate(() => { (window as any).__reducedStill.delay = true; });
   await page.getByTitle('Turn the light preview on or off').click();
   await expect(playButton(page)).toHaveText('Play');
   await expect.poll(async () => new Set((await readStrips(page, strip))[0]).size).toBeGreaterThan(1);
   const still = (await readStrips(page, strip))[0];
   await page.waitForTimeout(600);
   expect((await readStrips(page, strip))[0]).toEqual(still);
+  expect(await page.evaluate(() => (window as any).__reducedStill.delivered)).toBe(true);
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Pause');
   await expect.poll(async () => JSON.stringify((await readStrips(page, strip))[0])).not.toBe(JSON.stringify(still));

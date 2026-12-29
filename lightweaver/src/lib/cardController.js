@@ -812,7 +812,7 @@ export function createCardController({
       'X-Lightweaver-Controller-Generation': String(entry.wire.generation),
       'X-Lightweaver-Card-Id': target.id, 'X-Lightweaver-Boot-Id': target.bootId };
   }
-  function localChange(target, body, isCurrent, start) {
+  function localChange(target, body, isCurrent, start, heldEditorLock) {
     const key = PREFIX + target.id;
     const change = () => {
       // The grant and its stored copy must expire together. Waiting for
@@ -847,6 +847,7 @@ export function createCardController({
       } catch { return denied('controller-storage'); }
       return { ok: true, cardId: target.id, bootId: target.bootId, controller: info };
     };
+    if (heldEditorLock) return change();
     return locks?.request ? locks.request(key, { ifAvailable: true }, lock => lock ? change() : denied('controller-busy')) : change();
   }
   // A ripple may have started on another member before this card sends
@@ -937,10 +938,10 @@ export function createCardController({
     if (!current() || entry.wire?.active || entry.wire?.generation !== answer.released) return denied('controller-changed');
     return run(entry, 'claim', { screen: 'Patterns', editCurrent: current, patternHandoff: true });
   }
-  async function change(entry, action, options) {
+  async function change(entry, action, options, heldEditorLock) {
     const target = entry.target;
     const token = { rejoin: !!options.rejoin };
-    const start = now();
+    const start = heldEditorLock?.start ?? now();
     const opening = action === 'claim' || action === 'take';
     // A layout commit can finish before the first poll after a claim. Only
     // the exact free report we claimed from can still predate our grant.
@@ -961,7 +962,7 @@ export function createCardController({
     try {
       const canCommit = () => current() && (!options.editCurrent || options.editCurrent())
         && (!options.rejoin || (!blocked(target.id, true) && currentCardSwitch()?.cardId !== target.id));
-      reply = await (target.localOnly ? localChange(target, body, canCommit, start) : post(target, body, options));
+      reply = await (target.localOnly ? localChange(target, body, canCommit, start, heldEditorLock) : post(target, body, options));
     } catch { reply = denied('controller-unconfirmed'); }
     if (options.patternHandoff && reply?.ok && (!current() || !options.editCurrent())) {
       // The tab can be hidden while the lock result is being delivered.
@@ -1044,13 +1045,45 @@ export function createCardController({
   function controllerHold(entry) {
     return entry.activation || (!entry.target.localOnly && (entry.layoutCommit || (entry.expected?.layout && entry.expected)));
   }
-  function run(entry, action, options = {}) {
+  function run(entry, action, options = {}, heldEditorLock) {
     if (controllerHold(entry)) return Promise.resolve(denied('controller-busy'));
     entry.action = action;
     entry.group = !!options.group;
-    const pending = change(entry, action, options).finally(() => { if (entry.flight === pending) entry.flight = null; });
+    const pending = change(entry, action, options, heldEditorLock).finally(() => { if (entry.flight === pending) entry.flight = null; });
     entry.flight = pending;
     return pending;
+  }
+  // A trusted edit on return can straddle the idle deadline while Chrome
+  // schedules its lock callback. Decide once inside that lock. Never renew
+  // an expired grant, and never claim if anything but our own timer moved.
+  async function lockReturningEdit(entry, target, options, editCurrent) {
+    const { expires, snapshot: { generation }, wire } = entry;
+    const start = now();
+    const stillHere = () => editCurrent() && options.currentEdit() && !retired
+      && entry.target.localOnly && entry.target.key === target.key && entry.target.transport === target.transport
+      && !entry.activation && !entry.restarting && !entry.layoutCommit && !entry.interruptedUntil
+      && !entry.groupSignal && !entry.expected && !entry.draft && !entry.parked;
+    try {
+      return await locks.request(PREFIX + target.id, { ifAvailable: true }, async lock => {
+        if (!lock || !stillHere() || entry.flight) return denied('controller-changed');
+        const saved = localRecord(target);
+        if (!saved?.active || saved.busy || saved.owner !== tabId || saved.generation !== wire.generation
+          || saved.expiresAt !== expires) return denied('controller-changed');
+        const expired = expires <= now();
+        // The timer may already have done this, or still be queued behind
+        // the input. Only a natural idle expiry can settle to free here.
+        if (expired && entry.snapshot.state === 'owned') syncLocal(entry);
+        if (!stillHere() || entry.flight || entry.wire?.generation !== wire.generation
+          || (expired ? entry.snapshot.state !== 'free' || entry.snapshot.generation !== generation + 1
+            : !valid(target, entry) || entry.snapshot.generation !== generation || entry.expiresAway !== expires)) {
+          return denied('controller-changed');
+        }
+        const result = await run(entry, expired ? 'claim' : 'renew',
+          { screen: options.screen, editCurrent: stillHere }, { start });
+        if (!result.ok || !stillHere() || !valid(target, entry)) return denied('controller-changed');
+        return { ok: true, freshEdit: expired };
+      });
+    } catch { return denied('controller-unconfirmed'); }
   }
   async function request(link, options = {}) {
     if (retired) return denied('controller-changed');
@@ -1066,10 +1099,16 @@ export function createCardController({
       || !entry.snapshot.rejoinable || rejoin.id !== target.id || entry.target.host !== target.host
       || rejoin.generation !== entry.snapshot.generation)) return denied('controller-changed');
     if (entry.flight && entry.action === 'release') return denied('controller-changed');
-    if (valid(target, entry)) {
+    const owned = valid(target, entry);
+    const returning = options.editor && options.currentEdit && target.localOnly && locks?.request
+      && entry.snapshot.state === 'owned' && entry.expires && entry.expires === entry.deferredExpiry
+      && entry.expires === entry.expiresAway && !entry.flight;
+    if (options.currentEdit && !owned && !returning) return denied('controller-changed');
+    if (owned || returning) {
       // The final heartbeat can be skipped while another card is selected.
       // Only a deliberate edit may extend this same local grant before its
       // old deadline. Recheck under the browser lock and again on return.
+      let freshEdit = false;
       if (options.editor && target.localOnly && entry.deferredExpiry === entry.expires) {
         const visit = selectionVersion;
         const editCurrent = () => visit === selectionVersion && selected === target.id
@@ -1077,14 +1116,17 @@ export function createCardController({
           && entries.get(target.id) === entry && entry.target.host === target.host
           && !entry.testing && !entry.commands && !entry.snapshot.busy && !blocked(target.id, true);
         if (!editCurrent()) return denied('controller-changed');
-        const result = await (entry.flight || run(entry, 'renew', { screen: options.screen || entry.snapshot.screen, editCurrent }));
+        const result = await (entry.flight || (returning
+          ? lockReturningEdit(entry, target, options, editCurrent)
+          : run(entry, 'renew', { screen: options.screen || entry.snapshot.screen, editCurrent })));
         if (!result.ok || !editCurrent() || !valid(target, entry)) return denied('controller-changed');
+        freshEdit = result.freshEdit;
       }
       entry.expiresAway = 0;
       if (options.editor && ['group', 'test', 'save', 'handoff'].includes(entry.snapshot.reason)) {
         publish(entry, { screen: short(options.screen) || 'Studio', source: '', lastActionAt: now(), reason: 'tap' });
       }
-      return { ok: true };
+      return freshEdit ? { ok: true, freshEdit } : { ok: true };
     }
     if (entry.flight) return entry.flight;
     if (target.localOnly) {

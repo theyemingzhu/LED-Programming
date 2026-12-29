@@ -24,7 +24,7 @@ const previewedUnder = new Map();
 // and `loadKey` with every project load, so a load is never taken for an edit.
 // `pending` is true only while the piece holds an older version of this design,
 // `stored` only while it holds this one: a card that drops out is neither.
-export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '', projectId = '', projectName, editKey, loadKey, pending, stored = false, held = false, rendererWaiting = false, saving = false, save, compAction }) {
+export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '', projectId = '', projectName, editKey, loadKey, pending, stored = false, held = false, rendererWaiting = false, saving = false, save, compAction, compEdit }) {
   const paused = useEditorPaused(cardId, projectId);
   const { projectLifecycle: { generation: documentGeneration } } = useProject();
   const control = useEditorController(cardId);
@@ -72,7 +72,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     editedUnder.set(key, change);
     // Keep the receipt in this editor only. Never persist it with the edit
     // marker or use a previous tile's click for a subsequent edit.
-    const id = compAction?.current?.takeTimer?.(getCardLinkState()?.readiness);
+    const id = compAction?.current?.takeTimer?.(getCardLinkState()?.readiness, compEdit);
     observed.current = id ? { id, marker: change } : null;
     change.writing = setKeepOwed(projectId, true, undefined, change);
     void change.writing.then(() => {

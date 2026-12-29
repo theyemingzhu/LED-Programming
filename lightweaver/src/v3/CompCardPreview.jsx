@@ -15,7 +15,7 @@ import { captureCompPress, compReplayKey } from './compReplay.js';
 // A composition can span many zones. Stream the same frames as the artwork
 // instead of saving it or issuing a separate command for every layer.
 // It draws nothing: the top bar says what the piece is doing (PieceStatus.jsx).
-export function CompCardPreview({ frame, design, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding, previewError, source, replayRef, replayScope, compAction }) {
+export function CompCardPreview({ frame, design, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding, previewError, source, replayRef, replayScope, compAction, compEdit }) {
   const [wanted, setWanted] = useState(false);
   const [replay, setReplay] = useState(null);
   const [problem, setProblem] = useState('');
@@ -51,7 +51,7 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
     toolPress: press, testActive: armed, onTestLost: () => setWanted(false),
     getFrame: () => {
       const pixels = frame.current?.segments === segments ? reader?.(frame.current.pixels) : null;
-      compAction?.current?.tag(pixels, segments);
+      compAction?.current?.tag(pixels, segments, compEdit);
       return pixels;
     },
   });

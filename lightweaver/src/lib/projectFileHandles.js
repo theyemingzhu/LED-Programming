@@ -192,11 +192,19 @@ export async function readRememberedProjectFile(key, { store } = {}) {
   }
 }
 
-export async function writeRememberedProjectFile(key, text, { store } = {}) {
+export async function writeRememberedProjectFile(key, text, { store, projectId } = {}) {
   const target = resolveStore(store);
   const row = target ? await target.get(key).catch(() => null) : null;
   if (!row?.handle) return { ok: false, reason: 'missing' };
+  if (projectId != null && row.projectId !== projectId) return { ok: false, reason: 'changed' };
   if (!await ensurePermission(row.handle, 'readwrite')) return { ok: false, reason: 'denied' };
+  // The picker can stay open while another tab forgets or reuses this file.
+  if (projectId != null) {
+    const current = await target.get(key).catch(() => null);
+    if (current?.projectId !== projectId || !await sameHandle(row.handle, current.handle)) {
+      return { ok: false, reason: 'changed' };
+    }
+  }
   try {
     const writable = await row.handle.createWritable();
     await writable.write(text);

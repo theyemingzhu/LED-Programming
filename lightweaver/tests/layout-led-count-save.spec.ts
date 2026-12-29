@@ -108,6 +108,7 @@ async function mockCard(page: any, card: { pixels: number; maxPixels?: number; c
   await page.unroute('http://lightweaver.local/**').catch(() => {});
   // A restart gives the card a new boot id, as on real firmware.
   let restarts = 0;
+  const events: { path: string; at: number; bootId: string; pixels: number; revision: number; fingerprint: string }[] = [];
   await page.route('http://lightweaver.local/**', async route => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -118,6 +119,10 @@ async function mockCard(page: any, card: { pixels: number; maxPixels?: number; c
       projectRevision: posted?.projectRevision ?? card.projectRevision ?? 0,
       projectFingerprint: posted?.projectFingerprint ?? card.projectFingerprint ?? FINGERPRINT,
     });
+    if (['/api/config', '/api/reboot', '/api/status', '/api/firmware-info'].includes(pathname)) {
+      events.push({ path: pathname, at: Date.now(), bootId: status.bootId, pixels: status.led.pixels,
+        revision: status.projectRevision, fingerprint: status.projectFingerprint });
+    }
     if (pathname === '/api/status' || pathname === '/api/firmware-info') {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(status) });
       return;
@@ -142,6 +147,7 @@ async function mockCard(page: any, card: { pixels: number; maxPixels?: number; c
     }
     await route.fulfill({ json: { ok: true } });
   });
+  return events;
 }
 
 test.beforeEach(async ({ page }) => {
@@ -206,9 +212,9 @@ test('Wiring keeps a strip count above 3,000 when the project is reopened', asyn
   await expect(count).toHaveValue('3500');
 });
 
-test('a typed count honors the card limit and saves a longer strip without rewiring', async ({ page }) => {
+test('a typed count honors the card limit and saves a longer strip without rewiring', async ({ page }, info) => {
   const card = { pixels: START_COUNT, maxPixels: NEXT_COUNT, configPosts: [] as any[], wiringPosts: [] as any[], projectRevision: 0, projectFingerprint: FINGERPRINT };
-  await mockCard(page, card);
+  const events = await mockCard(page, card);
   await page.addInitScript(({ project, cardId, buildId }) => {
     localStorage.clear();
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
@@ -287,30 +293,41 @@ test('a typed count honors the card limit and saves a longer strip without rewir
   await expect(footer).toHaveAttribute('data-needs-save', 'false');
   await expect(save).toHaveAttribute('data-save-state', 'differs');
 
-  await save.click();
-  await expect.poll(() => card.configPosts.length).toBe(1);
-  await expect(save).not.toBeDisabled();
-  await expect(page).toHaveURL(/screen=layout/);
-  const posted = card.configPosts[0];
-  expect(posted.led?.pixels ?? posted.led?.outputs?.[0]?.pixels).toBe(NEXT_COUNT);
-  expect(posted.led?.outputs?.[0]?.pin ?? posted.led?.outputs?.[0]?.gpio).toBe(16);
-  expect(card.wiringPosts).toHaveLength(0);
+  const started = Date.now();
+  try {
+    await save.click();
+    await expect.poll(() => card.configPosts.length).toBe(1);
+    const posted = card.configPosts[0];
+    expect(posted.piece?.id).toBe(identity.projectId);
+    expect(posted.projectRevision).toBeGreaterThan(0);
+    expect(posted.projectFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(posted.projectFingerprint).not.toBe(identity.fingerprint);
+    expect(posted.led?.pixels ?? posted.led?.outputs?.[0]?.pixels).toBe(NEXT_COUNT);
+    expect(posted.led?.outputs?.[0]?.pin ?? posted.led?.outputs?.[0]?.gpio).toBe(16);
 
-  await dispatchCardLink(page, [{
-    type: 'card-verified',
-    via: 'direct',
-    host: 'lightweaver.local',
-    card: { id: CARD_ID, firmwareVersion: '1.4.0', buildId: BUILD_ID },
-    expectedCard: { id: CARD_ID, firmwareVersion: '1.4.0', buildId: BUILD_ID },
-    readiness: readyStatus(NEXT_COUNT, {
-      projectId: identity.projectId,
-      projectRevision: posted.projectRevision ?? 0,
-      projectFingerprint: posted.projectFingerprint || identity.fingerprint,
-    }),
-  }]);
-
-  await expect(footer).toContainText('Connected');
-  await expect(footer).toHaveAttribute('data-lifecycle-state', 'ready');
+    // Studio must verify the new boot for itself. A re-enabled button
+    // alone also occurs on failure. Never inject a successful card read.
+    await expect.poll(() => events.filter(e => e.path === '/api/reboot').length).toBe(1);
+    const restart = events.findIndex(e => e.path === '/api/reboot');
+    expect(events.findIndex(e => e.path === '/api/config')).toBeLessThan(restart);
+    await expect.poll(() => events.slice(restart + 1).find(e => e.path === '/api/status')).toMatchObject({
+      bootId: 'boot-led-count-1', pixels: NEXT_COUNT, revision: posted.projectRevision, fingerprint: posted.projectFingerprint,
+    });
+    await expect(save).toHaveAttribute('data-save-state', 'on-card');
+    await expect(save).toBeEnabled();
+    await expect(page.getByTestId('led-count-save-error')).toHaveCount(0);
+    await expect(page).toHaveURL(/screen=layout/);
+    await expect(footer).toContainText('Connected');
+    await expect(footer).toHaveAttribute('data-lifecycle-state', 'ready');
+    expect(card.configPosts).toHaveLength(1);
+    expect(events.filter(e => e.path === '/api/reboot')).toHaveLength(1);
+    expect(card.wiringPosts).toHaveLength(0);
+  } finally {
+    await info.attach('count-save', { contentType: 'application/json', body: JSON.stringify({
+      elapsed: Date.now() - started, configs: card.configPosts.length, rewires: card.wiringPosts.length,
+      events: events.filter(e => e.at >= started).map(e => ({ ...e, at: e.at - started })),
+    }) });
+  }
 });
 
 test('adding a Timeline Moment lights Save to card on the footer', async ({ page }) => {

@@ -6,13 +6,14 @@ import {
 import { createTransportAuthority } from './cardTransport.js';
 import { getSharedCardLink } from './cardLink.js';
 import { getLightsDirector } from './lightsDirector.js';
-import { claimEditor } from './editorControl.js';
+import { claimEditor, registerEditorInput } from './editorControl.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 test('reopening the first saved layout just before its idle expiry permits only the next deliberate edit', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 3696 });
   const at = ms => t.mock.timers.tick(ms - Date.now());
   const values = new Map();
+  let waitForLock = 0;
   const win = globalThis.window;
   const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   globalThis.window = { localStorage: {
@@ -22,6 +23,7 @@ test('reopening the first saved layout just before its idle expiry permits only 
     request: async (key, options, grant) => {
       // Chrome delivered the lock 15ms after the original request.
       if (Date.now() === 3696) at(3711);
+      if (waitForLock) t.mock.timers.setTime(Date.now() + waitForLock);
       return grant({});
     },
   } } });
@@ -82,7 +84,8 @@ test('reopening the first saved layout just before its idle expiry permits only 
   // Coming back to an earlier pattern edit has the same deadline. The
   // editor already leads, but the last heartbeat was deliberately skipped.
   const generation = getCardController(id).generation;
-  t.mock.method(getSharedCardLink(), 'getState', () => tree);
+  let live = { ...tree, expectedCard: tree.card, validatedBootId: tree.readiness.bootId };
+  t.mock.method(getSharedCardLink(), 'getState', () => live);
   t.mock.method(getLightsDirector(), 'getFrontScreen', () => 'layout');
   selectCardController(mandala);
   at(26432);
@@ -93,4 +96,59 @@ test('reopening the first saved layout just before its idle expiry permits only 
   at(36500);
   assert.equal(canControlCard(tree), true);
   assert.equal(getCardController(id).generation, generation);
+
+  // The DOM input is delivered just before expiry. Its React edit reaches
+  // the controller after expiry but before Chrome runs the pending timer.
+  selectCardController(mandala);
+  at(40432);
+  at(45432);
+  at(47432);
+  selectCardController(tree);
+  at(50289);
+  assert.equal(canControlCard(tree), true);
+  t.mock.timers.setTime(50515);
+  assert.equal(canControlCard(tree), false);
+  assert.equal(getCardController(id).state, 'owned', 'the idle timer has not fired yet');
+  assert.equal(await claimEditor(id, 'tree', 'layout'), null, 'a render alone cannot recover an overdue grant');
+  const doc = globalThis.document;
+  const handlers = {};
+  globalThis.document = { addEventListener(type, fn) { handlers[type] = fn; }, removeEventListener() {} };
+  const unregister = registerEditorInput('layout');
+  t.after(() => {
+    unregister();
+    if (doc === undefined) delete globalThis.document;
+    else globalThis.document = doc;
+  });
+  const click = () => handlers.click({ isTrusted: true, target: { closest: () => ({ dataset: { roomPane: 'layout' } }) } });
+  const verified = live;
+  for (const change of [{ activity: 'pending' }, { cardBlank: true }, { validatedBootId: undefined }, { missedPings: 1 }]) {
+    live = { ...verified, ...change };
+    click();
+    assert.equal(await claimEditor(id, 'tree', 'layout'), null, 'the returning card must still be verified');
+  }
+  live = verified;
+  click();
+  const next = await claimEditor(id, 'tree', 'layout');
+  assert.ok(next > generation, 'the deliberate edit needs a new grant, never the expired one');
+  assert.equal(getCardController(id).generation, next);
+  assert.equal(getCardController(id).reason, 'tap');
+  assert.equal(canControlCard(tree), true);
+  t.mock.timers.tick(1);
+  assert.equal(getCardController(id).generation, next, 'the old timer cannot revoke the fresh edit');
+
+  // Click before expiry, with the lock delivered just after it. Both the
+  // old local grant and its controller generation must be retired.
+  const start = Date.now();
+  selectCardController(mandala);
+  at(start + 5000);
+  at(start + 10000);
+  at(start + 13000);
+  selectCardController(tree);
+  at(start + 14900);
+  click();
+  waitForLock = 125;
+  const renewed = await claimEditor(id, 'tree', 'layout');
+  assert.equal(renewed, next + 2, 'the same press acquired one fresh grant');
+  assert.equal(getCardController(id).generation, renewed);
+  assert.equal(canControlCard(tree), true);
 });

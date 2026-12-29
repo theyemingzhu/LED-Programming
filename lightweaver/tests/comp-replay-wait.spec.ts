@@ -260,6 +260,50 @@ test('playing locked By GPIO after saving TEST opens the existing comp without m
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
 });
 
+test('quiet save reports from the saved composition press in All comps and the bottom bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, menu } = await openSeparateDraft(page, true);
+  const chip = page.getByTestId('installed-project-chip');
+  const configs = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  await page.getByTestId('comp-add').click();
+  await page.getByTestId('comp-head-c2').getByRole('textbox').fill('TEST');
+  await page.keyboard.press('Enter');
+  await page.getByPlaceholder('Search patterns').fill('forge');
+  await page.getByTestId('pattern-tile-forge').click();
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'forge');
+  await page.locator('header').getByTestId('pattern-install-on-card').click();
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(menu).toHaveAttribute('data-state', 'free', { timeout: 20_000 });
+  await expect(chip).toHaveText('On the card · Installed project');
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2200; });
+  const check = page.getByRole('dialog', { name: 'Recent check' });
+  for (const [index, column] of ['c1', 'c2'].entries()) {
+    await page.getByTestId('comps-view-all').click();
+    const before = card.frames.length;
+    const oldBoot = card.state.bootId;
+    if (!index) await page.getByRole('button', { name: /Preview the comp By GPIO/ }).click();
+    else await page.getByTestId('comp-name-c2').click();
+    await expect(page.getByTestId('comp-head-' + column)).toHaveAttribute('data-playing', 'true');
+    await expect.poll(() => card.frames.length).toBeGreaterThan(before);
+    await expect.poll(() => configs().length, { timeout: 25_000 }).toBe(index + 2);
+    await expect(chip).toHaveText('On the card · Installed project', { timeout: 30_000 });
+    expect(card.state.bootId).not.toBe(oldBoot);
+    await page.getByRole('button', { name: 'Card tools', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Recent check' }).click();
+    await expect(check.getByTestId('save-timing')).toContainText('Selection to verification');
+    await expect(check.getByTestId('save-timing')).toContainText('Wait before save');
+    await expect(check.getByTestId('save-timing')).toContainText('Composition');
+    await expect(check.getByTestId('save-timing')).not.toContainText(/Plasma|Forge|TEST/);
+    const details = await check.getByRole('textbox', { name: 'Recent check details' }).inputValue();
+    expect(details.match(/composition · start/g)).toHaveLength(index + 1);
+    expect(details.match(/composition · ok/g)).toHaveLength(index + 1);
+    await page.keyboard.press('Escape');
+    await expect(check).toHaveCount(0);
+    expect(configs()).toHaveLength(index + 2);
+  }
+});
+
 test('switching comps during a quiet wiring check saves only the latest choice after its own quiet interval', async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 890 });
   const { card, menu, status } = await openSeparateDraft(page, true);

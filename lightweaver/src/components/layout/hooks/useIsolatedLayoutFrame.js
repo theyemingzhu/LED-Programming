@@ -72,7 +72,10 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
  * canvas (the Timeline), so the clock runs on but no frame is made for nobody.
  */
 export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) {
-  const [store] = useState(() => createFrameStore(new Map()));
+  // The unlit canvas samples a different time. Never show those pixels as
+  // the first paused Light frame while the renderer answers. Play and Pause
+  // still share a store, so pausing holds the last picture.
+  const store = useMemo(() => createFrameStore(new Map()), [lit]);
   const [error, setError] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
@@ -91,6 +94,7 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
   coveredRef.current = covered;
   useEffect(() => {
     const changed = () => { visibility.current++; };
+    setWaiting(false);
     document.addEventListener('visibilitychange', changed);
     const owner = createLayoutFrameOwner({
       createService: createPatternFrameService,

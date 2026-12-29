@@ -9,12 +9,14 @@ import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { openStudioPlace } from './harness/rooms';
+import { physicalCardAllowed } from './harness/networkGuard';
 
 test.describe.configure({ timeout: 120_000 });
 
 const REAL = { timing: 'real' as const, overrides: { spontaneousSilence: null, replyJitter: 0 } };
 
 async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
+  if (physicalCardAllowed) throw new Error('Scene rehearsal requires the isolated practice card.');
   const base = cardState('playing');
   const { card, timing } = createPracticeCard({ ...base, ownerNoTouch: true }, {
     previewPlayback: { syncZones: false, zones: [{ id: 'outer', patternId: base.currentId }] },
@@ -32,27 +34,41 @@ async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
   // intentionally edits the connected piece before writing its scene.
   const control = page.getByTestId('controller-menu');
   await expect(control).toHaveAttribute('data-state', 'free');
-  await control.click();
-  await page.getByTestId('controller-claim').click();
-  await expect(control).toHaveAttribute('data-state', 'owned');
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('controller-panel')).toHaveCount(0);
+  const changeControl = async (claim: boolean) => {
+    // An explicit release parks this window in draft view. A status
+    // refresh may already have switched it to free. Never take over.
+    await expect(control).toHaveAttribute('data-card-id', card.state.cardId);
+    await expect(control).toHaveAttribute('data-state', claim ? /^(free|view)$/ : 'owned');
+    await control.click();
+    await page.getByTestId(claim ? 'controller-claim' : 'controller-release').click();
+    await expect(control).toHaveAttribute('data-state', claim ? 'owned' : /^(free|view)$/);
+    if (!claim) await expect(page.getByTestId('controller-claim')).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('controller-panel')).toHaveCount(0);
+  };
   // Rehearsal needs this exact card connected as its owner.
-  await page.evaluate(async () => {
-    // The app's own module instance (Vite versions its static imports).
-    const transportUrl = performance.getEntriesByType('resource')
-      .map(entry => entry.name)
-      .find(url => new URL(url).pathname === '/src/lib/cardTransport.js');
-    if (!transportUrl) throw new Error('The app card transport module was not loaded.');
-    const { connectCardTransport, getActiveCardTransportAuthority } = await import(transportUrl);
-    const authority = getActiveCardTransportAuthority('lightweaver.local')
-      || await connectCardTransport({ host: 'lightweaver.local' });
-    if (typeof authority?.issueOwnerCapability !== 'function') throw new Error(`Connection failed: ${authority?.reason}`);
-    await authority.issueOwnerCapability({
-      commissioningProof: 'owner-confirmed-physical-control',
-      expectedProjectHead: String(authority.readiness?.projectHead || ''),
-    });
-  });
+  const claim = async (head?: string) => {
+    await changeControl(true);
+    await page.evaluate(async expected => {
+      // The app's own module instance (Vite versions its static imports).
+      const transportUrl = performance.getEntriesByType('resource')
+        .map(entry => entry.name)
+        .find(url => new URL(url).pathname === '/src/lib/cardTransport.js');
+      if (!transportUrl) throw new Error('The app card transport module was not loaded.');
+      const { connectCardTransport, getActiveCardTransportAuthority } = await import(transportUrl);
+      const authority = getActiveCardTransportAuthority('lightweaver.local')
+        || await connectCardTransport({ host: 'lightweaver.local' });
+      if (typeof authority?.issueOwnerCapability !== 'function') throw new Error(`Connection failed: ${authority?.reason}`);
+      await authority.issueOwnerCapability({
+        commissioningProof: 'owner-confirmed-physical-control',
+        expectedProjectHead: expected ?? String(authority.readiness?.projectHead || ''),
+      });
+      if (expected && (!authority.ownerCapability || authority.ownerCapabilityExpectedHead !== expected)) {
+        throw new Error('Missing owner permission for the installed rehearsal project.');
+      }
+    }, head);
+  };
+  await claim();
   // Rehearsal only starts for a project the card holds exactly: put the open
   // project on the card's store and let the card report its hash.
   const hash = await page.evaluate(async () => {
@@ -66,10 +82,22 @@ async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     const envelope = createProjectEnvelope(project, { modifiedAt: 1, source: { kind: 'card', cardId: authority.cardId || '' } });
     await createCardProjectRepository({ authority }).save(envelope, String(authority.readiness?.projectHead || '') || null);
-    await authority.issueOwnerCapability({ commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: envelope.contentHash });
     return envelope.contentHash as string;
   });
+  // The fixture changes the running installation outside Studio. Release
+  // the old grant and wait for Studio to observe the exact new installation
+  // before claiming it. A project upload alone only changes the saved head.
+  await changeControl(false);
   card.state.projectFingerprint = hash;
+  await expect.poll(() => page.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map(entry => entry.name)
+      .find(name => new URL(name).pathname === '/src/lib/cardLink.js');
+    if (!url) throw new Error('The app card link module was not loaded.');
+    const { getCardLinkState } = await import(url);
+    const status = getCardLinkState().readiness;
+    return [status?.cardId, status?.bootId, status?.projectId, status?.projectHead, status?.projectFingerprint];
+  }), { timeout: 14_000 }).toEqual([card.state.cardId, card.state.bootId, card.state.projectId, hash, hash]);
+  await claim(hash);
   const releaseFrame = holdFirstReply ? card.holdNextReply('/api/stream/frame') : () => {};
   await page.getByTestId('scene-physical-preview').click();
   return { card, timing, status, releaseFrame };

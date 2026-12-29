@@ -1,6 +1,6 @@
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../lib/cardActionTrail.js';
-import { actionTarget, beginCompAction, beginEditorSave, storedByCard } from '../lib/editorTrail.js';
+import { actionTarget, beginCompAction, beginCompositionSwitch, beginEditorSave, storedByCard } from '../lib/editorTrail.js';
 /* Light Weaver v3 — Patterns & Mixes (faithful to v3, cleaned + recolored) */
 /* Exact mockup file, converted from window-global script to ES module.
    The visual body (helpers + JSX structure + class names) is the mockup's own.
@@ -1237,7 +1237,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     useEffect(() => () => {
       compAction.current?.finish('cancelled', 'superseded');
       compAction.current = null;
-    }, [active, projectId, projectLifecycle.generation, placeCardId, placeBootId, compId, switchingCard]);
+    }, [active, projectId, projectLifecycle.generation, placeCardId, placeBootId, switchingCard]);
+    useEffect(() => {
+      // A choice in All comps may itself open a different arrangement.
+      if (compAction.current?.selectedGroup === compId) return;
+      compAction.current?.finish('cancelled', 'superseded');
+      compAction.current = null;
+    }, [compId]);
     const placeGeneration = cardLink?.operationGeneration;
     const placeScope = active && connected && previewRestoreReady && !compId && !switchingCard
       && placeCardId && placeBootId && placeBootId === cardLink?.readiness?.bootId
@@ -4625,10 +4631,27 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         }
       });
     };
+    const observeCompChoice = (groupingId, columnId, event) => {
+      compAction.current?.finish('cancelled', 'superseded');
+      compAction.current = null;
+      if (!event?.isTrusted || !active || switchingCard || !pieceIsOurs || storing) return;
+      const current = currentPatternPress(cardLink, liveCardId, projectId);
+      if (!current()) return;
+      const group = arrangements.groupings.find(item => item.id === groupingId);
+      if (!group) return;
+      const choice = { groupingId, columnId: columnId || activeColumnId(group), current };
+      if (groupingId === compId && choice.columnId === openColumnId) return;
+      compAction.current = beginCompositionSwitch(cardLink, projectId, choice, visiblePatternPreviewSegments);
+    };
+    const editKey = `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`;
+    // Claiming control can rebuild the preview segments for the same edit.
+    // Share an identity only while this particular choice stays on screen.
+    const compEdit = useMemo(() => !compId || tryingId ? null : { groupingId: compId, columnId: openColumnId },
+      [compId, openColumnId, tryingId, source, editKey, projectLifecycle.generation]);
     const keeping = useKeepOnPiece({
-      compAction,
+      compAction, compEdit,
       active: active && !switchingCard && !colorOrderOpen, projectId, projectName, cardId: liveCardId,
-      editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
+      editKey,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,
       pending: connected && pieceIsOurs && !recordedLook, stored: connected && pieceIsOurs && pieceHasLook,
       held: wiringUntested || Boolean(appliedInPlace) || holdPreviewSave || Boolean(comp && compPreviewError && !compPreviewError.waiting),
@@ -5281,7 +5304,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <CompCardPreview
                           key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
                           frame={compFrame} design={comp} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
-                          replayRef={replayComp} compAction={compAction}
+                          replayRef={replayComp} compAction={compAction} compEdit={compEdit}
                           replayScope={installGate.allowed && !editingProjectOnly && !handoffInvalid && !staleCardConflict && !lookLoss
                             && !wiringUntested && !holdPreviewSave && !storing && !saveRestarting && !savingLayoutCopy && !colorOrderOpen
                             && currentProject?.id === projectId && !currentProject.origin
@@ -5453,7 +5476,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>
@@ -5480,7 +5503,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     {!layersMode && <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>}
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
-                               selectedId={compId} onSelect={(id, columnId) => { if (id) updateArrangements(current => openComp(current, id, columnId)); }} segments={patternPreviewSegments} twins={twins} viewBox={viewBox}
+                               selectedId={compId} onSelect={(id, columnId, event) => {
+                                 if (!id) return;
+                                 observeCompChoice(id, columnId, event);
+                                 updateArrangements(current => openComp(current, id, columnId));
+                               }} segments={patternPreviewSegments} twins={twins} viewBox={viewBox}
                                previewOptions={compPreviewOptions} stripName={id => strips.find(strip => strip.id === id)?.name || id}/>
                     {layersMode && shelfLooks.length > 0 && <h3 className="pm-cards-group" data-testid="earlier-looks">Earlier looks</h3>}
                     <div className="project-stack-shelf">

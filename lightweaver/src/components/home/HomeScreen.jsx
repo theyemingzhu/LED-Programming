@@ -10,7 +10,7 @@ import {
 } from '../../lib/projectStorage.js';
 import { projectCopyKind } from '../../lib/projectCopyLabel.js';
 import { fileAccessSupported } from '../../lib/projectFileHandles.js';
-import { filterHomeItems, sortHomeItems } from '../../lib/homeItems.js';
+import { distinguishFileCopies, filterHomeItems, sortHomeItems } from '../../lib/homeItems.js';
 import { isStudioInvitationRoute } from '../../lib/homeRoute.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
@@ -92,6 +92,7 @@ export function HomeScreen({
   onLibraryMutated,
   openingFile,
   openedFromFile = false,
+  currentFileKey,
   googleOutcome,
 }) {
   const {
@@ -219,7 +220,7 @@ export function HomeScreen({
   const browserRecord = !library.activeRemoteProject && activeRecordId
     ? records.find(record => record.id === activeRecordId && record.project?.id === project.id) || null
     : null;
-  const fileEntry = files.find(entry => entry.projectId === project.id) || null;
+  const fileEntry = currentFileKey && files.find(entry => entry.key === currentFileKey && entry.projectId === project.id);
   const savedInBrowser = browserRecord && !projectHasUnsavedChanges && projectLifecycleLabel === 'Saved in browser';
   const lifecycleStatus = openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
@@ -235,12 +236,12 @@ export function HomeScreen({
   const isActive = item => {
     if (item.source === 'online') return library.activeRemoteProject?.id === item.id;
     if (item.source === 'device') return browserRecord?.id === item.id;
-    return Boolean(item.raw?.projectId) && item.raw.projectId === project.id && !library.activeRemoteProject && !browserRecord;
+    return item.source === 'file' && item.id === fileEntry?.key && !library.activeRemoteProject && !browserRecord;
   };
 
   const shown = useMemo(() => {
     const filtered = filterHomeItems(items, { page, query, filter, connectedCardId, readiness: cardLink.readiness, hasArtwork, onCard });
-    return sortHomeItems(filtered, sort);
+    return distinguishFileCopies(sortHomeItems(filtered, sort));
   }, [items, page, query, filter, connectedCardId, cardLink.readiness, hasArtwork, onCard, sort]);
 
   const openItem = async item => {

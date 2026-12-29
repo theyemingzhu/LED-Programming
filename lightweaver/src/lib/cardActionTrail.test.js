@@ -93,10 +93,10 @@ test('timer durations are bounded numbers on the deadline only', () => {
   }
 });
 
-function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts } = {}) {
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false } = {}) {
   const b = bench(), t = b.trail;
   const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
-  const pattern = t.begin('pattern', { ...target, patternId: 'aurora' });
+  const pattern = composition ? t.begin('composition', target) : t.begin('pattern', { ...target, patternId: 'aurora' });
   b.advance(450);
   t.finish(pattern, 'ok', { code: 'frame-accepted' });
   t.timer(pattern, 'timer-set');
@@ -115,6 +115,25 @@ function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, ot
   } else t.finish(save, outcome, { code: 'unconfirmed' });
   return b.load().read();
 }
+
+test('a saved composition has its own quiet timing without a single pattern or project name', () => {
+  const counts = { accepted: 88, missed: 2, timeouts: 1, httpErrors: 0, gaps: 3, slowSends: 1, lateStarts: 1 };
+  const log = quietSave({ composition: true, counts });
+  const timing = recentSaveTiming(log);
+  assert.equal(timing?.totalMs, 157393);
+  assert.equal(timing.pausedMs, 25476);
+  assert.deepEqual(timing.counts, counts);
+  assert.equal(timing.patternId, undefined);
+  assert.match(formatCardActionTrail(log), /composition · start/);
+  assert.doesNotMatch(formatCardActionTrail(log), /private-|aurora|TEST/);
+  for (const changed of [{ cardId: 'another' }, { bootId: 'other' }, { projectId: 'other' },
+    { revision: 4 }, { transport: 'bridge' }]) assert.equal(recentSaveTiming(quietSave({ composition: true, changed })), null);
+  for (const options of [{ delay: 3000 }, { otherPress: true }, { manual: true }]) {
+    assert.equal(recentSaveTiming(quietSave({ composition: true, ...options })), null);
+  }
+  log.recent[0].kind = 'pattern';
+  assert.equal(recentSaveTiming(log), null);
+});
 
 test('a quiet save reports from selection through layout verification, without exposing the actual target', () => {
   const log = quietSave();

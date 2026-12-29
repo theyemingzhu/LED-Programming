@@ -94,11 +94,36 @@ test('reading asks permission and reports why it failed', async () => {
   assert.deepEqual(await readRememberedProjectFile('unknown', { store }), { ok: false, reason: 'missing' });
 });
 
+test('a remembered handle re-used for another project cannot receive the old project', async () => {
+  const store = createMemoryProjectFileStore();
+  const handle = fakeHandle('copy.lw.json', { permission: 'prompt' });
+  const entry = await rememberProjectFile(handle, { projectId: 'a' }, { store });
+  const replacement = await rememberProjectFile(handle, { projectId: 'b' }, { store });
+  assert.equal(entry.key, replacement.key);
+  const result = await writeRememberedProjectFile(entry.key, 'old', { store, projectId: 'a' });
+  assert.deepEqual(result, { ok: false, reason: 'changed' });
+  assert.equal(handle.permission, 'prompt');
+  assert.equal(handle.written, '');
+});
+
+test('a permission prompt cannot authorize a different file association', async () => {
+  const store = createMemoryProjectFileStore();
+  const handle = fakeHandle('copy.lw.json', { permission: 'prompt' });
+  const entry = await rememberProjectFile(handle, { projectId: 'a' }, { store });
+  handle.requestPermission = async () => {
+    await rememberProjectFile(handle, { projectId: 'b' }, { store });
+    return 'granted';
+  };
+  const result = await writeRememberedProjectFile(entry.key, 'old', { store, projectId: 'a' });
+  assert.deepEqual(result, { ok: false, reason: 'changed' });
+  assert.equal(handle.written, '');
+});
+
 test('writing asks for readwrite, writes, and updates savedAt', async () => {
   const store = createMemoryProjectFileStore();
   const handle = fakeHandle('w.lw.json', { permission: 'prompt' });
   const entry = await rememberProjectFile(handle, { projectId: 'p1', savedAt: 1 }, { store });
-  const result = await writeRememberedProjectFile(entry.key, '{"x":2}', { store });
+  const result = await writeRememberedProjectFile(entry.key, '{"x":2}', { store, projectId: 'p1' });
   assert.equal(result.ok, true);
   assert.equal(handle.written, '{"x":2}');
   assert.ok(result.entry.savedAt > 1);

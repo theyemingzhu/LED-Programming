@@ -5,7 +5,8 @@ import { getRunningStudioRelease } from './studioRelease.js';
 const KEY = 'lw_card_action_trail_v1';
 const LIMIT = 80;
 const values = text => new Set(text.trim().split(/\s+/));
-const kinds = values('switch pattern save group usb install restore release');
+const kinds = values('switch pattern composition save group usb install restore release');
+const canTimeEdit = kind => kind === 'pattern' || kind === 'composition';
 const steps = values('open port identity startup return wifi project selected sent accepted verified preview stored erase verify upload checking reply storing waiting timer layout');
 const outcomes = values('ok failed blocked cancelled');
 // Closed vocabulary for both Recent check and its copy. Never persist the
@@ -143,7 +144,7 @@ function restore(events) {
       || !number(event.click) || !kinds.has(event.kind)
       || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
-    const pause = kind === 'pattern' && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts) : {};
+    const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts) : {};
     const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
     return [{ click, kind, at, step, elapsed, ...build, ...allowed(event), ...pause }];
   });
@@ -210,7 +211,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
     if (!kinds.has(kind)) return null;
     const id = Symbol();
     const action = { click: ++click, kind, start: now(), details: allowed(context, windowId) };
-    pattern = kind === 'pattern' && action.details.screen === 'pattern' ? { id, action, count: 0 } : null;
+    pattern = canTimeEdit(kind) && action.details.screen === 'pattern' ? { id, action, count: 0 } : null;
     if (pending.size >= LIMIT) pending.delete(pending.keys().next().value);
     pending.set(id, action);
     append(action, 'start', action.details, action.start);
@@ -320,9 +321,9 @@ export function recentSaveTiming(snapshot) {
   const index = events.findLastIndex(e => e.click === last.click && e.kind === 'save' && e.step === 'start');
   const save = events[index], due = events[index - 1];
   if (save?.code !== 'quiet-save' || save.screen !== 'pattern' || due?.step !== 'timer'
-    || due.kind !== 'pattern' || due.saveReason !== 'timer-due' || due.click + 1 !== save.click
+    || !canTimeEdit(due.kind) || due.saveReason !== 'timer-due' || due.click + 1 !== save.click
     || save.at < due.at || save.at - due.at > 1000) return null;
-  const edit = events.slice(0, index).filter(e => e.click === due.click && e.kind === 'pattern');
+  const edit = events.slice(0, index).filter(e => e.click === due.click && e.kind === due.kind);
   const press = edit[0];
   const accepted = edit.find(e => e.step === 'ok' && e.code === 'frame-accepted');
   const target = ['cardId', 'bootId', 'projectId', 'revision', 'transport'];
@@ -340,7 +341,7 @@ export function recentSaveTiming(snapshot) {
   const result = layoutSummary(last) || (stored ? 'Playback saved. Offline layout unconfirmed.'
     : last.step === 'blocked' ? 'Save blocked. Storage unconfirmed.' : 'Save failed. Storage unconfirmed.');
   return {
-    cardId: press.cardId, patternId: press.patternId, verified, result,
+    cardId: press.cardId, kind: press.kind, patternId: press.kind === 'pattern' ? press.patternId : undefined, verified, result,
     totalMs: last.at - press.at, firstFrameMs: accepted.elapsed, untilWriteMs: save.at - press.at,
     pausedMs: due.pausedMs, playbackMs: stored?.elapsed ?? null, completionMs: last.elapsed,
     reset: reset && saveReasonText(reset.saveReason), resetAt: reset?.elapsed, counts: due.counts,
