@@ -12,8 +12,10 @@ export function nextStripNames(strips, count = 1, excludeId = null) {
   return names;
 }
 
-export function isGeneratedStripName(name, projectName) {
-  return !name || name === 'Untitled Project' || name === projectName
+export function isGeneratedStripName(name, projectName, fromArtwork = false) {
+  // Import can name the project after the same file as its artwork layer.
+  // The matching label on a card placeholder still needs a generated name.
+  return !name || name === 'Untitled Project' || (!fromArtwork && name === projectName)
     || /^(?:Strip \d+|Line(?: \d+)?|Circle(?: \d+)?|Rectangle(?: \d+)?)$/.test(name);
 }
 

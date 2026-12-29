@@ -111,6 +111,14 @@ const listeners = new Set();
 function notify() { for (const listener of [...listeners]) listener(); }
 
 export function getPieceSetup() { return state; }
+// The USB join has finished, but the new station address still has to
+// answer. Only the target of this running setup may show that progress.
+export function checkingJoinedPieceId(setup = state) {
+  return setup.phase === 'working' && setup.step === 'load' && !setup.problem
+    && setup.done.includes('wifi') && setup.card?.host && setup.card.bootId
+    ? setup.card.cardId || '' : '';
+}
+
 export function subscribePieceSetup(listener) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

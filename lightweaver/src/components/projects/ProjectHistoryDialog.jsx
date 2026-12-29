@@ -35,7 +35,10 @@ export function CloudLibraryDialogPortal({ children, dialogRef, initialFocusRef,
       element.inert = true;
       element.setAttribute('aria-hidden', 'true');
     }
-    const focusFrame = window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      // A keyboard choice can land between portal attachment and first paint.
+      if (!dialogRef.current?.contains(document.activeElement)) initialFocusRef.current?.focus();
+    });
     const onKeyDown = event => {
       if (event.key === 'Escape') {
         event.preventDefault();

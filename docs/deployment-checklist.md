@@ -131,8 +131,14 @@ keys:
 7. One fully erased physical card completes the live Production Setup route and
    [`new-card-checklist.md`](new-card-checklist.md). Only then may a batch begin.
 
-The unchanged exhaustive `npm run launch:check` runs weekly and on manual
-dispatch in `exhaustive.yml`. Its failure is a release incident: investigate it
+The exhaustive `npm run launch:check` runs weekly and on manual dispatch
+in `exhaustive.yml`. The hosted workflow splits the same commands across
+isolated runners. Each browser runner uses one worker. Keep the source,
+build, staging, verification and firmware checks in order on one runner.
+The workflow passes only when all parts succeed. The serial command still
+runs the complete check without a lane argument.
+
+A failure is a release incident. Investigate it
 and keep the next shipment blocked until the exact current `main` revision is
 green. It does not retroactively turn a previously proven live revision into a
 different deployment or replace the exact-revision gate above.

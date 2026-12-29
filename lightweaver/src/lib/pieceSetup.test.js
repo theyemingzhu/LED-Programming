@@ -4,11 +4,21 @@ import {
   choosePlace, clearPieceSetup, finishPieceStep, forgetPageWifi, getPieceSetup, keepsPageWifi, namesSentence, nextPieceCard,
   otherPieceOnCard, pageWifi, pageWifiName, patchPieceSetup, piecesTogether, pieceTie, rememberPageWifi, secondName,
   makesPieces, PIECE_STEPS, pieceArtworkName, pieceStepLabel, pieceStepState, setKeepPageWifi, startPieceStep, stopPieceStep,
-  suggestedPiece, wiringIsComplete,
+  checkingJoinedPieceId, suggestedPiece, wiringIsComplete,
 } from './pieceSetup.js';
 import { reachJoinedCard, runPieceSetup, waitForLight } from './pieceSetupRun.js';
 
 const SECRET = 'Only-this-page-4471';
+
+test('checking a USB join belongs only to the active setup and ends on failure or progress', () => {
+  const loading = { phase: 'working', step: 'load', done: ['software', 'wifi'],
+    card: { cardId: 'lw-one', bootId: 'new-boot', host: '192.168.2.20' } };
+  assert.equal(checkingJoinedPieceId(loading), 'lw-one');
+  for (const patch of [{ phase: 'pick' }, { step: 'lights' }, { problem: { step: 'load' } },
+    { done: ['software'] }, { card: null }, { card: { ...loading.card, bootId: '' } }]) {
+    assert.equal(checkingJoinedPieceId({ ...loading, ...patch }), '');
+  }
+});
 
 // Every way a page can keep something, watched at once.
 function watchStorage() {

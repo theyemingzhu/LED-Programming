@@ -6,10 +6,10 @@ import { createCardSimulator, readyInstallProject } from './harness/cardSimulato
 import { BENCH_DISCOVERY_STATE, BENCH_DISCOVERY_OUTPUTS } from './harness/benchDiscoveryCard';
 import { LAYOUT_BACKUP_CARD_STATE } from './harness/cardStates';
 import { openCardHome } from './harness/cardHomeSetup';
-import { openProjectsPanel } from './harness/projectActions';
+import { browserRecordIds, openProjectsPanel } from './harness/projectActions';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { LibraryFixture, portable } from './harness/libraryFixture';
-import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
+import { MATRIX_CARD_ID, MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { migrateProject } from '../src/lib/projectModel.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
@@ -240,6 +240,21 @@ test('incident replay: Test Strip open, card holds the strip-finding setup', asy
   expect(await libraryNames(page)).toContain('Test Strip');
 });
 
+test('a full browser library keeps all originals when opening a card setup', async ({ page }) => {
+  const card = strip41Card();
+  await card.install(page);
+  await seedTestStrip(page);
+  await openCardHome(page, card);
+  const make = page.getByTestId('card-project-link-secondary');
+  await expect(make).toHaveText('Make a project from these strips', { timeout: 40_000 });
+  const originals = await browserRecordIds(page, { fill: true });
+  await make.click();
+  await expect(page.getByTestId('card-project-link')).toContainText(/browser library is full.*On this device/i, { timeout: 10_000 });
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Save Test Strip to card');
+  expect(await browserRecordIds(page)).toEqual(originals);
+  expect(card.requests.filter(request => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
+});
+
 test('incident replay: the card tab names the strip-finding setup, not Test Strip', async ({ page }) => {
   const card = strip41Card();
   await card.install(page);
@@ -291,6 +306,25 @@ async function openMatchingProject(page: any, library: LibraryFixture, afterInst
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   return card;
 }
+
+test('only the installed project gets the card badge when two projects were saved to the same card', async ({ page }) => {
+  const library = new LibraryFixture('owner');
+  for (const [title, id] of [['Innerstellar', MATRIX_PROJECT_ID], ['Earlier copy', 'lwproj-earlier']]) {
+    const doc = { ...portable(title, id), cardBinding: { cardId: MATRIX_CARD_ID, projectRevision: 4, at: 10 } };
+    library.seed(title, { revisions: [doc] });
+  }
+  await openMatchingProject(page, library);
+  await expect(page.getByTestId('setup-card-project-title').locator('strong')).toHaveText('Matrix piece');
+  const panel = await openProjectsPanel(page);
+  const rows = panel.getByTestId('cloud-project-row');
+  await expect(rows).toHaveCount(2);
+  const installed = rows.filter({ hasText: 'On this card' });
+  await expect(installed).toHaveCount(1);
+  await expect(installed).toContainText('Innerstellar');
+  await panel.getByRole('checkbox', { name: 'On this card' }).check();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Innerstellar');
+});
 
 test('signed in, project not in the library: one click saves it online under the card\'s project id', async ({ page }) => {
   const library = new LibraryFixture('owner');
@@ -393,7 +427,7 @@ test('the count editor keeps 553 addresses when a 155-light branch is wired in p
   const field = count.getByLabel('Light count');
   if (await field.isVisible()) await expect(field).toHaveValue('553');
   else await expect(count).toContainText('553');
-  await expect(page.getByTestId('fact-artwork')).toContainText('4 strips');
+  await expect(page.getByTestId('fact-artwork')).toContainText('4 strips + 1 parallel');
   await expect(page.getByTestId('fact-power')).toContainText('Includes 155 extra lights wired in parallel.');
   expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
@@ -408,6 +442,7 @@ for (const fromMenu of [false, true]) test(fromMenu
   const saved = library.seed('Matrix piece', { revisions: [project] });
   const before = structuredClone(saved.document);
   const spec = cardState('installed-match');
+  const original = structuredClone(spec);
   const partial = structuredClone(project);
   partial.layout.svgText = '';
   const config = prepareCardDeployment({
@@ -418,6 +453,7 @@ for (const fromMenu of [false, true]) test(fromMenu
   spec.projectFingerprint = config.projectFingerprint;
   spec.pin = config.led.outputs[0].pin;
   spec.pixels = config.led.pixels;
+  expect(cardState('installed-match'), 'later tests must start from the original card').toEqual(original);
   const card = createCardSimulator(spec, { initialOutputs: config.led.outputs });
   partial.origin = { kind: 'card-partial', cardId: card.state.cardId, at: Date.now() };
   await library.install(page);

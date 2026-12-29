@@ -5,6 +5,20 @@ import type { Locator, Page } from '@playwright/test';
 // Home first. Export is "Save a copy to computer…" (the old Download backup).
 export type ProjectAction = 'New project' | 'Save project' | 'Export project';
 
+export async function browserRecordIds(page: Page, { fill = false } = {}) {
+  return page.evaluate(async fill => {
+    const library = await import('/src/lib/projectStorage.js');
+    if (fill) {
+      const { createDefaultProject } = await import('/src/lib/projectModel.js');
+      for (let i = library.listProjectLibraryRecords().length; i < library.PROJECT_LIBRARY_LIMIT; i++) {
+        const project = { ...createDefaultProject(), id: 'original-' + i, name: 'Original ' + i };
+        library.saveProjectLibraryRecord(library.createProjectLibraryRecord(project));
+      }
+    }
+    return library.listProjectLibraryRecords().map(record => record.id);
+  }, fill);
+}
+
 export async function openProjectsPanel(page: Page) {
   const panel = page.getByRole('dialog', { name: 'Projects' });
   if (!(await panel.isVisible())) await page.getByTestId('topbar-brand').click();

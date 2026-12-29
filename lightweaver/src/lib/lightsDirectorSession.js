@@ -60,6 +60,8 @@ export function createLeanLightsSession({
   let stream = null;
   let delivered = false;
   let acceptedFrames = 0;
+  let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
+  let slowSends = 0, lateStarts = 0;
   let lastError = null;
   let restored = null;
   let stopPromise = null;
@@ -154,8 +156,19 @@ export function createLeanLightsSession({
     if (health?.delivered === true && !health.truncated) {
       acceptedFrames++;
       delivered = true;
+      const at = now();
+      const gap = at - lastDeliveredAt;
+      if (lastDeliveredAt !== null && gap > stallMs) {
+        gaps++;
+        // Timing says where the wait occurred, never which device caused
+        // it. Don't infer an idle pump after an unsuccessful transmission.
+        if (Number.isFinite(health.sendMs) && health.sendMs >= 0 && health.sendMs <= gap) {
+          if (health.sendMs > stallMs) slowSends++;
+          else if (!lastError && gap - health.sendMs > stallMs) lateStarts++;
+        }
+      }
       lastError = null;
-      lastDeliveredAt = now();
+      lastDeliveredAt = at;
       stalledMs = 0;
       setState('live', health.frameTag);
       return;
@@ -167,6 +180,9 @@ export function createLeanLightsSession({
     const failingFor = Number(stats.failingForMs ?? health.failingForMs) || 0;
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
+    missed++;
+    if (lastError.name === 'TimeoutError') timeouts++;
+    else if (lastError.reason === 'http-frame-failed') httpErrors++;
     // A refused frame may mean another window holds the lease: ask the card.
     if (failing > 0 && lastError.reason === 'http-frame-failed') {
       // The transport already asked the card and was told another window holds it.
@@ -253,6 +269,10 @@ export function createLeanLightsSession({
       await stopPromise;
       if (failure) throw failure;
       return { restored };
+    },
+    // Snapshot totals only on request. No event, frame or error history.
+    deliveryStats() {
+      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

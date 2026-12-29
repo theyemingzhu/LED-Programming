@@ -41,6 +41,82 @@ function bench(overrides = {}) {
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
 
+test('the same lost connection counts once, even with several miss reports and an independent group lookup', () => {
+  const room = bench();
+  const target = link(status(sky));
+  room.select(target);
+  const check = linkState => room.noteConnection(linkState);
+  const lost = { ...target, readiness: null, state: 'reconnecting', reason: 'card-stopped-answering', missedPings: 2 };
+  const readings = () => room.rows()[0].readings;
+  for (const change of [{ host: '192.168.1.60' }, { validatedBootId: 'retired' },
+    { expectedCard: { id: spirit } }, { state: 'revalidating' }, { reason: 'saving' }, { handoffCorrelation: 'wifi' }]) {
+    check({ ...lost, ...change });
+    assert.equal(readings().reconnects, 0);
+  }
+  check(lost);
+  check({ ...lost, missedPings: 3 });
+  room.sight({ ...target.readiness, host: target.host, reachable: true });
+  check({ ...lost, missedPings: 4 });
+  assert.equal(readings().reconnects, 1);
+  check(target);
+  check(lost);
+  assert.equal(readings().reconnects, 2);
+  assert.equal(readings().count, 2);
+  assert.equal(room.canControl(target), false);
+  assert.deepEqual(room.sent, []);
+});
+
+test('control details retain gaps, failed lookups and boot changes per card after a return without counting the same status twice', () => {
+  const room = bench();
+  const first = link(status(sky));
+  const other = { ...status(spirit), host: '192.168.1.51', reachable: true };
+  const readings = id => room.rows().find(row => row.id === id)?.readings;
+  room.select(first);
+  room.sight(other);
+  room.advance(1000);
+  room.observe(first);
+  room.sight(other);
+  assert.equal(readings(sky)?.count, 1);
+  assert.equal(readings(spirit)?.count, 1);
+  room.advance(29000);
+  room.sight({ ...other });
+  room.sight({ cardId: sky, reachable: false });
+  assert.equal(room.rows().find(row => row.id === sky).stale, true);
+  room.advance(12000);
+  room.observe(link(status(sky)));
+  room.advance(8000);
+  room.sight({ ...other, bootId: 'another-private-boot' });
+  assert.deepEqual(readings(sky), { count: 2, spanMs: 42000, longestMs: 42000, missed: 1, bootChanges: 0, reconnects: 0 });
+  assert.deepEqual(readings(spirit), { count: 3, spanMs: 50000, longestMs: 30000, missed: 0, bootChanges: 1, reconnects: 0 });
+  assert.equal(room.rows().find(row => row.id === sky).stale, false);
+  room.advance(36000);
+  assert.equal(room.rows().every(row => row.stale), true);
+  assert.equal(readings(sky).spanMs, 42000, 'clock time alone is not evidence');
+  assert.doesNotMatch(JSON.stringify(room.rows()), /another-private-boot|192\.168/);
+  assert.deepEqual(room.sent, []);
+  room.close();
+  assert.deepEqual(room.rows(), []);
+});
+
+test('report the firmware and boot label of each observed card without claiming it or retaining the hardware suffix on screen', () => {
+  const room = bench();
+  const tree = link(status(sky, { bootId: 'boot-0012abef-123456789abc', buildNumber: 3500 }));
+  const mandala = link(status(spirit, { bootId: 'boot-bf1499c7-ecba00777777', firmwareBuild: 3490 }));
+  room.observe(tree);
+  room.sight({ ...mandala.readiness, host: mandala.host, reachable: true });
+  const reports = () => room.rows().map(r => [r.id, r.buildNumber, r.bootLabel]);
+  assert.deepEqual(reports(), [[sky, 3500, '0012ABEF'], [spirit, 3490, 'BF1499C7']]);
+  assert.doesNotMatch(JSON.stringify(room.rows()), /123456789abc|ecba00777777/);
+  room.observe(link(status(sky, { bootId: 'boot-7788aabb-123456789abc', buildNumber: 3500 })));
+  assert.equal(room.rows()[0].bootLabel, '7788AABB');
+  room.sight({ cardId: spirit, reachable: false });
+  assert.equal(room.rows()[1].stale, true);
+  room.observe(link(status(sky, { bootId: 'private', buildNumber: 'secret' })));
+  assert.equal(room.rows()[0].bootLabel, undefined);
+  assert.equal(room.rows()[0].buildNumber, undefined);
+  assert.deepEqual(room.sent, []);
+});
+
 test('only the old named stream can retire its own current browser-only editor grant', async () => {
   const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
   const proof = { cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'another-window' };
@@ -71,6 +147,33 @@ test('only the old named stream can retire its own current browser-only editor g
   assert.equal(a.get(spirit).state, 'other');
   assert.ok(b.canControl(target), 'the new owner in the same browser is not affected');
   assert.equal(a.sent.length + b.sent.length, 0);
+});
+
+test('after another browser takes the stream, Take control works before the next status poll but never over a newer local holder', async () => {
+  for (const newer of [false, true]) {
+    const memory = storage();
+    const a = bench({ storage: memory });
+    const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
+    a.select(target);
+    assert.ok((await a.request(target, { editor: true })).ok);
+    const lost = a.watchEditorStream({ ...target.readiness, host: target.host });
+    lost({ cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'second-device' });
+    assert.equal(a.canControl(target), false);
+    assert.equal(a.get(spirit).state, 'view');
+    assert.match(a.get(spirit).message, /Another Studio window/);
+    // No poll, selection, attempted write or navigation between loss and Take.
+    const b = bench({ storage: memory, tabId: 'newer' });
+    if (newer) {
+      b.select(target);
+      assert.ok((await b.request(target, { editor: true })).ok);
+    }
+    const answer = await a.request(target, { take: true, screen: 'Patterns' });
+    if (newer) assert.equal(answer.reason, 'controller-changed');
+    else assert.equal(answer.ok, true, answer.message);
+    assert.equal(a.canControl(target), !newer);
+    assert.equal(b.canControl(target), newer);
+    assert.deepEqual(a.sent, []);
+  }
 });
 
 test('a rival frame report cannot release a firmware lease, a group, a light test or a write', async () => {

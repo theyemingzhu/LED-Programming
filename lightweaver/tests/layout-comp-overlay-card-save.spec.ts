@@ -240,23 +240,46 @@ test('a newer revision in the last card check after overlay verification stops t
   await expect(page.getByTestId('comp-save-notice')).toHaveCount(0);
 });
 
-test('an external change after uploading the overlay still blocks configuration', async ({ page }, info) => {
+for (const duringRead of [false, true]) test(duringRead
+  ? 'a new project reported during overlay readback stops the save with the same conflict'
+  : 'an external change after uploading the overlay still blocks configuration', async ({ page }, info) => {
   const card = await installedWithComp(page);
   await expect.poll(() => card.state.projectStore?.head, { timeout: SETTLE_MS }).toBeTruthy();
   const posted = configPosts(card).length;
   const head = '9'.repeat(64);
-  const release = card.holdNextReply('/api/media/commit');
+  const before = card.requests.length;
+  const files = card.mediaFiles.size;
+  const release = card.holdNextReply(duringRead ? '/api/media/read' : '/api/media/commit');
   try {
     await page.getByTestId('layout-check-and-install').click();
-    await expect.poll(() => card.requests.some(r => r.path === '/api/media/commit'), { timeout: SETTLE_MS }).toBe(true);
+    // Requests are logged before the simulated write latency. Change the
+    // project after the file actually landed, with its receipt still held.
+    await expect.poll(() => card.mediaFiles.size, { timeout: SETTLE_MS }).toBe(files + 1);
+    expect(card.requests.slice(before).filter(r => r.path === '/api/media/commit')).toHaveLength(1);
+    if (duringRead) await expect.poll(() => card.requests.slice(before).some(r => r.path === '/api/media/read')).toBe(true);
     expect(card.state.projectStore!.head).not.toBe(head);
     card.state.projectStore!.head = head;
+    if (duringRead) {
+      // An ordinary background status can win the race against readback.
+      // Wait for its actual evidence while the simulator holds the reply.
+      await expect.poll(() => page.evaluate(async () => {
+        const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+        return getSharedCardLink().getState()?.readiness?.projectHead;
+      }), { timeout: 14_000 }).toBe(head);
+    }
   } finally {
     release();
   }
-  await expect(page.getByRole('alert').filter({ hasText: /card or installed project changed after media upload/i })).toBeVisible({ timeout: 20_000 });
-  await page.screenshot({ path: info.outputPath('overlay-conflict.png') });
-  expect(configPosts(card)).toHaveLength(posted);
-  expect(card.state.projectStore!.head).toBe(head);
+  try {
+    await expect(page.getByRole('alert').filter({ hasText: /card or installed project changed after media upload/i })).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath('overlay-conflict.png') });
+  } finally {
+    // A missing alert must not hide a write, even if a retry then passes.
+    const mutations = card.requests.slice(before).filter(r => r.method === 'POST'
+      && ['/api/config', '/api/wiring/candidate', '/api/reboot', '/api/projects/commit', '/api/projects/delete'].includes(r.path));
+    expect(mutations.map(r => r.path)).toEqual([]);
+    expect(configPosts(card)).toHaveLength(posted);
+    expect(card.state.projectStore!.head).toBe(head);
+  }
   await expect(page.getByTestId('comp-save-notice')).toHaveCount(0);
 });

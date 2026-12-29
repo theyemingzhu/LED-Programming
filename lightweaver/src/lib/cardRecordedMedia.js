@@ -1,6 +1,6 @@
 import { assertLwseqPixelCount, lwseqTopologyVersion } from './standaloneController.js';
 import { sendCardBridgeRequest } from './cardBridge.js';
-import { readCardStatusEnvelope, readCardProjectEvidence } from './cardPushClient.js';
+import { CardPushError, readCardStatusEnvelope, readCardProjectEvidence } from './cardPushClient.js';
 import { cardNeedsTouch } from './cardNeedsTouch.js';
 import { connectCardTransport, getActiveCardTransportAuthority } from './cardTransport.js';
 import { getCardLinkState, projectAfterLayoutBackup } from './cardLink.js';
@@ -158,6 +158,21 @@ function authHeaders(identity, capability) {
 
 const installationKeys = ['buildId', 'projectId', 'projectRevision', 'projectFingerprint'];
 
+export function mediaProjectChanged(cause) {
+  return new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.', cause);
+}
+
+// A normal status check can see a replacement while the recording read is
+// in flight. Keep that evidence even if the read succeeds and a later status
+// goes back to the old project. Losing permission alone proves no change.
+function changedDuringRead(before, after, identity, host) {
+  const status = after?.readiness;
+  return after?.state === 'connected-direct' && after.host === host
+    && after.card?.id === identity.cardId && after.validatedBootId === identity.bootId
+    && status && status !== before && status.cardId === identity.cardId && status.bootId === identity.bootId
+    && /^[a-f0-9]{64}$/.test(status.projectHead) && status.projectHead !== identity.expectedHead;
+}
+
 // Recheck the same installation after a potentially long upload. Never
 // reinterpret a different head after the card granted the upload batch.
 export function mediaReceiptMatches(receipt, status) {
@@ -293,10 +308,22 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
       capability = await issue();
     }
     request = async (verb, body = {}, timeoutMs = 10000) => {
-      return authority.request(`/api/media/${verb}`, {
+      const send = () => authority.request(`/api/media/${verb}`, {
         method: 'POST', headers: authHeaders(identity, capability),
         body: { ...authBody(identity, capability), ...body }, signal,
       });
+      if (verb !== 'read') return send();
+      const before = linkState()?.readiness;
+      let reply;
+      try {
+        reply = await send();
+      } catch (error) {
+        if (['transport-revoked', 'controller-changed'].includes(error?.reason)
+          && changedDuringRead(before, linkState(), identity, authority.host)) throw mediaProjectChanged(error);
+        throw error;
+      }
+      if (changedDuringRead(before, linkState(), identity, authority.host)) throw mediaProjectChanged();
+      return reply;
     };
   }
   if (!capability) throw new Error('The card did not grant short-lived recording install authority. Touch its control and retry.');

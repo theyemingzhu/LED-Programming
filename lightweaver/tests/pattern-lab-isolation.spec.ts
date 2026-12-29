@@ -126,6 +126,7 @@ test('compact Pattern Lab progression moves focus to each authoring destination'
 test('Pattern Lab toolbar keeps labeled workflow steps in one row from workspace width to phone width', async ({ page }) => {
   for (const viewport of [
     { width: 793, height: 768 },
+    { width: 641, height: 768 },
     { width: 390, height: 844 },
     { width: 320, height: 720 },
   ]) {
@@ -162,8 +163,30 @@ test('Pattern Lab toolbar keeps labeled workflow steps in one row from workspace
     // .plab-scroll owns its own overflow/scrollbar rather than the
     // document's. Check the inner scroll container directly so this class
     // of defect cannot ship unnoticed again.
-    expect(await page.locator('.plab-scroll').evaluate(element => element.scrollWidth - element.clientWidth))
-      .toBeLessThanOrEqual(0);
+    const edges = await page.locator('.plab-scroll').evaluate(element => {
+      const right = element.getBoundingClientRect().left + element.clientWidth;
+      return {
+        overflow: element.scrollWidth - element.clientWidth,
+        outside: [...element.children].filter(child => child.getBoundingClientRect().right > right)
+          .map(child => [child.className, Math.round(child.getBoundingClientRect().right - right)]),
+      };
+    });
+    expect(edges.overflow, `Lab at ${viewport.width}px, outside in px: ${JSON.stringify(edges.outside)}`).toBeLessThanOrEqual(0);
+    // A bar can fit its container while its controls overlap one another.
+    const clipped = await toolbar.evaluate(bar => {
+      const issues: string[] = [];
+      for (const label of bar.querySelectorAll('.plab-workflow-label, .plab-verdict, h1')) {
+        const box = label.getBoundingClientRect();
+        if (!box.width) continue;
+        const parent = label.parentElement!.getBoundingClientRect();
+        if (box.left < parent.left - 1 || box.right > parent.right + 1 ||
+          box.top < parent.top - 1 || box.bottom > parent.bottom + 1 || label.scrollWidth > label.clientWidth + 1) {
+          issues.push(label.textContent || label.className);
+        }
+      }
+      return issues;
+    });
+    expect.soft(clipped, `Clipped Pattern Lab labels at ${viewport.width}px`).toEqual([]);
   }
 });
 

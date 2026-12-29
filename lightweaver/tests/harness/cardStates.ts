@@ -217,7 +217,9 @@ export const CARD_STATES: CardStateSpec[] = [
 export function cardState(id: string): CardStateSpec {
   const found = CARD_STATES.find(state => state.id === id);
   if (!found) throw new Error(`unknown card state: ${id}`);
-  return found;
+  // A worker can run several specs. Per-test wiring, look and fingerprint
+  // changes must never leak into the next card in that worker.
+  return structuredClone(found);
 }
 
 /**

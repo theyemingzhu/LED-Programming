@@ -1944,8 +1944,12 @@ test('D1 linked pieces: who may save which list, a race, and cleanup run on real
   const rows = (await db.prepare('SELECT * FROM place_links').all()).results;
   assert.equal(rows.length, 1);
   assert.deepEqual([rows[0].place_id, rows[0].updated_by], [place.id, 'link-owner']);
-  // Either list may have won; the next person has to be able to see every piece on it.
+  const winner = (await read(owner)).linked;
+  assert.deepEqual(winner, winner[0] === tree.id ? [tree.id, moon.id] : [rings.id, tree.id]);
+  // Either owner save can win. The keeper cannot see Rings, so give them
+  // a list they can edit before testing a change made during their save.
   await save(owner, [tree.id, moon.id]);
+  assert.deepEqual(await read(plated), { linked: [tree.id, moon.id], canChange: true });
   // The list was changed between this person's read and their save: refused, not overwritten.
   const swapped = { ...env(db, async () => db.prepare('UPDATE place_links SET payload = ?').bind(JSON.stringify({ linked: [rings.id] })).run()), PROJECT_BLOBS: bucket };
   await assert.rejects(createD1R2LibraryStore(swapped).savePlaceLink({ placeId: place.id, change: { linked: [tree.id] }, actor: plated, idempotencyKey: key() }), code('link_changed'));

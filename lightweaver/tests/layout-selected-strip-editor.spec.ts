@@ -181,8 +181,12 @@ test('Layout pattern gallery previews and applies successive choices until the s
   expect((await gallery.getByTestId('layout-pattern-audition-canvas').boundingBox())?.height).toBeGreaterThanOrEqual(20);
   expect((await gallery.getByTestId('layout-pattern-audition-canvas').boundingBox())?.height).toBeLessThanOrEqual(22);
   await gallery.getByRole('button', { name: 'Fire', exact: true }).focus();
+  const plasma = gallery.getByRole('button', { name: 'Plasma', exact: true });
+  // The gallery can settle under a stationary cursor after keyboard focus.
+  await plasma.dispatchEvent('pointerover', { pointerType: 'mouse' });
+  await expect(gallery.getByRole('button', { name: 'Fire', exact: true })).toBeFocused();
   await expect(audition).toHaveAttribute('aria-label', 'Fire animated preview for Ribbon 2');
-  await gallery.getByRole('button', { name: 'Plasma', exact: true }).hover();
+  await plasma.hover();
   await expect(audition).toHaveAttribute('aria-label', 'Plasma animated preview for Ribbon 2');
   const auditionFrame = () => gallery.getByTestId('layout-pattern-audition-canvas')
     .evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());

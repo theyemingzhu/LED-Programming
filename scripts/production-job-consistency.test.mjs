@@ -431,10 +431,55 @@ test('deployment checklist describes the exhaustive launch check as weekly', asy
   assert.match(checklist, /weekly\/manual `Exhaustive launch check`/);
 });
 
-test('exhaustive workflow retains the complete launch gate and Linux Rollup repair', async () => {
+test('the exhaustive check keeps the first practice browser failure with its lane and attempt', async () => {
+  const workflow = await readFile(resolve(repoRoot, '.github/workflows/exhaustive.yml'), 'utf8');
+  assert.match(workflow, /if: \$\{\{ !cancelled\(\) && hashFiles\('lightweaver\/test-results\/\*\*\/error-context\.md'\) != '' \}\}/);
+  assert.match(workflow, /uses: actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(workflow, /name: launch-context-\$\{\{ matrix\.lane \}\}-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /path: lightweaver\/test-results\/\*\*\/error-context\.md\s+retention-days: 7/);
+});
+
+test('exhaustive workflow retains every launch check on independent runners and Linux Rollup repair', async () => {
   const workflow = await readFile(resolve(repoRoot, '.github/workflows/exhaustive.yml'), 'utf8');
   assert.match(workflow, /npm ci --prefix lightweaver[\s\S]*node lightweaver\/scripts\/ensure-rollup-native\.mjs/);
-  assert.match(workflow, /npm run launch:check/);
+  assert.match(workflow, /npm run launch:check:part -- \$\{\{ matrix\.lane \}\}/);
+  assert.match(workflow, /fail-fast: false/);
+  assert.doesNotMatch(workflow, /continue-on-error|\|\| true|--pass-with-no-tests/);
+  const lanes = workflow.match(/^ +lane: \[([^\]]+)\]/m)?.[1].split(',').map(name => name.trim());
+  const { scripts } = await readJson('lightweaver/package.json');
+  assert.equal(scripts['launch:check:part'], 'node scripts/launch-check-parts.mjs');
+  const { launchParts } = await import('../lightweaver/scripts/launch-check-parts.mjs');
+  const parts = launchParts(scripts);
+  assert.deepEqual(lanes.toSorted(), Object.keys(parts).toSorted());
+  assert.ok(lanes.every(name => parts[name].length > 0));
+
+  // Reconstruct the serial command multiset, including every grep,
+  // project, matrix config and the ordered final builds and binary check.
+  const split = new Set(['launch:check', 'launch:source', 'ci:browser-regression', 'test:release-ui', 'test:projects:browser']);
+  const expand = command => {
+    const name = /^npm run ([\w:-]+)$/.exec(command)?.[1];
+    return split.has(name) ? scripts[name].split(' && ').flatMap(expand) : [command];
+  };
+  const expected = expand('npm run launch:check');
+  const actual = [], shards = new Map();
+  for (const command of Object.values(parts).flat()) {
+    const match = /^(.*) --shard=(\d+)\/(\d+)$/.exec(command);
+    if (!match) { actual.push(command); continue; }
+    const [, original, index, count] = match;
+    assert.match(original, /^playwright test .*--workers=1$/);
+    if (!shards.has(original)) shards.set(original, { count: +count, indexes: [] });
+    assert.equal(shards.get(original).count, +count);
+    shards.get(original).indexes.push(+index);
+  }
+  assert.equal(shards.size, 2);
+  for (const [command, { count, indexes }] of shards) {
+    assert.deepEqual(indexes.sort((a, b) => a - b), Array.from({ length: count }, (_, i) => i + 1));
+    actual.push(command);
+  }
+  assert.deepEqual(actual.sort(), expected.slice().sort());
+  assert.deepEqual(parts.source.slice(-6), expected.slice(-6));
+  assert.throws(() => launchParts({ ...scripts, 'test:release-ui': '' }));
+  assert.throws(() => launchParts({ ...scripts, 'test:projects:browser': 'playwright test tests/example.spec.ts --workers=2' }));
 });
 
 test('deploy allows the Cloudflare asset graph to converge before declaring failure', async () => {

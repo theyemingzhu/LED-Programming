@@ -136,14 +136,30 @@ test('a card restart says reconnecting, then the frames return without a click',
   await expect(page.locator('.sexp-preview-bar')).toContainText('Reconnecting to the card', { timeout: 20_000 });
   await expect(page.getByTestId('scene-physical-preview')).toHaveText('Stop preview');
   await expect(page.getByTestId('scene-physical-preview')).toHaveAttribute('data-state', 'reconnecting');
-  // During the unsettled spell the simulator can apply a frame after the
-  // browser timed out. Require both sides to agree within one recovery window.
-  await expect.poll(async () => ({
-    framesReturned: card.frames.length > before + 3,
-    confirmed: await page.getByTestId('scene-physical-preview').getAttribute('data-state'),
-  }), { timeout: 70_000, intervals: [250] }).toEqual({ framesReturned: true, confirmed: 'live' });
-  await expect(page.locator('.sexp-preview-bar')).toContainText('Preview live', { timeout: 2000 });
-  expect(await status()).toMatchObject({ streaming: true });
+  // Check the watchdog at the first live label. A delayed bridge read can
+  // land up to 9.7 s later, when both sides may be reconnecting again.
+  const button = page.getByTestId('scene-physical-preview');
+  const bar = page.locator('.sexp-preview-bar');
+  const deadline = Date.now() + 70_000;
+  await expect(button).toHaveAttribute('data-state', 'live', { timeout: 70_000 });
+  expect(card.frames.length).toBeGreaterThan(before);
+  expect(card.previewIsLive(), 'first live label must have an active frame source').toBe(true);
+  const resumed = card.frames.length;
+  await expect(bar).toContainText('Preview live', { timeout: 2000 });
+  // Keep the same recovery deadline. Require further frames and compare
+  // the independent status reply with the UI at receipt, not at dispatch.
+  await expect.poll(async () => {
+    const readback = await status();
+    return {
+      framesReturned: card.frames.length > Math.max(before + 3, resumed),
+      streaming: readback?.streaming,
+      confirmed: await button.getAttribute('data-state'),
+      label: (await bar.textContent())?.includes('Preview live'),
+      watchdog: card.previewIsLive(),
+    };
+  }, { timeout: Math.max(1, deadline - Date.now()), intervals: [250] }).toEqual({
+    framesReturned: true, streaming: true, confirmed: 'live', label: true, watchdog: true,
+  });
 });
 
 test('leaving the scene editor sends one stop and the card keeps its look and playlist', async ({ page }) => {

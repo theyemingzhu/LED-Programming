@@ -230,12 +230,12 @@ export function placeFeedback(choice, feedback, outcome) {
 
 // Read one card at one host. It is accepted only when the id it reports is the
 // artwork's own card id.
-async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }) {
+async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }, statusOnly = false) {
   const base = cardHostToUrl(host);
   const [status, patterns, zones] = await Promise.all([
     readJson(fetchImpl, `${base}/api/status`, { redirect: 'error' }, timeoutMs),
-    readJson(fetchImpl, `${base}/api/patterns`, { redirect: 'error' }, timeoutMs).catch(() => null),
-    readJson(fetchImpl, `${base}/api/zones`, { redirect: 'error' }, timeoutMs).catch(() => null),
+    statusOnly ? null : readJson(fetchImpl, `${base}/api/patterns`, { redirect: 'error' }, timeoutMs).catch(() => null),
+    statusOnly ? null : readJson(fetchImpl, `${base}/api/zones`, { redirect: 'error' }, timeoutMs).catch(() => null),
   ]);
   if (text(status?.cardId) !== text(artwork.cardId)) {
     throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
@@ -272,6 +272,22 @@ async function readArtwork(artwork, { cards = [], connected = null, found = null
 
 export async function findPiece(artwork, options) {
   return (await readArtwork(artwork, options)).piece;
+}
+
+// Inactive tabs need the current look's label, but never control the zones.
+// Ask only for identity and status until one route actually answers as the
+// intended card. Keep the optional label within the existing poll budget.
+export async function readCardTab(artwork, { found, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const until = performance.now() + timeoutMs;
+  const hosts = candidateHosts(artwork, { found });
+  const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs }, true)));
+  if (!answer || answer.failed) return { piece: notFound(artwork, answer?.failed || 'not-found') };
+  const { piece, status } = answer;
+  const remaining = until - performance.now();
+  if (remaining <= 0 || !piece.projectId || !piece.bootId) return answer;
+  const patterns = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/patterns`, { redirect: 'error' }, remaining)
+    .catch(() => null);
+  return { piece: pieceFromReads(artwork, piece.host, status, patterns), status };
 }
 
 // The card's last crash records, or null. Asked only when its last crash was a

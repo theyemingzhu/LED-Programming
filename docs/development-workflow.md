@@ -128,8 +128,12 @@ Production chain:
 7. Perform only the hardware checks required by the changed boundary. Never
    mark a visual hardware gate passed without real observation.
 
-The scheduled/manual exhaustive launch workflow remains valuable release
-evidence. It is deliberately outside the editing loop.
+The scheduled/manual exhaustive launch workflow runs the same release
+commands on isolated runners. `lightweaver/scripts/launch-check-parts.mjs`
+reads the serial scripts from package.json. The workflow consistency test
+checks every original command and every shard index. Keep one worker per
+runner so timing tests have the machine to themselves. The local release
+command stays serial. Keep the exhaustive check outside the editing loop.
 
 ## Firmware and configured cards
 

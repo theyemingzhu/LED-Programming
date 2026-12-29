@@ -100,7 +100,7 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
     dispatchCardSave: action => { cardSave = cardActionReducer(cardSave, action); },
     React, PieceStatus: 'piece-status', SaveToCardButton: 'save-button', connected: true, pieceHasLook: true,
     hasUnsavedLookChanges: false, pieceIsOurs: true, holdPreviewSave: false, colorOrderOpen: false, switchingCard: false,
-    comp: false, previewCue: false, following: 'viewing', storing: false, cardBlackedOut: false, currentSave: false,
+    comp: false, previewCue: false, following: 'viewing', keeping: {}, storing: false, cardBlackedOut: false, currentSave: false,
     stackInstallBlockerIds: null, handoffInvalid: false, installGate: { allowed: true }, savingLayoutCopy: false,
   };
   const save = new Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));

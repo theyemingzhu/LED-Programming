@@ -91,6 +91,7 @@ export function HomeScreen({
   onOpenCardHome,
   onLibraryMutated,
   openingFile,
+  openedFromFile = false,
   googleOutcome,
 }) {
   const {
@@ -220,6 +221,7 @@ export function HomeScreen({
     : null;
   const fileEntry = files.find(entry => entry.projectId === project.id) || null;
   const savedInBrowser = browserRecord && !projectHasUnsavedChanges && projectLifecycleLabel === 'Saved in browser';
+  const lifecycleStatus = openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -237,9 +239,9 @@ export function HomeScreen({
   };
 
   const shown = useMemo(() => {
-    const filtered = filterHomeItems(items, { page, query, filter, connectedCardId, hasArtwork, onCard });
+    const filtered = filterHomeItems(items, { page, query, filter, connectedCardId, readiness: cardLink.readiness, hasArtwork, onCard });
     return sortHomeItems(filtered, sort);
-  }, [items, page, query, filter, connectedCardId, hasArtwork, onCard, sort]);
+  }, [items, page, query, filter, connectedCardId, cardLink.readiness, hasArtwork, onCard, sort]);
 
   const openItem = async item => {
     setOpeningKey(item.key);
@@ -279,7 +281,6 @@ export function HomeScreen({
       items={shown}
       view={view}
       now={now}
-      connectedCardId={connectedCardId}
       customer={library.session.role === 'customer'}
       isActive={isActive}
       openingKey={openingKey}
@@ -320,7 +321,7 @@ export function HomeScreen({
           </select>
         )}
         <label className="home-check"><input type="checkbox" checked={hasArtwork} onChange={event => setHasArtwork(event.target.checked)} /> Has artwork</label>
-        {signedIn && <label className="home-check"><input type="checkbox" checked={onCard} onChange={event => setOnCard(event.target.checked)} /> On a card</label>}
+        {signedIn && <label className="home-check"><input type="checkbox" checked={onCard} onChange={event => setOnCard(event.target.checked)} /> On this card</label>}
         <select className="pm-input" aria-label="Sort" value={sort} onChange={event => setSort(event.target.value)}>
           <option value="recent">Last changed</option>
           <option value="name">Name</option>
@@ -541,14 +542,16 @@ export function HomeScreen({
               {projectHasUnsavedChanges && (
                 <span className="proj-dirty" data-testid="projects-current-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
               )}
-              {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
+              {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && lifecycleStatus && <span className="proj-status">{lifecycleStatus}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
               {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,
-                persistedDestination: projectLifecycle?.persistedDestination,
+                openedFromFile,
+                persistedDestination: projectLifecycle.persistence?.revision === projectLifecycle.editedRevision
+                  ? projectLifecycle.persistence?.destination : null,
               })}
             </span>
           </div>
