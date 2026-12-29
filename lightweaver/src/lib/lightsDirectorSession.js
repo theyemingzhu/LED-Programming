@@ -60,6 +60,7 @@ export function createLeanLightsSession({
   let stream = null;
   let delivered = false;
   let acceptedFrames = 0;
+  let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
   let lastError = null;
   let restored = null;
   let stopPromise = null;
@@ -155,7 +156,9 @@ export function createLeanLightsSession({
       acceptedFrames++;
       delivered = true;
       lastError = null;
-      lastDeliveredAt = now();
+      const at = now();
+      if (lastDeliveredAt !== null && at - lastDeliveredAt > stallMs) gaps++;
+      lastDeliveredAt = at;
       stalledMs = 0;
       setState('live', health.frameTag);
       return;
@@ -167,6 +170,9 @@ export function createLeanLightsSession({
     const failingFor = Number(stats.failingForMs ?? health.failingForMs) || 0;
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
+    missed++;
+    if (lastError.name === 'TimeoutError') timeouts++;
+    else if (lastError.reason === 'http-frame-failed') httpErrors++;
     // A refused frame may mean another window holds the lease: ask the card.
     if (failing > 0 && lastError.reason === 'http-frame-failed') {
       // The transport already asked the card and was told another window holds it.
@@ -253,6 +259,10 @@ export function createLeanLightsSession({
       await stopPromise;
       if (failure) throw failure;
       return { restored };
+    },
+    // Snapshot totals only on request. No event, frame or error history.
+    deliveryStats() {
+      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

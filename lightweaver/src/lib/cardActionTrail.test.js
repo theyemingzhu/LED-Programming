@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCardActionTrail, formatCardActionTrail } from './cardActionTrail.js';
+import { createCardActionTrail, formatCardActionTrail, frameCountDelta, recentSaveTiming } from './cardActionTrail.js';
 
 function bench() {
   let at = 1700000000000, raw = '';
@@ -91,6 +91,97 @@ test('timer durations are bounded numbers on the deadline only', () => {
     saved.recent.at(-1).pausedMs = pausedMs;
     assert.doesNotMatch(formatCardActionTrail(saved), /s paused|private/);
   }
+});
+
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts } = {}) {
+  const b = bench(), t = b.trail;
+  const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
+  const pattern = t.begin('pattern', { ...target, patternId: 'aurora' });
+  b.advance(450);
+  t.finish(pattern, 'ok', { code: 'frame-accepted' });
+  t.timer(pattern, 'timer-set');
+  b.advance(145476);
+  t.timer(pattern, 'timer-due', 25_476, counts);
+  if (otherPress) t.finish(t.begin('switch'), 'ok');
+  b.advance(delay);
+  const save = t.begin('save', { ...target, code: manual ? 'manual-save' : 'quiet-save', ...changed });
+  b.advance(8844);
+  if (outcome === 'ok') {
+    const receipt = { ...target, ...changed, code: 'stored', bootId: 'after', revision: 4 };
+    t.note(save, 'verified', receipt);
+    const layout = t.finish(save, 'ok', receipt);
+    b.advance(2623);
+    if (copy) layout.finish({ ok: true, verifiedHead: 'f'.repeat(64) });
+  } else t.finish(save, outcome, { code: 'unconfirmed' });
+  return b.load().read();
+}
+
+test('a quiet save reports from selection through layout verification, without exposing the actual target', () => {
+  const log = quietSave();
+  const timing = recentSaveTiming(log);
+  assert.equal(timing.totalMs, 157393);
+  assert.equal(timing.firstFrameMs, 450);
+  assert.equal(timing.untilWriteMs, 145926);
+  assert.equal(timing.pausedMs, 25476);
+  assert.equal(timing.playbackMs, 8844);
+  assert.equal(timing.completionMs, 11467);
+  assert.equal(timing.patternId, 'aurora');
+  assert.equal(timing.result, 'Playback saved. Offline layout verified.');
+  assert.doesNotMatch(JSON.stringify(timing), /private-|before|after/);
+  assert.match(formatCardActionTrail(log), /Selection to verification · 157\.4 s/);
+  assert.equal(recentSaveTiming(quietSave({ copy: false })).result, 'Playback saved. Offline layout unconfirmed.');
+  assert.equal(recentSaveTiming(quietSave({ outcome: 'blocked' })).result, 'Save blocked. Storage unconfirmed.');
+  assert.equal(recentSaveTiming(quietSave({ outcome: 'failed' })).playbackMs, null);
+});
+
+test('starting a preview is distinct from a countdown restart, with the actual time limit on the latter', () => {
+  const log = quietSave();
+  const note = log.recent.find(e => e.saveReason === 'timer-set');
+  note.saveReason = 'preview-ready';
+  assert.equal(recentSaveTiming(log).reset, undefined);
+  assert.match(formatCardActionTrail(log), /first preview/i);
+  for (const [cause, message] of [['frame-limit', /5 seconds/], ['renderer-limit', /10 seconds/], ['pause-limit', /30 seconds/]]) {
+    note.saveReason = cause;
+    assert.match(recentSaveTiming(log).reset, message);
+    assert.match(formatCardActionTrail(log), message);
+  }
+});
+
+test('only count activity since this edit, discard counters from a restarted stream', () => {
+  const initial = { accepted: 13, missed: 6, timeouts: 2, httpErrors: 1, gaps: 3 };
+  const end = { accepted: 23, missed: 8, timeouts: 2, httpErrors: 2, gaps: 4 };
+  assert.deepEqual(frameCountDelta(initial, end), { accepted: 10, missed: 2, timeouts: 0, httpErrors: 1, gaps: 1 });
+  assert.equal(frameCountDelta(end, initial), undefined);
+  assert.equal(frameCountDelta(initial, null), undefined);
+  assert.equal(frameCountDelta(undefined, end), undefined);
+});
+
+test('the final preview records only bounded, consistent totals, including on reload', () => {
+  const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
+  const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });
+  assert.deepEqual(recentSaveTiming(log).counts, counts);
+  const report = formatCardActionTrail(log);
+  assert.match(report, /1031 frames accepted · 9 unconfirmed · 7 timed out · 1 HTTP error · 8 long gaps/);
+  assert.doesNotMatch(report, /private|local/);
+  for (const invalid of [{ missed: -1 }, { httpErrors: 3 }, { timeouts: '7' }, { accepted: 3.2 },
+    { accepted: 5_000_000 }, { gaps: 1400 }, { gaps: Infinity }]) {
+    const bad = { ...counts, ...invalid };
+    assert.equal(recentSaveTiming(quietSave({ counts: bad })).counts, undefined);
+    log.recent.find(e => e.saveReason === 'timer-due').counts = bad;
+    assert.doesNotMatch(formatCardActionTrail(log), /frames accepted/);
+  }
+});
+
+test('never join a manual, stale or incomplete save to a previous pattern, even with the same name', () => {
+  for (const changed of [{ cardId: 'other' }, { bootId: 'other' }, { revision: 4 }, { projectId: 'other' },
+    { transport: 'bridge' }, { screen: 'layout' }]) assert.equal(recentSaveTiming(quietSave({ changed })), null);
+  for (const options of [{ delay: 3000 }, { otherPress: true }, { manual: true }]) assert.equal(recentSaveTiming(quietSave(options)), null);
+  const log = quietSave();
+  log.recent.at(-1).cardId = '77777777';
+  assert.equal(recentSaveTiming(log), null);
+  const incomplete = quietSave();
+  incomplete.recent.shift();
+  assert.equal(recentSaveTiming(incomplete), null);
 });
 
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
