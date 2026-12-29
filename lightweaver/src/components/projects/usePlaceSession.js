@@ -13,6 +13,7 @@ import { preparePlaceLook } from '../../lib/placeLook.js';
 import { finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { actionTarget, beginGroupLook, finishGroupLook } from '../../lib/editorTrail.js';
 import { withInstalledLook } from '../../lib/installedLook.js';
+import { getLightsDirector } from '../../lib/lightsDirector.js';
 import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { SEARCHING_SENTENCE, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
@@ -93,7 +94,9 @@ export function usePlaceSession({
   const together = list => (list || []).filter(piece => !linkedRef.current || linkedRef.current.includes(piece.artworkId));
   const piecesRef = useRef(null);
   piecesRef.current = pieces;
-  const options = useMemo(() => ({ cards, connected, guardControllers: true, prepareLook: preparePlaceLook, withLook: withInstalledLook, ...(fetchImpl ? { fetchImpl } : {}) }), [cards, connected, fetchImpl]);
+  const options = useMemo(() => ({ cards, connected, guardControllers: true, prepareLook: preparePlaceLook,
+    withLook: withInstalledLook, editorFollowing: cardId => getLightsDirector().isFollowing(cardId),
+    ...(fetchImpl ? { fetchImpl } : {}) }), [cards, connected, fetchImpl]);
   const optionsRef = useRef(options);
   optionsRef.current = { ...options, found: foundRef.current };
   const wallPlayRef = useRef(wallPlay);
@@ -240,6 +243,7 @@ export function usePlaceSession({
       const result = results.find(item => item.artworkId === piece.artworkId);
       if (result?.status === 'failed') {
         if (result.reportedLookId) return applied(piece, { kind: 'look-id', lookId: result.reportedLookId });
+        if (result.reason === 'stream-active') return { ...piece, stream: 'Live stream', lookConflict: true };
         if (result.reason?.startsWith('controller-')) return piece;
         return { ...piece, reachable: false, reason: result.reason };
       }
@@ -334,10 +338,10 @@ export function usePlaceSession({
       if (live.current) setSending(false);
     }
   };
-  const prepare = async (list, ready, retry, subset, actionId, liveChoice) => {
+  const prepare = async (list, ready, retry, subset, actionId, lookOptions) => {
     const permissions = round();
     const reservation = await reservePlace(list, {
-      ...permissions, ready, excluded: subset, liveChoice,
+      ...permissions, ready, excluded: subset, ...lookOptions,
     });
     if (!permissions.current()) {
       if (actionId) finishCardAction(actionId, 'cancelled', { code: 'superseded' });
@@ -372,7 +376,7 @@ export function usePlaceSession({
     const actionId = beginGroupLook(action);
     const permissions = await prepare(list, piece => Boolean(controlBody(piece, action)),
       action.livePatternId ? null : available => sendAll(action, { wall, subset: available }), subset, actionId,
-      action.livePatternId ? action : null);
+      { liveChoice: action.livePatternId ? action : null, selectingLook: piece => Boolean(controlBody(piece, action)?.patternId) });
     if (!permissions) return;
     // Brightness is dragged, and Off should not travel, so both go out at once.
     const { results, spreadMs, summary } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
@@ -431,7 +435,9 @@ export function usePlaceSession({
       const missing = problems.find(problem => problem.artworkId === piece.artworkId && problem.kind === 'no-look');
       if (missing) return { status: 'skipped', lookName: missing.lookName };
       return plans.some(plan => plan.piece === piece && plan.actions.length);
-    }, available => recall(scene, available), subset);
+    }, available => recall(scene, available), subset, null, {
+      selectingLook: piece => plans.some(plan => plan.piece === piece && plan.actions.some(action => action.kind === 'look-id')),
+    });
     if (!permissions) return;
     const results = ripplingRef.current
       ? (await recallRipple(scene.payload, list, { startArtworkId: startRef.current, ...permissions })).results

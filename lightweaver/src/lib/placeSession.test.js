@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recordStatusRead } from './cardConnection.js';
+import { studioWindowId } from './studioStreamIdentity.js';
 import { playingAfterPlaceLook, preparePlaceLook, watchPlaceLooks } from './placeLook.js';
 import {
   boundControlRequest, candidateHosts, controlBody, findPiece, findPlace, findingSentence, lookChoiceLabel,
@@ -88,7 +89,7 @@ function liveRoom(number = 0) {
       capabilities: { exactWrites: { version: 1 }, patternBank: 4, controllerLease: 1, warmFade: 1 },
       controller: { active: false, busy: false, generation: 0, label: '', screen: '', expiresInMs: 0 },
       projectId: id, projectRevision: 1, projectFingerprint: String(index).repeat(16),
-      currentLookId: id, currentPatternId: id,
+      currentLookId: id, currentPatternId: id, streaming: false, frameSource: 'internal',
     };
     return {
       artwork: { ...ART(id, id, cardId), cardHostname: host }, host, status,
@@ -224,6 +225,109 @@ test('live choices are bound to the complete discovery and a fresh matching pref
     r.cards[1].status = original;
   }
   assert.ok(r.calls.every(call => call.init.method !== 'POST'));
+});
+
+test('a foreign stream blocks a room look before any claims or commands, including an installed look', async () => {
+  const r = liveRoom(5);
+  const pieces = await r.read();
+  const choice = lookChoices(pieces)[0];
+  for (const details of [
+    { frameSource: 'artnet' }, { frameSource: 'wled-realtime' },
+    { frameSource: 'studio', studioStream: true, streamWindow: 'another-window' },
+    { frameSource: 'studio', studioStream: true },
+  ]) {
+    Object.assign(r.cards[1].status, { streaming: true, streamWindow: '', ...details });
+    const sent = await sendToAll(pieces, choice, { fetchImpl: r.fetchImpl });
+    assert.equal(sent.stopped, true, JSON.stringify(sent.results));
+    assert.equal(sent.results[1].reason, 'stream-active');
+    assert.match(sendSentence(sent.results), /live stream/i);
+    assert.equal(sent.summary.discovered, 2);
+    assert.equal(sent.summary.available, 1);
+    const solo = await sendToOne(pieces[1], { kind: 'look', name: 'Custom 2' },
+      { guardControllers: true, fetchImpl: r.fetchImpl });
+    assert.equal(solo.reason, 'stream-active');
+  }
+  assert.ok(r.calls.every(call => call.init.method !== 'POST'));
+});
+
+test('only this editor may hand over its own live stream to a room look', async () => {
+  const r = liveRoom(6);
+  const own = r.cards[0].status;
+  Object.assign(own, { streaming: true, frameSource: 'studio', studioStream: true, streamWindow: 'other' });
+  const pieces = await r.read();
+  const choice = lookChoices(pieces)[0];
+  const handoffs = [];
+  const options = { fetchImpl: r.fetchImpl, editorFollowing: cardId => cardId === own.cardId,
+    withLook: async (piece, write) => {
+      if (piece.cardId === own.cardId) {
+        handoffs.push(piece.cardId);
+        Object.assign(own, { streaming: false, frameSource: 'internal', studioStream: false });
+      }
+      return write();
+    } };
+  const blocked = await sendToAll(pieces, choice, options);
+  assert.equal(blocked.results[0].reason, 'stream-active');
+  assert.deepEqual(handoffs, []);
+  own.streamWindow = studioWindowId();
+  const sent = await sendToAll(pieces, choice, options);
+  assert.equal(sent.summary.verified, 2);
+  assert.deepEqual(handoffs, [own.cardId]);
+  assert.ok(r.calls.every(call => !call.pathname.includes('/stream/')));
+});
+
+test('a live look acknowledgement under a late stream is accepted but cannot verify or replace the editor', async () => {
+  const r = liveRoom(7);
+  const pieces = await r.read();
+  const confirmed = [];
+  const sent = await sendToAll(pieces, lookChoices(pieces)[0], {
+    prepareLook: piece => () => confirmed.push(piece.cardId),
+    fetchImpl: async (url, init) => {
+      const reply = await r.fetchImpl(url, init);
+      if (url.endsWith('/control') && new URL(url).host === pieces[1].host) {
+        // Firmware accepts the underlying pattern without streamKept when Studio sent the command.
+        Object.assign(r.cards[1].status, { streaming: true, frameSource: 'artnet', lwOutput: { sourceClass: 'external' } });
+      }
+      return reply;
+    },
+  });
+  assert.equal(sent.summary.accepted, 2);
+  assert.equal(sent.summary.verified, 1);
+  assert.equal(sent.results[1].status, 'failed');
+  assert.equal(sent.results[1].reason, 'stream-active');
+  assert.equal(sent.results[1].reportedLookId, undefined);
+  assert.deepEqual(confirmed, [pieces[0].cardId]);
+  assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 2);
+});
+
+test('live play checks the exact output once even after a missing reply, without retrying a command', async () => {
+  const r = liveRoom(8);
+  const pieces = await r.read();
+  const choice = lookChoices(pieces)[0];
+  for (const change of [
+    null, { streaming: undefined }, { projectHead: 'another' }, { currentPatternId: 'other' },
+    { streaming: true, controller: { active: true, generation: 77 } },
+  ]) {
+    r.calls.length = 0;
+    let sent = false;
+    const result = await sendToAll(pieces, choice, { fetchImpl: async (url, init) => {
+      const reply = await r.fetchImpl(url, init);
+      if (new URL(url).host === pieces[1].host) {
+        if (url.endsWith('/control')) {
+          sent = true;
+          if (change?.streaming) throw new Error('reply lost');
+        } else if (sent && url.endsWith('/status')) {
+          if (!change) throw new Error('status lost');
+          return { ok: true, json: async () => ({ ...await reply.json(), ...change }) };
+        }
+      }
+      return reply;
+    } });
+    assert.equal(result.summary.verified, 1);
+    assert.equal(result.results[1].status, 'failed');
+    assert.notEqual(result.results[1].reason, 'stream-active', 'a different controller does not confirm our readback');
+    assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 2);
+    assert.equal(r.calls.filter(call => call.pathname.endsWith('/status')).length, 4);
+  }
 });
 
 test('a live pattern receipt must apply to all sections with a positive output count', async () => {

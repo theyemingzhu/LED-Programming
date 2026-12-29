@@ -88,6 +88,7 @@ export async function withPlaceDispatch(reservation, send) {
 
 export async function reservePlaceControls(pieces, {
   ready = () => true, fetchImpl, read, signal, assignment, current = () => true, allowPartial = false, guardControllers = false, excluded, rejoin,
+  checkSource,
 } = {}) {
   const checked = new Map();
   const claimed = [];
@@ -157,6 +158,8 @@ export async function reservePlaceControls(pieces, {
       if (!canControlCard(link) && owner.state !== 'free' && !canRejoin) {
         return failed(piece, owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
       }
+      const blockedSource = checkSource?.(piece, status);
+      if (blockedSource) return failed(piece, blockedSource);
       checked.set(piece.cardId, link);
     } catch (error) { failed(piece, error.reason || 'unreachable'); }
   };
@@ -231,7 +234,7 @@ export async function reservePlaceControls(pieces, {
     if (!failure) return piece.reachable;
     failure.cardId = piece.cardId;
     return piece.reachable && (failure.status === 'skipped'
-      || controllerRefusals.includes(failure.reason) || failure.reason === 'selection-changed');
+      || controllerRefusals.includes(failure.reason) || failure.reason === 'selection-changed' || failure.reason === 'stream-active');
   }).length;
   const controls = pieces.flatMap(piece => {
     const failure = failures.get(piece.artworkId);
@@ -241,10 +244,12 @@ export async function reservePlaceControls(pieces, {
   return { failures, stopped, verify, accepted, live, lateReceipt, discovered, available: pieces.length - failures.size, controls };
 }
 
-export function roomReadback(piece, body, status, proof) {
+export function roomReadback(piece, body, status, proof, livePattern = false) {
   if (roomMismatch(piece, status)) return 'unknown';
   if (piece.capabilities?.controllerLease && (!status.controller?.active || status.controller.busy
     || String(status.controller.generation) !== proof?.headers?.['X-Lightweaver-Controller-Generation'])) return 'unknown';
+  if (body.patternId && status.streaming === true) return 'stream-active';
+  if (livePattern && (status.streaming !== false || !status.currentPatternId || !status.currentLookId)) return 'unknown';
   const look = status.currentLookId || status.currentPatternId;
   if (body.patternId && look) {
     if (!piece.exact || !piece.projectId || status.streaming || status.blackout || status.safeMode
