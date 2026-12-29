@@ -151,6 +151,7 @@ export function useCardProjectLink() {
     && readiness.bootId && readiness.bootId === cardLink.validatedBootId && !wifiJoinPending(readiness.wifi)
     ? libraryVersionForPartial(library, cardId, partialCopy) : null;
   const versionKey = version && JSON.stringify([bootKey, version.id, version.revision, version.createdBy,
+    version.hash, version.title, version.boundCardId, version.boundCardRevision,
     library.session.accountId || library.session.id || library.session.username, role]);
   const offered = useRef(null);
   useEffect(() => {

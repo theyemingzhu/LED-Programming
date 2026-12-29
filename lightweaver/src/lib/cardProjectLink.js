@@ -39,12 +39,19 @@ export function libraryVersionForPartial(library, cardId, project) {
 
 export function verifyLibraryVersion(record, remote, cardId) {
   const project = remote?.document;
+  const binding = project?.cardBinding;
+  if (record?.boundCardId) {
+    if (record.boundCardId !== cardId || binding?.cardId !== cardId) return false;
+    if (record.boundCardRevision != null && Number(binding.projectRevision ?? 0) !== record.boundCardRevision) return false;
+  } else if (binding) return false;
+  // Match the listed drawing, not the playback revision on the card. The
+  // worker may deliberately choose an earlier version of that drawing.
   return Boolean(record && project?.id && remote.id === record.id && remote.revision === record.revision
+    && remote.hash === record.hash && remote.title === record.title
     && !remote.archived && !remote.draftOfProjectId && !remote.missingRecordingNotice
     && remote.embeddedProjectId === record.embeddedProjectId && project.id === record.embeddedProjectId
     && remote.createdBy === record.createdBy && remote.boundCardId === record.boundCardId
-    && (!record.boundCardId || record.boundCardId === cardId)
-    && (record.boundCardId ? project.cardBinding?.cardId === cardId : !project.cardBinding)
+    && remote.boundCardRevision === record.boundCardRevision
     && (!record.summary?.art || hasRealArtwork(project)) && projectCopyKind(project) !== 'card-partial');
 }
 

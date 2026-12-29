@@ -471,6 +471,32 @@ test('a card copy never guesses between library versions or follows a changed bi
   assert.equal(verifyLibraryVersion(unbound, { ...unbound, document: { ...document, cardBinding: null } }, cardId), true);
 });
 
+test('an explicit library open accepts the chosen older drawing but rejects a swapped hash at the same revision', () => {
+  const cardId = 'lw-123456789abc';
+  const record = { id: 'c-tree', embeddedProjectId: 'tree', title: 'Tree in winter',
+    hash: 'a'.repeat(64), revision: 3, boundCardId: cardId, boundCardRevision: 1 };
+  const document = { id: 'tree', name: record.title, cardBinding: { cardId, projectRevision: 1 } };
+  const remote = { ...record, document };
+  assert.equal(verifyLibraryVersion(record, remote, cardId), true);
+  assert.equal(verifyLibraryVersion(record, { ...remote, hash: 'b'.repeat(64) }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, hash: undefined }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, title: 'Another tree' }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, boundCardRevision: 2 }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, document: { ...document,
+    cardBinding: { cardId, projectRevision: 2 } } }, cardId), false);
+});
+
+test('a changed list entry retires the previous offer even if its project and revision still agree', () => {
+  const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
+  const key = new Function('version', 'library', 'role', 'bootKey',
+    source.slice(source.indexOf('const versionKey ='), source.indexOf('const offered =')) + 'return versionKey;');
+  const record = { id: 'c-tree', embeddedProjectId: 'tree', title: 'Tree in winter',
+    hash: 'a'.repeat(64), revision: 3, boundCardId: 'lw-123456789abc', boundCardRevision: 1 };
+  const offer = patch => key({ ...record, ...patch }, { session: { accountId: 'owner' } }, 'owner', 'card');
+  for (const changed of [{ hash: 'b'.repeat(64) }, { hash: undefined }, { title: 'Other' },
+    { boundCardId: null }, { boundCardRevision: 2 }]) assert.notEqual(offer(changed), offer({}));
+});
+
 test('the explicit library press rechecks both the card and the open edit after loading', async () => {
   const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
   const cardId = 'lw-123456789abc';

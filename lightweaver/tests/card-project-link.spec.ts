@@ -10,6 +10,9 @@ import { openProjectsPanel } from './harness/projectActions';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { LibraryFixture, portable } from './harness/libraryFixture';
 import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
+import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
+import { migrateProject } from '../src/lib/projectModel.js';
+import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 
 test.describe.configure({ timeout: 120000 });
 
@@ -366,4 +369,51 @@ test('signed in, library list still loading: nothing is offered until it arrives
   await expect(page.getByTestId('card-project-link')).toHaveCount(0);
   release();
   await expect(page.getByTestId('card-project-link-primary')).toHaveText('Save this project online', { timeout: 30000 });
+});
+
+test('a partial playback copy can open its full saved drawing without rewriting either copy', async ({ page }) => {
+  const library = new LibraryFixture('owner');
+  const project = portable('Matrix piece', MATRIX_PROJECT_ID);
+  project.layout.starterPending = false;
+  project.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="full-drawing" r="4"/></svg>';
+  const saved = library.seed('Matrix piece', { revisions: [project] });
+  const before = structuredClone(saved.document);
+  const spec = cardState('installed-match');
+  const partial = structuredClone(project);
+  partial.layout.svgText = '';
+  const config = prepareCardDeployment({
+    projectId: partial.id, projectName: partial.name, projectRevision: spec.projectRevision,
+    strips: partial.layout.strips, patchBoard: partial.layout.patchBoard, wiring: partial.layout.wiring,
+    standaloneController: partial.devices.standaloneController,
+  }).config;
+  spec.projectFingerprint = config.projectFingerprint;
+  spec.pin = config.led.outputs[0].pin;
+  spec.pixels = config.led.pixels;
+  const card = createCardSimulator(spec, { initialOutputs: config.led.outputs });
+  partial.origin = { kind: 'card-partial', cardId: card.state.cardId, at: Date.now() };
+  await library.install(page);
+  await card.install(page);
+  const installation = { cardId: card.state.cardId, projectRevision: spec.projectRevision,
+    projectFingerprint: spec.projectFingerprint, studioFingerprint: cardProjectFingerprint(migrateProject(partial)) };
+  await page.addInitScript(({ partial, installation }) => {
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(partial));
+    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
+      version: 2, dirty: false, persistedDestination: null, installation,
+    }));
+  }, { partial, installation });
+  await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  const primary = page.getByTestId('card-project-link-primary');
+  await expect(primary).toHaveText('Open library version');
+  await expect(page.getByTestId('card-project-link-line')).toContainText('Opening it leaves the card unchanged.');
+  await expect(page.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
+  await primary.click();
+  await expect.poll(() => page.evaluate(() => {
+    const opened = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    return [opened.id, opened.layout?.svgText?.includes('full-drawing')];
+  }), { timeout: 30000 }).toEqual([MATRIX_PROJECT_ID, true]);
+  await expect(primary.filter({ hasText: 'Open library version' })).toHaveCount(0);
+  expect(library.projects.get(saved.id)!.document).toEqual(before);
+  expect(library.projects.get(saved.id)!.revision).toBe(1);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
