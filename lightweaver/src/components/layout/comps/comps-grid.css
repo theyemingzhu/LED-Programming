@@ -60,12 +60,6 @@
 .cg-cell.is-open-col .cg-bar { flex: 0 0 calc(var(--space-1) * 5); }
 .cg-cell.is-open-col .cg-name { flex: 1 1 0; max-width: none; }
 
-.cg-foot-row { grid-column: 1 / -1; position: sticky; left: 0; display: flex; align-items: center; justify-content: space-between; height: var(--comp-row-h); }
-.cg-paint-row { width: var(--comp-gutter-w); height: var(--comp-row-h); padding: 0; border: 0; background: transparent; color: var(--text-faint); font: inherit; text-align: left; padding-left: var(--space-1); cursor: pointer; }
-.cg-paint-row:hover { color: var(--text-hi); }
-.cg-paint-row:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-
-
 /* Under the canvas: the grid, then the Timeline, in the one slot the Timeline had. */
 .la-bottom { grid-area: time; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .la-bottom > .tl { grid-area: auto; flex: none; }

@@ -296,7 +296,6 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
   const fit = comps.length <= FIT_ROOMY ? 'roomy' : comps.length <= FIT_MID ? 'mid' : 'tiny';
   const widthOf = ({ groupingId, column }) => (fit === 'roomy' ? 'var(--comp-chip-w-roomy)' : groupingId === gid && column.id === openId ? 'var(--comp-chip-w-open)' : fit === 'mid' ? 'var(--comp-chip-w-mid)' : 'var(--comp-chip-w-tiny)');
   const template = `var(--comp-gutter-w) ${comps.map(widthOf).join(' ')} var(--comp-add-w)`;
-  const rowCount = overlayRows.length + layerRows.length;
   const nested = layerRows.some(row => row.depth > 0);
   const joins = wireJoins(layerRows.map(row => chips.get(row.id)?.output ?? null));
   // One slot per comp of the list; the rows are the open comp's layers, so the others have none.
@@ -496,12 +495,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
               </Fragment>
             );
           })}
-          {open && (
-            <div className="cg-foot-row" data-testid="comps-grid-summary" data-rows={rowCount}>
-              <button type="button" className="cg-paint-row" data-testid="comp-paint-row" title="Paint a new row" aria-label="Paint a new row" onClick={() => openPaintLive(grouping)}>+</button>
-              <span className="cg-foot">{gridSummary({ takes, comps: comps.length })}</span>
-            </div>
-          )}
+          {open && <span className="cg-foot" data-testid="comps-grid-summary">{gridSummary({ takes, comps: comps.length })}</span>}
         </div>
       </div>
       <button type="button" className={`tl-btn cg-all-btn${(onAll ? allShown : view === 'all') ? ' is-on' : ''}`} data-testid="comps-view-all" aria-pressed={onAll ? allShown : view === 'all'}
