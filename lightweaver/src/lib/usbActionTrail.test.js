@@ -37,12 +37,14 @@ test('Find connected card reports the current USB firmware independently of Wi-F
   const manifest = { firmwareVersion: '1.9.1', buildNumber: 3500 };
   const hello = { ...identity, ...manifest, wifi: { stationIp: '192.168.1.40' }, hasProject: true, usbWifiChange: false };
   const port = { connected: true };
-  let cardState, note, dismissed = false, current = true, reason = 'direct-unavailable';
+  const lifetime = new AbortController();
+  let cardState, note, changeWifi, dismissed = false, current = true, reason = 'direct-unavailable';
   const selection = { current: () => current };
   const find = handler('../v3/lw-flash.jsx', 'findCard', 'inspectGranted.current = findCard;', {
     findingRef: {}, installingRef: {}, mountedRef: { current: true }, pendingInspection: {}, inspectionReleaseRef: {},
-    inspectionInvalidRef: {}, inspectionRef: {}, loaderRef: {}, transportRef: {}, usbSelectionRef: { current: new AbortController().signal },
-    setPreservingUsbStationHost: noop, setEraseConfirmed: noop, setUsbFirmwareRead: noop, setUsbHelloCard: noop, setUsbEmptyCardId: noop,
+    inspectionInvalidRef: {}, inspectionRef: {}, loaderRef: {}, transportRef: {}, usbSelectionRef: { current: lifetime.signal },
+    setPreservingUsbStationHost: noop, setEraseConfirmed: noop, setUsbFirmwareRead: noop, setUsbEmptyCardId: noop,
+    setUsbHelloCard: value => { changeWifi = value; },
     setCardState: value => { cardState = value; }, setUsbHelloNote: value => { note = value; },
     stopFirmwareRead: noop, factoryReset: false, uncertainUsbRecovery: false, preservingMode: false,
     newCard: false, cardLinkIsConnected: false, navigator: { serial: { requestPort: noop } },
@@ -74,13 +76,28 @@ test('Find connected card reports the current USB firmware independently of Wi-F
   await find({ selection });
   assert.deepEqual(view(), unchecked);
   dismissed = false;
-  for (reason of ['wrong-card', 'boot-changed', 'cancelled', 'identity-missing', 'connection-superseded']) {
+  hello.usbWifiChange = true;
+  await find({ selection });
+  assert.equal(changeWifi?.port, port);
+  for (reason of ['status-http', 'invalid-status', 'network-denied', 'network-prompt-timeout']) {
+    await find({ selection });
+    assert.deepEqual(view(), reported, reason);
+    assert.equal(changeWifi, null, reason);
+  }
+  for (reason of ['wrong-card', 'boot-changed', 'cancelled', 'identity-missing', 'connection-superseded',
+    'controls-changed', 'restart-unverified', 'restart-wifi-mismatch', 'unknown']) {
     await find({ selection });
     assert.deepEqual(view(), unchecked, reason);
+    assert.equal(changeWifi, null, reason);
   }
-  reason = 'direct-unavailable';
+  reason = 'status-http';
   hello.buildNumber = 0;
   await find({ selection });
+  assert.deepEqual(view(), unchecked);
+  hello.buildNumber = manifest.buildNumber;
+  await find({ selection });
+  assert.deepEqual(view(), reported);
+  lifetime.abort();
   assert.deepEqual(view(), unchecked);
 });
 

@@ -2540,8 +2540,11 @@ import { withHomePage } from '../lib/homeRoute.js';
             const finishHello = joined => {
               const { cardId, bootId, firmwareVersion, buildNumber } = hello;
               const selected = joined?.ok ? captureUsbSelection() : selection;
+              // These Wi-Fi errors leave the USB reading intact, but never permit changing Wi-Fi.
+              const displayOnly = joined?.ok === false
+                && ['status-http', 'invalid-status', 'network-denied', 'network-prompt-timeout'].includes(joined.reason);
               const usbReport = cardId && bootId && firmwareVersion && Number.isSafeInteger(buildNumber) && buildNumber > 0
-                && (!joined || canReuseUsbHello(joined)) && selected.current()
+                && (!joined || displayOnly || canReuseUsbHello(joined)) && selected.current()
                 && (!selected.paired?.id || selected.paired.id === cardId) && helloPort.connected !== false
                 ? {
                   port: helloPort,
