@@ -11,7 +11,7 @@ import { openCardLinkWhenReady } from '../../lib/cardWaitPage.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { groupControlLine, groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
 import { ALL_PIECES, foundSentence, pieceSpot, placeMembers, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
@@ -261,7 +261,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
             </details>
           )}
           {all && pieces && !finding && controlSummary && <div className="place-panel-line" data-testid="place-control-summary">
-            {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.historical && 'Last command · '}{controlSummary.accepted} accepted · {controlSummary.verified} verified
+            {groupControlLine(controlSummary)}
           </div>}
           {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>
             {blocked && nobody && hasSavedPage && sentence === NOT_REACHED_SENTENCE

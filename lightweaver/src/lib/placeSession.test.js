@@ -10,7 +10,7 @@ import {
 } from './placeSession.js';
 import { recallRipple } from './placeRipple.js';
 import * as session from './placeSession.js';
-import { groupLookReport, playingAfter, pieceLookLine } from './placePlaying.js';
+import { groupControlLine, groupLookReport, playingAfter, pieceLookLine } from './placePlaying.js';
 import { resumeOf } from './pieceResume.js';
 
 const LOOKS = {
@@ -581,6 +581,19 @@ test('verified built-ins use exact per-card control and remain live after a fres
   assert.equal(partial.summary.accepted, 1);
   assert.equal(partial.summary.verified, 1);
   assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 4);
+});
+
+test('group status checks do not look like failed commands, including after a verified send', () => {
+  const totals = { discovered: 2, available: 2 };
+  const sent = { ...totals, accepted: 2, verified: 2 };
+  const checked = { ...totals, accepted: 0, verified: 0, statusOnly: true };
+  assert.equal(groupControlLine(checked), '2 discovered · 2 available · Status only');
+  assert.equal(groupControlLine({ ...checked, pending: true }), '2 discovered · 2 available');
+  assert.equal(groupControlLine(sent), '2 discovered · 2 available · 2 accepted · 2 verified');
+  assert.equal(groupControlLine({ ...sent, historical: true, available: 1 }),
+    '2 discovered · 1 available · Last command · 2 accepted · 2 verified');
+  assert.equal(groupControlLine({ ...totals, available: 1, accepted: 0, verified: 0 }),
+    '2 discovered · 1 available · 0 accepted · 0 verified');
 });
 
 test('a room read distinguishes current streams from the installed look and stale source labels', () => {

@@ -67,6 +67,13 @@ export function groupLookReport(heard) {
   return { playing, line };
 }
 
+export function groupControlLine(summary) {
+  const counts = `${summary.discovered} discovered · ${summary.available} available`;
+  if (summary.pending) return counts;
+  if (summary.statusOnly) return `${counts} · Status only`;
+  return `${counts} · ${summary.historical ? 'Last command · ' : ''}${summary.accepted} accepted · ${summary.verified} verified`;
+}
+
 // The library remembers names, not card-specific IDs. Don't claim a change
 // from brightness alone, a missing piece or an ambiguous match.
 export function rememberedLooks(playing, group) {

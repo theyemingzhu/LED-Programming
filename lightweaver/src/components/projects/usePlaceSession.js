@@ -110,7 +110,7 @@ export function usePlaceSession({
 
   const find = async () => {
     const mine = ++generation.current;
-    setOutcome(null);
+    setOutcome({ choice, statusOnly: true });
     setFinding(true);
     setSentence('');
     setAllLook('');
@@ -145,7 +145,7 @@ export function usePlaceSession({
     const before = piecesRef.current;
     if (!before || searching || finding || sending) return;
     const mine = ++generation.current;
-    setOutcome(null);
+    setOutcome({ choice, statusOnly: true });
     setSearching(true);
     setSentence(SEARCHING_SENTENCE);
     const missing = artworks.filter(artwork => before.some(piece => piece.artworkId === artwork.id && !piece.reachable));
@@ -603,6 +603,7 @@ export function usePlaceSession({
     controllerActions: { onControl, required: feedback?.choice === choice && feedback.required ? feedback : null },
     runAvailable: report?.retry,
     controlSummary: report?.summary || { discovered: reachable.length, accepted: 0, verified: 0,
+      statusOnly: report?.statusOnly, pending: sending || searching,
       available: reachable.filter(piece => placeMemberAvailable(piece, rows)).length },
     pieces, reachable, nobody, missing, choices, allOff, blocked,
     finding, sending: sending || finding || searching, searching, sentence, spread,
