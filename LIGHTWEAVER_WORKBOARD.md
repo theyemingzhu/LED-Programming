@@ -9,6 +9,29 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Switching and linked playback · 28 Dec, 22:03 PST · active
+
+Shipped — Studio build 3526, firmware build 3500. In the integrated browser
+checks a row selected in one project caused the next project to gain a new
+composition. In #904 the row stays inside the open document. The short
+rehearsal again saved all five looks, reopened both projects and changed
+both practice cards. Studio now distinguishes repeated saved names by
+position and keeps earlier USB inspection separate from current access.
+
+Check All immediately after reload as well as after a quiet save. The two
+paths differ. In the failing practice run All met a live HTTP stream 4.5 s
+after the last frame. A socket idles out after 2 s, an HTTP lease after 6 s.
+A separate test caught a write after another computer had taken control
+during Stop. Rechecking the source prevented the write. Keep the editor
+paused if a different writer is active. No new firmware required.
+
+For a reload with one just-released editor, the first linked search
+waits for the remaining HTTP lease and reads the same card again.
+The next press still checks the complete group before sending. A
+separate signed-out USB practice test reached Card settings on the same
+Wi-Fi address with one read-only hello. Retest on public Chrome before
+crediting those results to hardware. No new erase or power changes.
+
 ### USB to Wi-Fi · 28 Dec, 21:34 PST · active
 
 Studio 3525 in Guest, firmware 1.9.1 build 3500. Inspect card over USB
