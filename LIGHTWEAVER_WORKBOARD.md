@@ -9,6 +9,23 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Group results and narrow recovery · 28 Dec, 16:14 PST · active
+
+R774–801, Studio 3520. Four first presses and four fresh reads matched.
+All chose Current sections. Tree on Oxygen held Ocean and Mandala on
+Neon held Aurora for 309 seconds. Both reported Fire 257 seconds after
+the final All press. These are device replies. No optical observation.
+
+R802–813. Oxygen opened playback as 12 straight strips twice. Card said
+“Studio and the card match.” The library drawing has 708 positions
+including 155 mirrored positions, with 553 addresses on four outputs.
+Keep the original intact and label partial playback clearly.
+
+The longer Tantalum label put Stop below the phone viewport twice.
+The compact result passed both discovery checks. The stronger 390 by
+844 test verifies the lower edge remains clickable above the footer.
+Check the integrated version before release.
+
 ### First direct reinstall · 28 Dec, 15:51 PST · active
 
 Shipped — Studio build 3520, firmware build 3500 (#897, 9b756c07).
