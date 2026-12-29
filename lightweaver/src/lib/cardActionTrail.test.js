@@ -156,6 +156,20 @@ test('only count activity since this edit, discard counters from a restarted str
   assert.equal(frameCountDelta(undefined, end), undefined);
 });
 
+test('time spent sending and before sending is reported only for measured gaps on this edit', () => {
+  const before = { accepted: 54, missed: 3, timeouts: 1, httpErrors: 1, gaps: 8, slowSends: 2, lateStarts: 4 };
+  const after = { ...before, accepted: 103, gaps: 12, slowSends: 3, lateStarts: 6 };
+  const counts = frameCountDelta(before, after);
+  assert.equal(counts.slowSends, 1);
+  assert.equal(counts.lateStarts, 2);
+  const report = formatCardActionTrail(quietSave({ counts }));
+  assert.match(report, /4 long gaps · 1 during send · 2 before send · 1 undetermined/);
+  for (const invalid of [{ slowSends: -1 }, { slowSends: 'private' }, { lateStarts: 7 }, { lateStarts: null }]) {
+    const report = formatCardActionTrail(quietSave({ counts: { ...counts, ...invalid } }));
+    assert.doesNotMatch(report, /during send|before send|private/);
+  }
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });
@@ -303,6 +317,26 @@ test('a reply from a new boot never inherits the old project or revision', () =>
   assert.equal(t.read().recent.at(-1).revision, undefined);
   t.finish(t.begin('restore', before), 'blocked', { cardId: 'lw-111111111111', code: 'wrong-card' });
   assert.equal(t.read().recent.at(-1).bootId, undefined);
+});
+
+test('keep the first failed action in this tab after a recovery, later failure and reload', () => {
+  const b = bench();
+  const t = b.trail;
+  t.finish(t.begin('usb'), 'cancelled');
+  t.finish(t.begin('usb'), 'failed', { code: 'no-port', message: 'private SSID' });
+  t.finish(t.begin('usb'), 'ok', { code: 'opened' });
+  for (let i = 0; i < 100; i++) t.finish(t.begin('pattern'), 'ok');
+  t.finish(t.begin('group'), 'blocked', { code: 'no-reply' });
+  const next = b.load();
+  const view = next.read();
+  assert.equal(view.firstIssue?.click, 2);
+  assert.equal(view.frozen.at(-1).click, 104);
+  assert.match(formatCardActionTrail(view), /First issue in this tab.*#2.*no-port/);
+  view.firstIssue.code = 'private SSID';
+  assert.doesNotMatch(formatCardActionTrail(view) + b.raw(), /private SSID/);
+  assert.equal(next.read().firstIssue.code, 'no-port');
+  next.clear();
+  assert.equal(b.load().read().firstIssue, undefined);
 });
 
 test('the failure snapshot survives rotation and reload, and clear removes both records', () => {

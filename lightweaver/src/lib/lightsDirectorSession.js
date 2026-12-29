@@ -61,6 +61,7 @@ export function createLeanLightsSession({
   let delivered = false;
   let acceptedFrames = 0;
   let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
+  let slowSends = 0, lateStarts = 0;
   let lastError = null;
   let restored = null;
   let stopPromise = null;
@@ -155,9 +156,18 @@ export function createLeanLightsSession({
     if (health?.delivered === true && !health.truncated) {
       acceptedFrames++;
       delivered = true;
-      lastError = null;
       const at = now();
-      if (lastDeliveredAt !== null && at - lastDeliveredAt > stallMs) gaps++;
+      const gap = at - lastDeliveredAt;
+      if (lastDeliveredAt !== null && gap > stallMs) {
+        gaps++;
+        // Timing says where the wait occurred, never which device caused
+        // it. Don't infer an idle pump after an unsuccessful transmission.
+        if (Number.isFinite(health.sendMs) && health.sendMs >= 0 && health.sendMs <= gap) {
+          if (health.sendMs > stallMs) slowSends++;
+          else if (!lastError && gap - health.sendMs > stallMs) lateStarts++;
+        }
+      }
+      lastError = null;
       lastDeliveredAt = at;
       stalledMs = 0;
       setState('live', health.frameTag);
@@ -262,7 +272,7 @@ export function createLeanLightsSession({
     },
     // Snapshot totals only on request. No event, frame or error history.
     deliveryStats() {
-      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps };
+      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

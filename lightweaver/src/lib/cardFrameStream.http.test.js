@@ -39,6 +39,32 @@ function exactStream(request, options = {}) {
   });
 }
 
+test('a frame receipt measures only its own send, excluding time waiting to start it', async () => {
+  let pump, at = 0, finish;
+  const durations = [];
+  const stream = createCardFrameStream({
+    transport: {
+      sendFrame: () => new Promise(resolve => { finish = resolve; }),
+      sendCancel: async () => ({ ok: true }),
+    },
+    ownershipCoordinator: null, now: () => at,
+    setIntervalImpl: callback => { pump = callback; return 1; },
+    clearIntervalImpl: () => {},
+    onHealth: health => { if (health.delivered) durations.push(health.sendMs); },
+  });
+  stream.start();
+  for (const delay of [1900, 25]) {
+    stream.push(['010000']);
+    at += 2200;
+    const pending = pump();
+    at += delay;
+    finish({ ok: true });
+    await pending;
+  }
+  await stream.stop();
+  assert.deepEqual(durations, [1900, 25]);
+});
+
 test('a delayed colour reply cannot count as delivery of the next strip-end frame', async () => {
   let pump;
   let accept;

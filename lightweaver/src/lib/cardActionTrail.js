@@ -37,25 +37,35 @@ const timerResets = values('timer-restart new-stream stream-reset timer-ended hi
 const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInteger(ms) && ms > 0 && ms <= 30_000
   ? { pausedMs: ms } : {};
 const counterKeys = ['accepted', 'missed', 'timeouts', 'httpErrors', 'gaps'];
+const gapKeys = ['slowSends', 'lateStarts'];
 function timerDetails(reason, ms, counts) {
   const details = pauseDuration(reason, ms);
   if (reason !== 'timer-due' || !counts || !counterKeys.every(key =>
     Number.isSafeInteger(counts[key]) && counts[key] >= 0 && counts[key] <= 1_000_000)
     || counts.timeouts + counts.httpErrors > counts.missed || counts.gaps > counts.accepted) return details;
-  return { ...details, counts: Object.fromEntries(counterKeys.map(key => [key, counts[key]])) };
+  // Older local receipts did not measure these two intervals.
+  const measured = gapKeys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
+    && counts.slowSends + counts.lateStarts <= counts.gaps;
+  const keys = measured ? [...counterKeys, ...gapKeys] : counterKeys;
+  return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  return timerDetails('timer-due', 0, Object.fromEntries(counterKeys.map(key => [key, end[key] - start[key]]))).counts;
+  const keys = [...counterKeys, ...gapKeys].filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
+  return timerDetails('timer-due', 0, Object.fromEntries(keys.map(key => [key, end[key] - start[key]]))).counts;
 }
 
 export function frameCountText(counts) {
   if (!counts) return '';
-  const { accepted, missed, timeouts, httpErrors, gaps } = counts;
+  const { accepted, missed, timeouts, httpErrors, gaps, slowSends, lateStarts } = counts;
+  const measured = gaps > 0 && slowSends != null && lateStarts != null;
+  const other = gaps - slowSends - lateStarts;
   return [accepted + (accepted === 1 ? ' frame accepted' : ' frames accepted'), missed + ' unconfirmed',
     timeouts + ' timed out', httpErrors + (httpErrors === 1 ? ' HTTP error' : ' HTTP errors'),
-    gaps + (gaps === 1 ? ' long gap' : ' long gaps')].join(' · ');
+    gaps + (gaps === 1 ? ' long gap' : ' long gaps'),
+    measured && slowSends + ' during send', measured && lateStarts + ' before send',
+    measured && other > 0 && other + ' undetermined'].filter(Boolean).join(' · ');
 }
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',
@@ -156,13 +166,15 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     ? saved.windowId : Math.floor(Math.random() * 4294967296).toString(16).padStart(8, '0').toUpperCase();
   let recent = restore(saved?.recent);
   let frozen = restore(saved?.frozen);
+  const issue = event => event.step === 'failed' || event.step === 'blocked';
+  let firstIssue = restore([saved?.firstIssue]).find(issue) || frozen.find(issue);
   let click = Math.max(0, ...recent.map(e => e.click), ...frozen.map(e => e.click));
   const pending = new Map();
   let pattern;
   const listeners = new Set();
   function publish() {
     try {
-      if (recent.length) storage?.setItem(KEY, JSON.stringify({ windowId, recent, frozen }));
+      if (recent.length) storage?.setItem(KEY, JSON.stringify({ windowId, recent, frozen, firstIssue }));
       else storage?.removeItem(KEY);
     } catch {
       try { storage.removeItem(KEY); } catch { /* keep the in-memory view */ }
@@ -176,7 +188,8 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     const event = { at, click: action.click, kind: action.kind, step, elapsed: Math.max(0, at - action.start), ...details };
     recent.push(event);
     if (recent.length > LIMIT) recent.shift();
-    if (step === 'failed' || step === 'blocked') {
+    if (issue(event)) {
+      firstIssue ||= event;
       frozen = recent.filter(e => e.at >= at - 30000 && e.at <= at);
     }
     publish();
@@ -254,12 +267,14 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
   function clear() {
     recent = [];
     frozen = [];
+    firstIssue = undefined;
     pending.clear();
     pattern = null;
     publish();
   }
   return { begin, note, timer, finish, clear,
-    read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })), persistent: !!storage }),
+    read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })),
+      firstIssue: firstIssue && { ...firstIssue }, persistent: !!storage }),
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
@@ -336,6 +351,10 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
       timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
   const failure = frozen.at(-1);
+  const first = restore([snapshot.firstIssue])[0];
+  if (first && first.click !== failure?.click && (first.step === 'failed' || first.step === 'blocked')) {
+    lines.push('First issue in this tab · ' + describe(first));
+  }
   if (failure) lines.push('Last issue · preceding 30 seconds', ...frozen.map(describe));
   const later = failure ? recent.slice(recent.findLastIndex(e => e.click === failure.click && e.step === failure.step) + 1) : recent;
   if (later.length) lines.push(failure ? 'Since then' : 'Recent actions', ...later.map(describe));

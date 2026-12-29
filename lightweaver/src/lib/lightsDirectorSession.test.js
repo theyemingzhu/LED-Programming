@@ -67,11 +67,32 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
   onHealth({ delivered: false, lastError: new TypeError('private address') });
   clock.tick(2200);
   onHealth({ delivered: true });
-  assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2 });
+  assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
+    slowSends: 0, lateStarts: 0 });
   assert.equal(before.accepted, 1);
   await session.stop();
   onHealth({ delivered: true });
   assert.equal(session.deliveryStats().accepted, 3);
+});
+
+test('separate a long send from a late start without blaming the network for a gap', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true, sendMs: 20 });
+  const first = session.deliveryStats();
+  for (const duration of [1800, 50, 1000]) {
+    clock.tick(2000);
+    onHealth({ delivered: true, sendMs: duration });
+  }
+  // A fast reply after a failed send does not prove the pump was idle.
+  onHealth({ delivered: false, lastError: new TypeError('private') });
+  clock.tick(2000);
+  onHealth({ delivered: true, sendMs: 10 });
+  assert.deepEqual([first.slowSends, first.lateStarts], [0, 0]);
+  const { gaps, slowSends, lateStarts } = session.deliveryStats();
+  assert.deepEqual({ gaps, slowSends, lateStarts }, { gaps: 4, slowSends: 1, lateStarts: 1 });
+  await session.stop();
 });
 
 test('a delivered report sets delivered', async () => {

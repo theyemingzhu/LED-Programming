@@ -41,6 +41,8 @@ function SaveTiming({ timing }) {
       {timing.counts && <>
         <p>Final preview · {frameCountText(timing.counts)}</p>
         <p>Long gaps exceed 1.5 s between confirmations. Timeouts and HTTP errors count toward unconfirmed frames.</p>
+        {timing.counts.gaps > 0 && timing.counts.slowSends != null &&
+          <p>“During send” means a send took over 1.5 s. “Before send” means Studio waited that long to start the next send.</p>}
       </>}
     </div>
   );
@@ -93,6 +95,7 @@ export function CardActionTrail({ onClose, link }) {
       {onClose && <ActiveCard link={link} trail={trail} />}
       <p data-testid="card-action-summary">{latest ? summary(latest) : 'No card actions recorded in this tab yet.'}</p>
       {timing && <SaveTiming timing={timing} />}
+      {trail.firstIssue && trail.firstIssue.click !== issue?.click && <p>First issue in this tab · {summary(trail.firstIssue)}</p>}
       {issue && issue.click !== latest?.click && <p>Last issue · {summary(issue)}</p>}
       {latest && <p>Each number follows one action. A failed or blocked action keeps the previous 30 seconds.
         {' '}Card and project names stay private.</p>}
