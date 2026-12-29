@@ -83,6 +83,46 @@ test('rejoining checks only the released card and claims without playing or taki
   assert.deepEqual(r.calls.filter(item => item.event !== 'read').map(item => item.event), ['claim', 'write', 'write']);
 });
 
+test('Look again can rejoin the same exact installation on its newly verified local address', async () => {
+  const cases = ['same', 'unseen', 'boot', 'revision', 'owner', 'generation', 'route', 'selection', 'late reply', 'missed', 'address'];
+  for (const [index, change] of cases.entries()) {
+    const r = await releasedRoom(310 + index);
+    const record = r.records[1];
+    const host = r.piece.cardId + '.local';
+    record.host = host;
+    const piece = { ...r.piece, host, controller: { ...r.status.controller } };
+    if (change !== 'unseen') noteSeenCard(piece);
+    const row = controllerRows().find(item => item.id === piece.cardId);
+    assert.ok(row.rejoin);
+    let current = true;
+    const result = await reservePlace([piece], { guardControllers: true, rejoin: row.rejoin, current: () => current,
+      fetchImpl: async (url, init) => {
+        assert.equal(new URL(url).host, host);
+        if (url.endsWith('/status')) {
+          if (change === 'boot') r.status.bootId = 'other';
+          if (change === 'revision') r.status.projectRevision = 7;
+          if (change === 'owner') Object.assign(r.status.controller, { active: true, label: 'Other PC', expiresInMs: 5000 });
+          if (change === 'generation') r.status.controller.generation++;
+          if (change === 'selection') current = false;
+          if (change === 'address') piece.host = 'different.local';
+          if (change === 'missed') noteSeenCard({ ...piece, reachable: false });
+          if (change === 'late reply') noteSeenCard({ ...piece, controller: {
+            ...piece.controller, active: true, label: 'Another window', generation: piece.controller.generation + 1,
+            expiresInMs: 5000,
+          } });
+          if (change === 'route') observeCardController({ card: { id: piece.cardId }, host: 'different.local',
+            transport: 'direct', readiness: structuredClone(r.status) });
+        }
+        return r.fetchImpl(url, init);
+      } });
+    assert.equal(result.stopped, change !== 'same', change);
+    assert.deepEqual(r.calls.map(item => item.event), change === 'same' ? ['read', 'claim'] : change === 'unseen' ? [] : ['read'], change);
+    assert.equal(getCardController(piece.cardId).state === 'owned', change === 'same', change);
+    if (change === 'address') assert.equal(controllerLink(piece.cardId).host, r.piece.host);
+    if (change === 'late reply') assert.equal(controllerRows().find(item => item.id === piece.cardId).label, 'Another window');
+  }
+});
+
 test('a room that lost its card lease can explicitly claim the newly free generation without replaying', async () => {
   const r = room(271);
   const panel = new AbortController();

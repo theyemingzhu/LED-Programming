@@ -3,7 +3,7 @@
 // member for control after every candidate has answered the read-only check.
 import {
   canControlCard, cardControlBinding, controllerForCommand, controllerLink, controllerRows, deferPatternHandoff, getCardController,
-  knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl,
+  knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl, watchGroupRejoinRoute,
 } from './cardController.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -136,9 +136,13 @@ export async function reservePlaceControls(pieces, {
       return;
     }
     if (!live()) return failed(piece, 'selection-changed');
+    const parkedHost = rejoin && controllerLink(piece.cardId)?.host;
+    const requestedHost = piece.host;
+    const alternate = parkedHost && parkedHost !== requestedHost ? watchGroupRejoinRoute(linkFor(piece, piece)) : null;
     const sameRelease = () => {
       const previous = controllerLink(piece.cardId);
-      return pieces.length === 1 && rejoin.id === piece.cardId && previous?.host === piece.host
+      return pieces.length === 1 && rejoin.id === piece.cardId && previous && previous.host === parkedHost
+        && piece.host === requestedHost && (parkedHost === requestedHost || alternate?.())
         && cardControlBinding(previous) === cardControlBinding(linkFor(piece, piece))
         && getCardController(piece.cardId).generation === rejoin.generation;
     };

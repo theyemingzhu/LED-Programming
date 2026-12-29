@@ -110,6 +110,33 @@ test('a browser-only group rejoin claims only the free generation shown at relea
   assert.equal(a.get(spirit).reason, 'group');
 });
 
+test('a 3500 rejoin through a local name cannot use a stale claim after another tab takes control', async () => {
+  const memory = storage();
+  const room = bench({ storage: memory });
+  const other = bench({ storage: memory, tabId: 'b' });
+  const original = link(status(spirit, { capabilities: { exactWrites: { version: 1 } }, controller: undefined }));
+  room.observe(original);
+  assert.ok((await room.request(original, { group: true })).ok);
+  assert.ok((await room.release(original)).ok);
+  const alias = { ...original, host: spirit + '.local' };
+  room.sight({ ...alias.readiness, host: alias.host, reachable: true });
+  const { rejoin } = room.rows()[0];
+  assert.ok(rejoin);
+  const routeCurrent = room.watchRejoinRoute(alias);
+  assert.ok(routeCurrent());
+  other.observe(original);
+  assert.ok((await other.request(original, { editor: true })).ok);
+  // No storage notification reached the first tab while its status read was pending.
+  room.observe(alias);
+  assert.equal((await room.request(alias, { group: true, rejoin })).ok, false);
+  assert.ok(other.canControl(original));
+  assert.ok((await other.release(original)).ok);
+  room.observe(alias);
+  assert.equal((await room.request(alias, { group: true, rejoin })).ok, false);
+  assert.ok((await room.request(alias, { group: true, rejoin: room.rows()[0].rejoin })).ok);
+  assert.equal(room.sent.length + other.sent.length, 0);
+});
+
 test('a room can explicitly rejoin a 3500 member after another window takes it for 140 seconds and releases it', async () => {
   const memory = storage();
   const room = bench({ storage: memory });

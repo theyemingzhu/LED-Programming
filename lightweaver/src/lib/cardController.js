@@ -18,6 +18,7 @@ const LABEL = 'lw_controller_label_v1';
 const TTL = 15000;
 const PERIOD = 5000;
 const PATTERN_WINDOW = 1200;
+const SIGHTING_MS = 35000;
 const ID = /^lw-[a-f0-9]{12}$/;
 const EMPTY = Object.freeze({ state: 'free', generation: 0, localOnly: true, label: '', screen: '',
   source: '', message: '', reason: '', lastActionAt: 0, busy: false });
@@ -318,7 +319,7 @@ export function createCardController({
     const prior = seen.get(target.id);
     if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
     const status = target.status;
-    seen.set(target.id, { id: target.id, key: target.key, bootId: target.bootId, localOnly: target.localOnly,
+    seen.set(target.id, { id: target.id, key: target.key, host: target.host, bootId: target.bootId, localOnly: target.localOnly,
       confirmedConfig: target.localOnly && confirmedConfig(target),
       at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
       project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
@@ -337,6 +338,22 @@ export function createCardController({
     const target = targetOf({ host: piece.host, cardId: piece.cardId, readiness: piece });
     if (target) record(target);
   }
+  // A room scan can find the parked card by its local name instead of its IP.
+  // Pin that exact sighting across the extra status read. Discovery alone
+  // neither moves the controller nor grants control.
+  function watchRejoinRoute(link) {
+    const target = targetOf(link);
+    const entry = target && entries.get(target.id);
+    const item = target && seen.get(target.id);
+    if (!entry || !item || item.host !== target.host || item.key !== target.key
+      || item.localOnly !== target.localOnly || entry.target.localOnly !== target.localOnly
+      || entry.target.key !== target.key || entry.target.transport !== 'direct' || target.transport !== 'direct'
+      || !supportsExactCardWrites(entry.target.status) || !supportsExactCardWrites(target.status)) return null;
+    const parked = entry.target;
+    return () => !retired && entries.get(target.id) === entry && entry.target === parked
+      && entry.parked && entry.snapshot.rejoinable && seen.get(target.id) === item
+      && !item.missed && now() - item.at <= SIGHTING_MS;
+  }
   function rows() {
     return Array.from(seen.values(), item => {
       const entry = entries.get(item.id);
@@ -345,7 +362,7 @@ export function createCardController({
       const wire = item.localOnly ? local : item.wire;
       const own = same && valid(entry.target, entry) && wire?.active === true && wire.generation === entry.wire.generation;
       const ageMs = Math.max(0, now() - item.at);
-      const stale = !!item.missed || ageMs > 35000 || (!item.localOnly && (!wire
+      const stale = !!item.missed || ageMs > SIGHTING_MS || (!item.localOnly && (!wire
         || (wire.active && !wire.busy && ageMs >= wire.expiresInMs)));
       const useEntry = same && (own || !wire || wire.generation === entry.wire?.generation);
       const owner = useEntry ? entry.snapshot : wire?.active ? wire : {};
@@ -1180,7 +1197,7 @@ export function createCardController({
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
   return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
-    sight, rows, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
+    sight, rows, watchRejoinRoute, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
 }
@@ -1192,6 +1209,7 @@ export const selectCardController = link => registry().select(link);
 export const getCardController = id => registry().get(id);
 export const subscribeCardControllers = listener => registry().subscribe(listener);
 export const noteSeenCard = piece => registry().sight(piece);
+export const watchGroupRejoinRoute = link => registry().watchRejoinRoute(link);
 export const controllerRows = () => registry().rows();
 export const controllerListVersion = () => registry().version();
 export const hasControllerRows = () => registry().hasRows();
