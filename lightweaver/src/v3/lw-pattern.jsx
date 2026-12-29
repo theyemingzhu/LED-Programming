@@ -725,6 +725,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       return row?.id === WHOLE_PIECE ? WHOLE_ROW.name : findLayer(openArrangement, row?.id)?.name || '';
     };
     const targetName = !layersMode ? '' : targetRefs.length === 1 ? nameOfRow(targetRefs[0]) : rowsInWords(targetRefs);
+    // The selection as one thing. Its id changes with any row in it, so a pattern
+    // press that has to wait can tell that something else was selected since.
+    const targetRow = layersMode ? { id: targetRefs.join(' ') } : null;
     const stripIdList = useMemo(() => strips.map(strip => strip.id), [strips]);
     // The one swatch the selected rows play, else none: that tile is marked.
     const targetSwatchId = useMemo(() => {
@@ -4104,7 +4107,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setPreviewRetry(value => value + 1);
         return;
       }
-      if (layersMode && tileFitsCell(p)) {
+      if (targetRow && tileFitsCell(p)) {
         const observe = previous => {
           compAction.current?.finish('cancelled', 'superseded');
           compAction.current = trusted ? beginCompAction(cardLink, projectId, p.id, previous, !pieceIsOurs && !pieceHasLook) : null;
