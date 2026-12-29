@@ -1518,6 +1518,54 @@ for (const changedAgain of [false, true]) test('the first native cable check ' +
   await finishHostedCheck(page, card);
 });
 
+// A worker can reach the installer from Wi-Fi or firmware without pairing.
+// Use a real timer for a slow second reply on that path, independent of the
+// guided first-start path above. The simulator never contacts a physical card.
+for (const answer of ['slow second read', 'HTTP refusal', 'malformed status'] as const) {
+  test('manual USB inspection keeps the firmware result with ' + answer, async ({ page }) => {
+    const card = await installCable(page, true);
+    await installHttpsStudio(page, testBaseURL);
+    await allowLocalNetwork(page);
+    let reads = 0;
+    await page.route('http://' + host + '/api/status*', async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      ++reads;
+      if (answer !== 'slow second read') {
+        return route.fulfill({
+          status: answer === 'HTTP refusal' ? 503 : 200,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          contentType: 'application/json', body: '{',
+        });
+      }
+      if (reads === 1) return route.abort('connectionreset');
+      if (reads === 2) await new Promise(resolve => setTimeout(resolve, 3000));
+      return route.fallback();
+    });
+    await page.goto(STUDIO_ORIGIN + '/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { (window as any).__replaceUsbHello = { usbWifiChange: true }; });
+    await page.getByRole('button', { name: 'Find connected card' }).click();
+    if (answer === 'slow second read') {
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 10000 });
+      expect(reads).toBeGreaterThanOrEqual(2);
+      expect(JSON.parse((await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))) || '{}').id).toBe(cardId);
+    } else {
+      const hello = page.getByTestId('usb-hello-result');
+      await expect(hello).toContainText(cardId);
+      const receipt = page.getByTestId('install-update-plan').locator('strong').first();
+      await expect.soft(receipt).toContainText(card.state.firmwareVersion, { timeout: 1200 });
+      await expect.soft(receipt).toContainText('Build ' + card.state.buildNumber, { timeout: 1200 });
+      await expect(hello).toContainText(answer === 'HTTP refusal' ? /HTTP error/ : /could not verify its card details/);
+      await expect(page.getByRole('button', { name: 'Change Wi-Fi over USB' })).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+      expect(reads).toBe(1);
+    }
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('a restart between USB and Wi-Fi cannot offer a network change for a stale boot', async ({ page }) => {
   const card = await installCable(page, true, 'previous-boot');
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
