@@ -78,7 +78,7 @@ test('an idea plays on the selected layer, and the kept one shows in Library and
 test('the rows of Adjust open: colors, layers on top and sound, and what plays is kept under a name', async ({ page }) => {
   await openPatterns(page);
   // Ocean has a fixed design, so adding to it makes a new version, here only.
-  await page.getByTestId('adjust-open-top').click();
+  await page.getByTestId('top-open').click();
   await expect(page.getByTestId('adjust-new-version')).toBeVisible();
   await page.getByTestId('adjust-layer-add').click();
   await page.getByTestId('adjust-add-sparkle').click();
@@ -88,8 +88,8 @@ test('the rows of Adjust open: colors, layers on top and sound, and what plays i
   await expect(page.getByTestId('adjust-character-bold')).toHaveAttribute('aria-pressed', 'true');
 
   // One row is open at a time.
-  await page.getByTestId('adjust-open-colors').click();
-  await expect(page.getByTestId('adjust-tray-top')).toHaveCount(0);
+  await page.getByTestId('colors-open').click();
+  await expect(page.getByTestId('top-tray')).toHaveCount(0);
   const stops = page.locator('.adj-stop');
   const before = await stops.count();
   await page.getByTestId('adjust-color-add').click();
@@ -97,11 +97,11 @@ test('the rows of Adjust open: colors, layers on top and sound, and what plays i
   await page.getByTestId('adjust-color-remove').click();
   await expect(stops).toHaveCount(before);
 
-  await page.getByTestId('adjust-open-sound').click();
+  await page.getByTestId('sound-open').click();
   await expect(page.getByTestId('sound-strength')).toBeDisabled();
-  await page.getByTestId('sound-pulse').click();
+  await page.getByTestId('sound-card-pulse').click();
   await page.getByTestId('sound-strength').fill('50');
-  await expect(page.getByTestId('adjust-tray-sound')).toContainText('50%');
+  await expect(page.getByTestId('sound-tray')).toContainText('50%');
   await expect(page.getByTestId('sound-pulse')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('adjust-rename').click();
@@ -115,7 +115,7 @@ test('the rows of Adjust open: colors, layers on top and sound, and what plays i
 
 test('the full Lab, the look designer and the live show open from the panel and lead back', async ({ page }) => {
   await openPatterns(page);
-  await page.getByTestId('adjust-open-top').click();
+  await page.getByTestId('top-open').click();
   await page.getByTestId('adjust-open-lab').click();
   await expect(page).toHaveURL(/#screen=pattern-lab/);
   await expect(page.getByTestId('room-tab-lab')).toHaveAttribute('aria-selected', 'true');
@@ -123,7 +123,7 @@ test('the full Lab, the look designer and the live show open from the panel and 
   await page.getByTestId('ideas-open-full').click();
   await expect(page).toHaveURL(/#screen=look-design/);
   await page.getByTestId('room-tab-choose').click();
-  await page.getByTestId('adjust-open-sound').click();
+  await page.getByTestId('sound-open').click();
   await page.getByTestId('adjust-open-show').click();
   await expect(page).toHaveURL(/#screen=show/);
 });

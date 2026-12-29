@@ -25,7 +25,7 @@ export function photoPalettesOf(groupings) {
   });
 }
 
-export function ColoursRow({ swatch, groupings, ownColours, update, onEdit = null, mixed = false }) {
+export function ColoursRow({ swatch, groupings, ownColours, update, onEdit = null, mixed = false, name = 'Colors' }) {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!canRecolour(swatch.patternId)) {
     return <p className="ptn-colours-note" data-testid="colours-fixed">{LOOK_PALETTE_FIXED}</p>;
@@ -47,7 +47,7 @@ export function ColoursRow({ swatch, groupings, ownColours, update, onEdit = nul
   return (
     <div className="ptn-colours" data-testid="colours-row">
       <div className="ptn-colours-head">
-        <span className="ptn-colours-label">Colors</span>
+        <span className="ptn-colours-label">{name}</span>
         <span className="ptn-colours-now">{mixed ? 'Mixed' : swatch.palette ? chosen?.name || 'Custom' : 'Original'}</span>
       </div>
       <div className="ptn-colours-chips" role="group" aria-label="Colors">

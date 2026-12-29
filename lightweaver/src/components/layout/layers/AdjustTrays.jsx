@@ -8,46 +8,27 @@ import { LAYER_KINDS, addLayer, kindOf, layerControls, removeLayerAt, updateLaye
 import { labRecipeFromBuilt } from '../../../lib/patternConvert.js';
 import { writePatternLabEditHandoff } from '../../../lib/patternEditSession.js';
 import { REACT_STRENGTH_MIN, normalizeReact, reactAtStrength, reactStrength, reactStyle } from '../../../lib/soundReaction.js';
-import { TestSound } from './SoundRow.jsx';
 import { soundSource } from '../../../lib/soundSourceControl.js';
 import { INPUT_FILE_ACCEPT, inputBandNames, lightInput } from '../../../lib/lightInputs.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
+import { RowName, RowTray, useChoiceTray } from './ChoiceCards.jsx';
 import { useReorder } from './PatternBuilder.jsx';
 import { DeleteQuestion, deleteWhere } from './SwatchWhere.jsx';
 
-// What the rows of the Adjust panel open into: Colors, On top and Sound, and the
+// What the rows of the Adjust panel open into: Colors, On top and Sound (under its cards), and the
 // row that keeps a pattern under a name. Each takes what the rows take and writes
 // ordinary swatches (lib/rework.js), so both pages and the card read the same.
 
 const gradient = stops => `linear-gradient(90deg, ${stops.length > 1 ? stops.join(', ') : `${stops[0]}, ${stops[0]}`})`;
-const chevron = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>;
 
-/** A row with an arrow at its end that opens more below it. */
-export function OpenRow({ id, label, open, onToggle, children, tray }) {
-  const ref = useRef(null);
-  const was = useRef(open);
-  // A short panel scrolls, so what opened below its edge comes into view.
-  // Only that panel moves: scrollIntoView would pull the panels above it away too.
-  useEffect(() => {
-    if (open && !was.current) {
-      const row = ref.current;
-      let panel = row.parentElement;
-      while (panel && !(/auto|scroll/.test(getComputedStyle(panel).overflowY) && panel.scrollHeight > panel.clientHeight)) panel = panel.parentElement;
-      if (panel?.contains(row) && panel !== document.scrollingElement) {
-        const at = row.getBoundingClientRect(); const view = panel.getBoundingClientRect();
-        const below = at.bottom - view.bottom;
-        if (below > 0) panel.scrollTop += Math.min(below, at.top - view.top);
-      }
-    }
-    was.current = open;
-  }, [open]);
+/** A row whose name opens more beside it, like Flow, Feel and Sound. `children` draws the row around its name. */
+export function OpenRow({ kind, label, tray, children }) {
+  const [open, toggle, trayId, close] = useChoiceTray();
   return (
-    <div ref={ref} className="adj-row" data-open={open} data-testid={`adjust-row-${id}`}>
-      {children}
-      {onToggle && <button type="button" className="adj-open" aria-expanded={open} aria-label={`More for ${label}`} title={`More for ${label}`} data-testid={`adjust-open-${id}`}
-              onClick={() => onToggle(open ? '' : id)}>{chevron}</button>}
-      {open && <div className="adj-tray" data-testid={`adjust-tray-${id}`}>{tray}</div>}
+    <div className="adj-row" data-testid={`adjust-row-${kind}`}>
+      {children(tray ? <RowName name={label} kind={kind} open={open} onToggle={toggle} trayId={trayId} title={`More for ${label}`}/> : label)}
+      {open && tray && <RowTray id={trayId} kind={kind} label={label} onClose={close} head={<p className="choice-ask">{label}</p>} narrow><div className="adj-tray">{tray}</div></RowTray>}
     </div>
   );
 }
@@ -239,7 +220,7 @@ export function SoundTray({ entries, edit }) {
         {styles.includes('custom') && <p className="adj-line">This one has its own mix, set in Layout's Swatch options.</p>}
         <Fader label="How strongly" testId="sound-strength" min={REACT_STRENGTH_MIN} max={100} value={strength} disabled={!does || does === 'off' || does === 'custom'}
                shown={same ? `${strength}%` : 'Mixed'} onChange={value => edit({ react: reactAtStrength(does, value) }, 'strength')}/>
-        <div className="adj-chips"><TestSound word="Test sound" className="adj-word"/><button type="button" className="adj-word" data-testid="adjust-open-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button></div>
+        <div className="adj-chips"><button type="button" className="adj-word" data-testid="adjust-open-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button></div>
     </>
   );
 }

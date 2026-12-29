@@ -81,7 +81,6 @@ test('Sound: the row shows for a swatch, Pulse presses and marks only the layers
 test('Sound: Test sound cycles Beat, Music, Room, Off and the meter follows it', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layer-row-l1').click();
-  await page.getByTestId('adjust-open-sound').click();
   const test_ = page.getByTestId('sound-test');
   await expect(test_).toHaveAttribute('data-test-kind', 'off');
   await expect(page.getByTestId('sound-meter')).toHaveCount(0);
@@ -141,7 +140,6 @@ test('Sound: with the Beat test sound the beat pushes light out from the middle 
   await expect.poll(async () => (await brightness(page, 'strip-1')).every(value => value >= 0)).toBe(true);
   // Silent: the reaction rests and the pattern plays as it would without one.
   const restingReact = mean(await brightness(page, 'strip-1'));
-  await page.getByTestId('adjust-open-sound').click();
   await page.getByTestId('sound-test').click();
   await expect(page.getByTestId('sound-test')).toHaveAttribute('data-test-kind', 'beat');
   // The reaction fades in over about a second and a half; read after that.

@@ -43,7 +43,6 @@ export function AdjustRows({
   focusId = null, stripNames = null, onSelect = null, onSelectFirst = null, onEditSwatch = null, nameTestId = 'adjust-name', emptyTestId = 'adjust-empty',
 }) {
   const [every, setEvery] = useState(false);
-  const [open, setOpen] = useState('');
   const key = `${groupingId}|${refs.join()}`;
   // A new selection starts at "only these" again: the safe one.
   useEffect(() => { setEvery(false); }, [key]);
@@ -131,16 +130,16 @@ export function AdjustRows({
         <p className="adj-note"><span>Busy on a wall.</span>
           <button type="button" className="adj-word" data-testid="adjust-gallery-pace" onClick={() => edit({ speed: pace.gallerySpeed })}>Slow it down</button></p>
       )}
-      <OpenRow id="colors" label="Colors" open={open === 'colors' && canColour} onToggle={canColour ? setOpen : null}
+      <OpenRow kind="colors" label="Colors"
                tray={canColour && <ColorsTray entries={colourable.length ? colourable : entries} groupings={groupings} palette={own(colourable[0] || first)} resetKey={key} rework={rework} edit={edit}/>}>
-      {colourable.length
-        ? <ColoursRow swatch={colourable[0]} groupings={groupings} ownColours={own(colourable[0])} onEdit={edit} mixed={!same(colourable, item => item.palette)}/>
+      {name => (colourable.length
+        ? <ColoursRow name={name} swatch={colourable[0]} groupings={groupings} ownColours={own(colourable[0])} onEdit={edit} mixed={!same(colourable, item => item.palette)}/>
         : (
           <div className="ptn-colours is-fixed" data-testid="colours-fixed" title="This pattern keeps its own colors. Hue turns them.">
-            <div className="ptn-colours-head"><span className="ptn-colours-label">Colors</span><span className="ptn-colours-now">Its own</span></div>
+            <div className="ptn-colours-head"><span className="ptn-colours-label">{name}</span><span className="ptn-colours-now">Its own</span></div>
             <div className="ptn-colours-chips" aria-hidden="true">{own(first).slice(0, 6).map((colour, index) => <i key={index} className="adj-dot" style={{ background: colour }}/>)}</div>
           </div>
-        )}
+        ))}
       </OpenRow>
       <LookSlider prefix="adj" label="Hue" testId="adjust-hue" value={first.hueShift} min={-128} max={128} step={1} shown={mixedHue ? 'Mixed' : String(first.hueShift)}
                   onChange={hueShift => edit({ hueShift }, 'hue')}/>
@@ -152,12 +151,12 @@ export function AdjustRows({
           <button type="button" className="adj-word" title="Flow runs through all the strips of a layer" onClick={() => onSelect(layerRef(flowParent))}>{`Set on ${nameOf(layerRef(flowParent))}`}</button></div></div>
       )}
       <FeelRow swatch={first} onEdit={edit} mixed={!same(entries, item => item.feel || 'still')}/>
-      <OpenRow id="sound" label="Sound" open={open === 'sound'} onToggle={setOpen} tray={<SoundTray entries={entries} edit={edit}/>}>
-        <SoundRow test={false} swatch={first} onEdit={edit} mixed={!same(entries, item => item.react)} onOpenOptions={onEditSwatch}/>
-      </OpenRow>
+      <SoundRow swatch={first} onEdit={edit} mixed={!same(entries, item => item.react)} onOpenOptions={onEditSwatch}>
+        <SoundTray entries={entries} edit={edit}/>
+      </SoundRow>
       {oneRecipe && (
-        <OpenRow id="top" label="On top" open={open === 'top'} onToggle={setOpen} tray={<TopTray entry={first} groupings={groupings} palette={own(first)} rework={rework}/>}>
-          <div className="adj-top"><span>On top</span><span data-testid="adjust-top-now">{topWords(groupings, first)}</span></div>
+        <OpenRow kind="top" label="On top" tray={<TopTray entry={first} groupings={groupings} palette={own(first)} rework={rework}/>}>
+          {name => <div className="adj-top"><span>{name}</span><span data-testid="adjust-top-now">{topWords(groupings, first)}</span></div>}
         </OpenRow>
       )}
       {!many && !focused && !ownEntry && <KeepRow entry={first} groupings={groupings} groupingId={groupingId} refs={refs} options={{ ...options, place }} stripNames={stripNames} update={update}/>}

@@ -99,7 +99,6 @@ const packets = (card: { requests: Req[] }) => card.requests.filter(r => r.metho
 test('Layout test sound sends levels to a card that hears sound, and one zero packet when it stops', async ({ page }) => {
   const card = await setUp(page, { reactions: true });
   expect(packets(card), 'nothing is sent while no sound source is on').toHaveLength(0);
-  await page.getByTestId('adjust-open-sound').click();
   await page.getByTestId('sound-test').click();
   await expect(page.getByTestId('sound-test')).toHaveAttribute('data-test-kind', 'beat');
   await expect.poll(() => packets(card).filter(l => l.some(v => v > 0)).length, { timeout: 15000 }).toBeGreaterThan(2);

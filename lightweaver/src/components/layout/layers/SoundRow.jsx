@@ -6,6 +6,8 @@ import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { InputMenu } from './InputMenu.jsx';
 import { KICK_INPUTS } from '../../../lib/lightInputs.js';
+import { swatchPictureColours } from './choiceColours.js';
+import { ChoiceTray, RowName, useChoiceTray } from './ChoiceCards.jsx';
 import './flow-row.css';
 
 // A sound reaction is how a swatch answers the room: six ready-made choices in
@@ -79,24 +81,9 @@ export const SoundMark = ({ inline = false, band = null }) => {
 };
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
-/** Silent beats that only feed the lights: each press is the next one, then off. */
-export function TestSound({ word = '', className = 'ptn-sound-tool' }) {
-  const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
-  const testing = source.mode === 'test';
-  const title = testing
-    ? `Test sound: ${testSoundName(source.testKind)}. Silent, it only feeds the lights. Press for the next.`
-    : 'Test sound: off. Silent, it only feeds the lights. Press to start.';
-  return (
-    <button type="button" className={className} aria-pressed={testing} data-testid="sound-test"
-            data-test-kind={testing ? source.testKind : 'off'} title={title} aria-label={title} onClick={() => soundSource.cycleTest()}>
-      {word ? `${word}${testing ? `: ${testSoundName(source.testKind)}` : ''}` : WAVE_ICON}
-    </button>
-  );
-}
-
 // `tools` shows Listen and Test sound in a bare row too (the options windows).
-// `test` is off where the row opens: Test sound is in what it opens into.
-export function SoundRow({ swatch, update, bare = false, tools = false, test = true, onOpenOptions = null, onEdit = null, mixed = false }) {
+export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null, onEdit = null, mixed = false, children = null }) {
+  const [open, toggle, trayId, close] = useChoiceTray();
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
@@ -108,7 +95,11 @@ export function SoundRow({ swatch, update, bare = false, tools = false, test = t
     const next = id === 'off' ? id : reactAtStrength(id, reactStrength(react));
     if (onEdit) onEdit({ react: next }); else update(state => updateSwatch(state, swatch.id, { react: next }));
   };
+  const testing = source.mode === 'test';
   const on = source.mode !== 'off';
+  const testTitle = testing
+    ? `Test sound: ${testSoundName(source.testKind)}. Silent, it only feeds the lights. Press for the next.`
+    : 'Test sound: off. Silent, it only feeds the lights. Press to start.';
   const connected = isCardLinkConnected(cardLink);
   const needsUpdate = Boolean(react) && connected && Boolean(cardLink?.readiness)
     && !cardPlaysReactions(cardLink.readiness.capabilities);
@@ -120,7 +111,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, test = t
   return (
     <div className={bare ? 'ptn-feel ptn-feel-bare' : 'ptn-flow ptn-feel'} data-testid="sound-row" role="group" aria-label="Sound">
       <div className="ptn-flow-row">
-        <span className="ptn-flow-label">Sound</span>
+        <RowName name="Sound" kind="sound" open={open} onToggle={toggle} trayId={trayId}/>
         <div className="ptn-flow-choices ptn-sound-choices" role="group" aria-label="How this pattern answers sound">
           {REACTIONS.map(reaction => (
             <button key={reaction.id} type="button" className="ptn-flow-choice" aria-pressed={current === reaction.id}
@@ -143,10 +134,22 @@ export function SoundRow({ swatch, update, bare = false, tools = false, test = t
           <div className="ptn-sound-tools">
             {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}
             <InputMenu/>
-            {test && <TestSound/>}
+            <button type="button" className="ptn-sound-tool" aria-pressed={testing} data-testid="sound-test"
+                    data-test-kind={testing ? source.testKind : 'off'} title={testTitle} aria-label={testTitle}
+                    onClick={() => soundSource.cycleTest()}>
+              {WAVE_ICON}
+            </button>
           </div>
         )}
       </div>
+      {open && (
+        <ChoiceTray id={trayId} kind="sound" onClose={close} question="Does it answer music?"
+                    hint="These pictures answer a made-up beat."
+                    items={REACTIONS.map(reaction => ({ id: reaction.id, name: reaction.name, note: reaction.description, icon: SoundIcon[reaction.id] }))}
+                    current={current} colours={swatchPictureColours(swatch)} onChoose={choose}>
+          {children}
+        </ChoiceTray>
+      )}
       {(source.error || needsUpdate) && (
         <div className="ptn-sound-notes">
           {source.error && <p className="ptn-sound-note" role="status" data-testid="sound-error">{source.error}</p>}

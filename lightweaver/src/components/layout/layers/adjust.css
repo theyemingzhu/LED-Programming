@@ -45,14 +45,13 @@
   .adj .ptn-colours-chip { width: var(--space-12); height: var(--control-h); }
 }
 
-/* A row that opens: the row, its arrow at the end, and what it opens into below. */
-.adj-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--space-6); align-items: center; }
-.adj-open { display: grid; place-items: center; width: var(--space-6); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); }
-.adj-open svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.adj-open:hover { color: var(--text-hi); }
-.adj-open[aria-expanded="true"] svg { transform: rotate(90deg); }
-.adj-open:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
-.adj-tray { display: flex; grid-column: 1 / -1; flex-direction: column; gap: var(--space-2); min-width: 0; margin: var(--space-1) 0 var(--space-2); padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev-1); }
+/* A row whose name opens more beside it (choice-cards.css draws the name and what opens). */
+.adj-row { min-width: 0; }
+.adj-tray { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; --adj-label-w: calc(var(--space-12) * 2); --adj-value-w: calc(var(--space-12) + var(--space-1)); }
+.adj .adj-row .ptn-row-open { font-size: var(--text-caption); color: inherit; }
+/* On a phone the whole On top row opens it; the Colors row keeps its chips to press. */
+.adj .adj-top { position: relative; }
+.adj .ptn-colours .ptn-row-open::after { content: none; }
 .adj-top { display: grid; grid-template-columns: var(--adj-label-w) minmax(0, 1fr); align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); font-size: var(--text-caption); }
 .adj-top span:first-child { color: var(--text-mid); }
 .adj-top span:last-child { overflow: hidden; color: var(--text-hi); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
@@ -89,9 +88,7 @@
 .adj-level i { flex: 1 1 0; width: 60%; border-radius: var(--r-sm); background: var(--accent-hi); transform: scaleY(var(--level, 0)); transform-origin: bottom; }
 .adj-level b { color: var(--text-mid); font: 400 var(--text-caption)/1.2 var(--font-ui); }
 @media (pointer: coarse) {
-  .adj-row { grid-template-columns: minmax(0, 1fr) var(--lw-tap); }
-  .adj-open, .adj-name-field { height: var(--lw-tap); }
-  .adj-open { width: var(--lw-tap); }
+  .adj-name-field { height: var(--lw-tap); }
   .adj-name-field { font-size: var(--text-touch-input); }
   .adj-stop, .adj-segments button { min-height: var(--lw-tap); }
   .adj-stop { width: var(--lw-tap); }

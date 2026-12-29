@@ -3,6 +3,7 @@ import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../
 import { MAX_FLOW_REPEATS, MIN_FLOW_REPEATS } from '../../../lib/groupings.js';
 import { setFlowOnLayers } from '../../../lib/adjust.js';
 import { overlayHistoryStep } from './overlayStore.js';
+import { ChoiceTray, RowName, useChoiceTray } from './ChoiceCards.jsx';
 import './flow-row.css';
 
 // How light travels through the selected layer, in one row of the Pattern
@@ -53,6 +54,7 @@ export function useCardLacks(capability) {
 // `layerIds`: every selected layer takes the choice; the row shows the first one's.
 export function FlowRow({ layer, groupingId, update, layerIds = [layer.id] }) {
   const lacksFlow = useCardLacks('layerFlow');
+  const [open, toggle, trayId, close] = useChoiceTray();
   const flow = layer.flow || null;
   const write = next => update(
     current => setFlowOnLayers(current, groupingId, layerIds, next),
@@ -84,7 +86,7 @@ export function FlowRow({ layer, groupingId, update, layerIds = [layer.id] }) {
   return (
     <div className="ptn-flow" data-testid="flow-row" role="group" aria-label="Flow">
       <div className="ptn-flow-row">
-        <span className="ptn-flow-label">Flow</span>
+        <RowName name="Flow" kind="flow" open={open} onToggle={toggle} trayId={trayId}/>
         <div className="ptn-flow-choices" role="group" aria-label="How light travels through this layer">
           {FLOW_CHOICES.map(choice => {
             const on = (flow?.kind || null) === choice.kind;
@@ -104,6 +106,16 @@ export function FlowRow({ layer, groupingId, update, layerIds = [layer.id] }) {
         </div>
         <span className="ptn-flow-now" data-testid="flow-now">{nowName}</span>
       </div>
+      {open && (
+        <ChoiceTray id={trayId} kind="flow" onClose={close} question="Which way does the light travel?"
+                    hint={flow?.kind === 'straight' ? 'Press Straight again to turn it, or drag the arrow on the artwork.' : null}
+                    items={FLOW_CHOICES.map(choice => ({
+                      id: choice.kind || 'wire', name: choice.name, note: choice.note,
+                      icon: choice.kind == null ? FlowIcon.wire : choice.kind === 'straight' ? FlowIcon.straight(flow?.kind === 'straight' ? angle : 0) : FlowIcon[choice.kind],
+                    }))}
+                    current={flow?.kind || 'wire'} angle={angle}
+                    onChoose={id => choose(id === 'wire' ? null : id)}/>
+      )}
       {flow && (
         <div className="ptn-flow-fields" data-testid="flow-fields">
           <label className="ptn-flow-repeats" title="How many times the pattern repeats along the flow">

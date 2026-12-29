@@ -72,7 +72,6 @@ test('with the Beat test sound every layer reacts, the bass layer most and the m
   await page.getByTestId('sound-spread').click();
   for (const id of ['l1', 'l2', 'l3']) await expect(page.getByTestId(`layer-effect-${id}`).getByTestId('sound-mark')).toHaveCount(1);
   await page.getByTestId('layer-row-l1').click();
-  await page.getByTestId('adjust-open-sound').click();
   await page.getByTestId('sound-test').click();
   await expect(page.getByTestId('sound-test')).toHaveAttribute('data-test-kind', 'beat');
   await page.waitForTimeout(2000);
