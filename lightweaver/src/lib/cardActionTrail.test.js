@@ -57,7 +57,11 @@ test('a long save keeps the start and the latest clock reset through repeated sh
   t.timer(id, 'new-stream');
   b.advance(20_000);
   t.timer(id, 'stream-reset');
-  b.advance(2500);
+  // A second publication while the connection is down adds no information
+  // about what caused the previous countdown to end.
+  b.advance(500);
+  t.timer(id, 'no-deadline');
+  b.advance(2000);
   t.timer(id, 'timer-set');
   for (let i = 0; i < 15; i++) {
     b.advance(6000);
@@ -65,13 +69,28 @@ test('a long save keeps the start and the latest clock reset through repeated sh
     b.advance(1800);
     t.timer(id, 'frame-resume');
   }
-  t.timer(id, 'timer-due');
+  t.timer(id, 'timer-due', 27_000);
   const notes = b.load().read().recent.filter(e => e.step === 'timer');
   assert.equal(notes.length, 12);
   assert.equal(notes[0].elapsed, 500);
   assert.ok(notes.some(e => e.saveReason === 'stream-reset' && e.elapsed === 110_500));
   assert.ok(notes.some(e => e.saveReason === 'timer-set' && e.elapsed === 113_000));
   assert.deepEqual(notes.slice(-3).map(e => e.saveReason), ['frame-wait', 'frame-resume', 'timer-due']);
+  assert.match(formatCardActionTrail(b.load().read()), /Save countdown reached its deadline · 27\.0 s paused/);
+});
+
+test('timer durations are bounded numbers on the deadline only', () => {
+  for (const pausedMs of [-1, 30_001, NaN, 'private', {}, 0]) {
+    const b = bench(), t = b.trail;
+    const id = t.begin('pattern', { screen: 'pattern' });
+    t.finish(id, 'ok', { code: 'frame-accepted' });
+    t.timer(id, 'timer-set', 2000);
+    t.timer(id, 'timer-due', pausedMs);
+    assert.doesNotMatch(b.raw(), /pausedMs|private/);
+    const saved = t.read();
+    saved.recent.at(-1).pausedMs = pausedMs;
+    assert.doesNotMatch(formatCardActionTrail(saved), /s paused|private/);
+  }
 });
 
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {

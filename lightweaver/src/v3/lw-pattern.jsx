@@ -4957,7 +4957,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   separateCompDraft={Boolean(comp && !pieceIsOurs && !pieceHasLook && !holdPreviewSave && cardSave.status !== 'failed'
                     && projectId && cardLink?.readiness?.projectId === projectId)}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
-                  saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
+                  saving={storing} following={following} frameDelayed={keeping.frameDelayed} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}
                   onCard={!hasUnsavedLookChanges && pieceHasLook && cardSave.status !== 'failed'}

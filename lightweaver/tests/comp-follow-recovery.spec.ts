@@ -751,6 +751,8 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   try {
     await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
     await expect.soft(chip).toHaveText('Save waits for card', { timeout: 700 });
+    await expect.soft(status).toContainText('Waiting for the card', { timeout: 600 });
+    await expect.soft(status).not.toContainText('Reconnecting', { timeout: 200 });
     await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - started)));
     expect(writes(), 'nothing is written while delivery is uncertain').toHaveLength(1);
   } finally {
@@ -776,6 +778,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   expect(history).toContain('Save paused while waiting for a frame to reach the card');
   expect(history).toContain('Save countdown resumed after the frame arrived');
   expect(history).toContain('Save countdown reached its deadline');
+  expect(history).toMatch(/Save countdown reached its deadline · [0-9]+\.[0-9] s paused/);
   expect(history).not.toContain(card.state.cardId);
   expect(writes()).toHaveLength(2);
 });

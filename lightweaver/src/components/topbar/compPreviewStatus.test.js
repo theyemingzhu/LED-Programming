@@ -23,7 +23,7 @@ function render(overrides = {}) {
     TakeBackButton: () => React.createElement('button', null, 'Take back'),
     SaveToCardButton: ({ disabled }) => React.createElement('button', { disabled }, 'Save to Spirit'),
     cardLink: link, projectId: 'mandala', comp: true, connected: true, pieceHasLook: false, pieceIsOurs: false,
-    cardSave: { status: 'idle' }, keepsItself: false, previewCue: false, holdPreviewSave: false,
+    cardSave: { status: 'idle' }, keeping: {}, keepsItself: false, previewCue: false, holdPreviewSave: false,
     colorOrderOpen: false, switchingCard: false, compPreviewError: null, storing: false, following: null,
     hasUnsavedLookChanges: true, cardBlackedOut: false, editingProjectOnly: false, handoffInvalid: false,
     stackInstallBlockerIds: null, installGate: { allowed: true }, installPreparing: false,
@@ -50,6 +50,15 @@ test('ordinary storage and native playback keep their existing labels', () => {
   for (const override of [{ comp: false }, { projectId: 'another' }, { cardSave: { status: 'failed' } }]) {
     assert.match(render(override), /The piece follows your screen/);
   }
+});
+
+test('a pending frame cannot hide a disconnect, light test or save in progress', () => {
+  const late = { keepsItself: true, pieceIsOurs: true, useFollow: () => ({ state: 'reconnecting' }), keeping: { frameDelayed: true } };
+  assert.match(render(late), /Waiting for the card/);
+  assert.match(render({ ...late, keeping: {} }), /Reconnecting/);
+  assert.match(render({ ...late, connected: false }), /Reconnecting/);
+  assert.match(render({ ...late, lightCheckState: () => 'light-test' }), /Checking the lights/);
+  assert.match(render({ ...late, storing: true }), /Keeping it on the piece/);
 });
 
 test('a separate comp never replaces a safety notice or unlocks a blocked save', () => {

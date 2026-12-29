@@ -27,6 +27,11 @@ const saveReasons = {
   'wiring-check': 'The wiring needs a check before saving',
 };
 export const saveReasonText = key => typeof key === 'string' && Object.hasOwn(saveReasons, key) ? saveReasons[key] : '';
+const timerResets = values('timer-restart new-stream stream-reset timer-ended hidden frame-unverified');
+// Only the bounded time excluded from this countdown. Never store the
+// delivery receipt or the timer scope in the log.
+const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInteger(ms) && ms > 0 && ms <= 30_000
+  ? { pausedMs: ms } : {};
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',
   previous: 'reading the previous copy', prepare: 'preparing the copy', preflight: 'checking storage',
@@ -98,7 +103,8 @@ function restore(events) {
       || !number(event.click) || !kinds.has(event.kind)
       || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
-    return [{ click, kind, at, step, elapsed, ...allowed(event) }];
+    const pause = kind === 'pattern' && step === 'timer' ? pauseDuration(event.saveReason, event.pausedMs) : {};
+    return [{ click, kind, at, step, elapsed, ...allowed(event), ...pause }];
   });
 }
 
@@ -166,7 +172,7 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
   }
   // The timer can outlive a successful frame receipt. Keep its notes on
   // that one press, never on a later action. Preserve the original receipt.
-  function timer(id, saveReason) {
+  function timer(id, saveReason, pausedMs) {
     if (!pattern || pattern.id !== id || !saveReasonText(saveReason) || pattern.last === saveReason) return;
     if (pending.has(id)) { pattern.waiting = saveReason; return; }
     pattern.last = saveReason;
@@ -177,13 +183,11 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
       const start = e => same(e) && e.saveReason === 'timer-set';
       const first = recent.findIndex(start);
       const latest = recent.findLastIndex(start);
-      const reset = recent.findLastIndex(e => same(e) && ![
-        'timer-set', 'frame-wait', 'frame-resume', 'renderer-wait', 'renderer-resume',
-      ].includes(e.saveReason));
+      const reset = recent.findLastIndex(e => same(e) && timerResets.has(e.saveReason));
       const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== latest && i !== reset);
       if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
-    append(pattern.action, 'timer', { screen: 'pattern', saveReason }, now());
+    append(pattern.action, 'timer', { screen: 'pattern', saveReason, ...pauseDuration(saveReason, pausedMs) }, now());
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
@@ -238,7 +242,7 @@ let shared;
 const trail = () => shared ||= createCardActionTrail();
 export const beginCardAction = (kind, context) => trail().begin(kind, context);
 export const noteCardAction = (id, step, context) => trail().note(id, step, context);
-export const noteCardTimer = (id, reason) => { if (id) trail().timer(id, reason); };
+export const noteCardTimer = (id, reason, pausedMs) => { if (id) trail().timer(id, reason, pausedMs); };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
@@ -248,7 +252,8 @@ function describe(event) {
   const { at, click, kind, step, elapsed, cardId, bootId, projectId, revision, patternId, transport, screen, code } = event;
   return [new Date(at).toISOString(), '#' + click, kind, step, '+' + elapsed + 'ms', screen, transport,
     cardId && 'card ' + cardId, bootId && 'boot ' + bootId, projectId && 'project ' + projectId,
-    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason), layoutSummary(event)].filter(Boolean).join(' · ');
+    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason),
+    event.pausedMs && (event.pausedMs / 1000).toFixed(1) + ' s paused', layoutSummary(event)].filter(Boolean).join(' · ');
 }
 
 export function formatCardActionTrail(snapshot = readCardActionTrail()) {

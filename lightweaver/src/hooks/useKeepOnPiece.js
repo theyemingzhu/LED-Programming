@@ -101,9 +101,15 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const scope = useMemo(() => target ? { screen } : null,
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
   saveRef.current = due ? { scope, save } : null;
+  const deliveryFor = status => {
+    if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
+    const link = getCardLinkState();
+    return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
+      bootId: link.validatedBootId, controllerGeneration: control.generation });
+  };
   useEffect(() => {
-    const note = reason => {
-      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason);
+    const note = (reason, pausedMs) => {
+      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason, pausedMs);
     };
     if (!scope) {
       note(quietTimerReason(clock.current, null, follow.state, due));
@@ -115,12 +121,6 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const link = getCardLinkState();
       return route === globalThis.location?.hash && target === keepQuietTarget(link, cardId, projectId)
         && !editorPaused(cardId, projectId) && editorMaySend(cardId, projectId, screen, control.generation, link);
-    };
-    const deliveryFor = status => {
-      if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
-      const link = getCardLinkState();
-      return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
-        bootId: link.validatedBootId, controllerGeneration: control.generation });
     };
     const schedule = () => {
       clearTimeout(timer);
@@ -149,7 +149,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
         }
         clock.current = null;
         if (!quietDeliveryCurrent(next, deliveryFor(latest))) { note('frame-unverified'); schedule(); return; }
-        note('timer-due');
+        note('timer-due', Math.round(next.spent));
         setTries(count => count + 1);
         saveRef.current.save();
       }, Math.ceil(next.deadline - now));
@@ -182,5 +182,8 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const waitingFor = scope && screen === 'pattern' && follow.who === 'patterns'
     ? rendererWaiting || follow.state === 'preview-waiting' ? 'preview' : follow.state === 'reconnecting' ? 'card' : ''
     : '';
-  return { waiting: Boolean(due), waitingFor, failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
+  // The director distinguishes a still-open stream awaiting a reply
+  // from a connection that is really being re-established.
+  const frameDelayed = waitingFor === 'card' && deliveryFor(follow)?.delivered === false;
+  return { waiting: Boolean(due), waitingFor, frameDelayed, failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
 }
