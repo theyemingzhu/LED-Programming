@@ -42,11 +42,20 @@ export function wifiScanPending(find, card) {
 // the project still checks the selected card and its installed version.
 export function laterStation(card, poll) {
   const station = poll?.station;
+  const hello = card.usb?.hello;
   if (!card.usb?.onWifi || card.wifiPending || !station?.host || !station.exactWrites
     || station.incompatible || station.wifiPending || !(poll.checkedAt > card.checkedAt)
-    || !poll.bootId || poll.bootId !== card.usb.hello?.bootId || station.id !== card.id
+    || !poll.bootId || poll.bootId !== hello?.bootId || station.id !== card.id
     || Boolean(station.noProject) !== Boolean(card.noProject) || station.projectId !== card.projectId) return null;
-  return station;
+  if (card.projectId && ((hello.projectRevision != null && station.projectRevision !== hello.projectRevision)
+    || (hello.projectFingerprint && station.projectFingerprint !== hello.projectFingerprint))) return null;
+  // The picker checks this boot again at selection, even before the next poll.
+  return { ...station, bootId: poll.bootId };
+}
+
+export function replacementTarget(card) {
+  if (card.noProject) return { projectId: '', bootId: card.bootId };
+  return card.projectId ? card : undefined;
 }
 
 // A newer background read may invalidate a choice. It must never silently
@@ -56,7 +65,7 @@ export function searchRowStatus(card, poll) {
   if (poll.missed) return { ...card, missed: true };
   const fresh = poll.station;
   if (!fresh?.exactWrites || fresh.wifiPending || fresh.incompatible || fresh.id !== card.id
-    || (card.observedBootId && card.observedBootId !== poll.bootId)
+    || (card.bootId && card.bootId !== poll.bootId)
     || Boolean(fresh.noProject) !== Boolean(card.noProject) || fresh.projectId !== card.projectId
     || fresh.projectRevision !== card.projectRevision || fresh.projectFingerprint !== card.projectFingerprint) {
     return { ...card, changed: true };

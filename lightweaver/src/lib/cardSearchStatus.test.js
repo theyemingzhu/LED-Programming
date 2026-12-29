@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as status from './cardSearchStatus.js';
+import { matchesPickerProject } from './cardPicker.js';
 
 const liveId = 'lw-010203040501';
 const id = 'lw-010203040502';
@@ -10,7 +11,7 @@ const search = { liveId, targetId: liveId, targetPiece: { name: 'Tree' }, listin
 
 test('a new answer from a changed installation cannot revive an old replacement choice', () => {
   const row = { ...found, lastSeenAt: new Date(10).toISOString(), projectId: 'piece',
-    projectRevision: 3, projectFingerprint: 'abc', observedBootId: 'boot' };
+    projectRevision: 3, projectFingerprint: 'abc', bootId: 'boot' };
   const poll = { checkedAt: 11, bootId: 'boot', station: { ...row, exactWrites: true } };
   assert.equal(status.searchRowStatus(row, poll), row);
   assert.equal(status.searchRowStatus(row, { ...poll, checkedAt: 10, missed: true }), row);
@@ -27,7 +28,8 @@ test('a later station reply can replace a USB offer only for the same card, boot
     usb: { ...cable.usb, hello: { bootId: 'b' } } };
   const station = { ...found, host: 'studio.local', exactWrites: true, projectId: 'piece' };
   const poll = { checkedAt: 11, bootId: 'b', station };
-  assert.equal(status.laterStation(onCable, poll), station);
+  assert.deepEqual(status.laterStation(onCable, poll), { ...station, bootId: 'b' });
+  assert.equal('bootId' in station, false);
   for (const patch of [{ id: liveId }, { host: '' }, { exactWrites: false }, { wifiPending: true },
     { projectId: 'changed' }, { noProject: true }, { incompatible: true }]) {
     assert.equal(status.laterStation(onCable, { ...poll, station: { ...station, ...patch } }), null);
@@ -37,6 +39,40 @@ test('a later station reply can replace a USB offer only for the same card, boot
   }
   assert.equal(status.laterStation({ ...onCable, wifiPending: true }, poll), null);
   assert.equal(status.laterStation({ ...onCable, usb: null }, poll), null);
+});
+
+const version = { projectId: 'piece', projectRevision: 0, projectFingerprint: 'abc' };
+const inspected = { ...cable, projectId: 'piece', checkedAt: 10,
+  usb: { ...cable.usb, hello: { ...version, bootId: 'a' } } };
+const answer = { checkedAt: 11, bootId: 'a', station: { ...found, host: 'studio.local',
+  exactWrites: true, ...version, lastSeenAt: new Date(11).toISOString() } };
+
+test('a late Wi-Fi answer cannot promote a different version than the USB inspection', () => {
+  for (const change of [{ projectRevision: 1 }, { projectFingerprint: 'def' },
+    { projectRevision: null }, { projectFingerprint: '' }]) {
+    assert.equal(status.laterStation(inspected, { ...answer, station: { ...answer.station, ...change } }), null);
+  }
+});
+
+test('a card restarting between a late Wi-Fi reply and selection invalidates that row immediately', () => {
+  const offer = status.laterStation(inspected, answer);
+  assert.ok(offer);
+  assert.equal(matchesPickerProject({ ...version, bootId: 'a' }, offer), true);
+  assert.equal(matchesPickerProject({ ...version, bootId: 'b' }, offer), false);
+  assert.equal(status.searchRowStatus(offer, { ...answer, checkedAt: 12, bootId: 'b' }).changed, true);
+});
+
+test('putting a piece on an empty card still requires the boot verified by the late reply', () => {
+  const blank = { projectId: '', noProject: true };
+  const offer = status.laterStation({ ...inspected, ...blank, usb: { onWifi: true, hello: { bootId: 'a' } } },
+    { ...answer, station: { ...found, ...blank, host: 'studio.local', exactWrites: true } });
+  assert.ok(offer);
+  const expected = status.replacementTarget(offer);
+  assert.equal(matchesPickerProject({ ...blank, bootId: 'a' }, expected), true);
+  assert.equal(matchesPickerProject({ ...blank, bootId: 'b' }, expected), false);
+  assert.equal(matchesPickerProject({ ...version, bootId: 'a' }, expected), false);
+  assert.equal(status.replacementTarget(answer.station), answer.station);
+  assert.equal(status.replacementTarget(found), undefined);
 });
 
 test('Card settings describes the active Wi-Fi link without claiming it scanned the network', () => {

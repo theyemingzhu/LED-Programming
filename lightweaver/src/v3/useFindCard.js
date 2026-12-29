@@ -308,7 +308,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
       const poll = actions.tabs.find(tab => tab.id === card.id)?.poll;
       if (!poll || poll.checkedAt < Date.now() - 30_000) continue;
       const station = laterStation({ ...card, checkedAt }, poll);
-      if (station) setFound(list => list.map(row => row === card ? { ...station, observedBootId: poll.bootId } : row));
+      if (station) setFound(list => list.map(row => row === card ? station : row));
     }
   }, [actions.tabs, found, cableAnswers, liveId, usbWorking, usbBusy, chosen]);
   const rows = found.filter(card => card.id !== liveId).map(card => {
