@@ -1620,3 +1620,19 @@ the time alone (`lib/choicePicture.js`), in the colors the selection shows.
   piece and a made-up beat show it more clearly, with slow changes shown faster and said so.
 
 **Open:** pointing at a card does not yet play it on the real piece; a click does.
+
+## 2026-12-29 - A selected strip wears one rounded frame
+
+**Topic:** Adrian did not want lines beside the lights of a selected strip. He saw five looks on
+the real Layout page and chose one frame for the whole strip.
+
+**Decision:** One gold frame around each selected strip, drawn under its lights, the same whether the
+pointer is over the canvas or in a panel (`canvas/SelectedSleeves.jsx`). It replaces the line, the
+band, the halo and the white spine.
+
+**Rejected, with reasons:**
+- **A frame around every light.** Each light already has an edge, so it looked busy.
+- **A warm glow behind the strip.** It can be mistaken for light the piece really throws.
+- **Dimming everything else.** The whole piece can then not be judged while a strip is selected.
+
+**Open:** the frame covers a little of the glow right beside the strip.
