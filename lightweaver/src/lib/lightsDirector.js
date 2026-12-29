@@ -4,7 +4,7 @@ import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority, supportsExactCardWrites } from './cardTransport.js';
 import { getCardLinkState } from './cardLink.js';
-import { canControlCard, cardControlGeneration, controllerLink } from './cardController.js';
+import { canControlCard, cardControlBinding, cardControlGeneration, controllerLink } from './cardController.js';
 import { activeCardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard, normalizeCardHost } from './cardConnection.js';
 
@@ -21,6 +21,7 @@ const levelNumber = level => (typeof level === 'string' ? LIGHTS_LEVEL[level] ??
 export { lightsHeld };
 
 const PERMISSION_FRESH_MS = 30_000;
+const PERMISSION_TIMEOUT_MS = 2500;
 const HIDDEN_LET_GO_MS = 3 * 60_000;
 const LET_GO_MESSAGES = {
   hidden: 'Studio let go of the lights while this window was hidden',
@@ -42,6 +43,7 @@ export async function ensureLiveStreamPermission(host, {
   reacquire = reacquireCardTransportAuthority,
   getCardLink = getCardLinkState,
   readCardId = () => readPersistedCardIdentity()?.id || '',
+  renewalCurrent,
 } = {}) {
   let authority = getAuthority(host);
   if (socketOpen && !exactWritesRequired && !authority?.exactWritesRequired) return false;
@@ -65,6 +67,7 @@ export async function ensureLiveStreamPermission(host, {
       || (expectedBootId && expectedBootId !== link.validatedBootId)) return false;
     if (!matches(authority)) authority = null;
   }
+  const previousGrant = exact && renewalCurrent && authority?.ownerCapability;
   if (!authority) {
     // A card that restarted retired the authority tied to its old boot, so none
     // is left to ask with. Take a fresh one for this exact card (never another
@@ -80,11 +83,29 @@ export async function ensureLiveStreamPermission(host, {
   if (!authority?.issueOwnerCapability || !['direct-lna', 'local-origin'].includes(authority.transport)) return false;
   if (exact && (!matches(authority) || !sameTarget(getCardLink()))) return false;
   if ((expectedCardId && authority.cardId !== expectedCardId) || (expectedBootId && authority.bootId !== expectedBootId)) return false;
-  await authority.issueOwnerCapability({
+  const issue = () => authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
     expectedProjectHead: String((exact ? link.readiness : authority.readiness)?.projectHead || ''),
-    signal: AbortSignal.timeout(2500),
+    signal: AbortSignal.timeout(PERMISSION_TIMEOUT_MS),
   });
+  try {
+    await issue();
+  } catch (error) {
+    // A single lost 40 s renewal would expire a healthy preview at 60 s,
+    // retiring its quiet-save clock. Only renew the original, still-live
+    // capability once, after another accepted frame on that same stream.
+    if (!previousGrant || error?.reason || error?.status != null || !['TimeoutError', 'TypeError'].includes(error?.name)) throw error;
+    const latest = getCardLink();
+    const binding = cardControlBinding(link);
+    if (!binding || !sameTarget(latest) || binding !== cardControlBinding(latest)
+      || latest.transport !== link.transport || latest.disconnectGeneration !== link.disconnectGeneration
+      || latest.expectedCard?.pickerSelectionId !== link.expectedCard?.pickerSelectionId
+      || authority !== getAuthority(host) || authority.revoked || authority.readOnlyPermission
+      || (authority.ownerCapabilityExpectedHead || '') !== (link.readiness.projectHead || '')
+      || authority.ownerCapability !== previousGrant
+      || !(authority.ownerCapabilityRemainingMs > PERMISSION_TIMEOUT_MS) || !renewalCurrent(latest)) throw error;
+    await issue();
+  }
   return !exact || (getAuthority(host) === authority && sameTarget(getCardLink()));
 }
 
@@ -254,7 +275,16 @@ export function createLightsDirector({
     stopTimers();
     pumpTimer = setIntervalImpl(pushNow, Math.round(1000 / fps));
     renewTimer = setIntervalImpl(() => {
-      void Promise.resolve().then(() => ensurePermission(host)).then(() => { permissionAt.set(host, now()); }).catch(() => {});
+      const token = current;
+      const first = token && patternDelivery(token);
+      const renewalCurrent = first?.delivered && (link => {
+        if (token !== current || token.cardId !== link.card?.id || token.bootId !== link.validatedBootId
+          || token.projectId !== link.readiness?.projectId || visibility?.isHidden()) return false;
+        const latest = patternDelivery(token);
+        return latest?.delivered && latest.stream === first.stream && latest.ackAt > first.ackAt;
+      });
+      void Promise.resolve().then(() => token === current && !token?.stopping && ensurePermission(host, { renewalCurrent }))
+        .then(() => { if (token === current) permissionAt.set(host, now()); }).catch(() => {});
     }, permissionRenewMs);
   }
   function cancelGrace() {
@@ -794,7 +824,7 @@ export function getLightsDirector() {
   if (!shared) {
     shared = createLightsDirector({
       createSession: options => createLeanLightsSession(options),
-      ensurePermission: host => ensureLiveStreamPermission(host),
+      ensurePermission: ensureLiveStreamPermission,
       // A recent permission belongs to one boot and transport. A restart
       // or re-pair can replace it while the host address stays the same.
       permissionCurrent: host => {
