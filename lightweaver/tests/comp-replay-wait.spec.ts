@@ -248,6 +248,9 @@ test('playing locked By GPIO after saving TEST opens the existing comp without m
   await expect(first).toHaveAttribute('data-locked', 'true');
   await expect(second).toHaveAttribute('data-playing', 'true');
   await expect(second).toContainText('TEST');
+  // Replay is a new choice, eligible for its own save later. Use the
+  // production interval so a slow assertion cannot race a 900 ms save.
+  await page.evaluate(() => { delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__; });
   await page.getByTestId('comp-name-c1').click();
   await expect(first).toHaveAttribute('data-playing', 'true');
   await expect(first).toHaveAttribute('data-locked', 'true');
