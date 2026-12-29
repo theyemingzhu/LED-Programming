@@ -60,6 +60,9 @@ export function ControllerRow({ row, name, selected = false, disabled = false, k
           onClick={changeControl}>Take control</button>}
       </div>
       <div>{row.id}{row.revision != null && ' · Revision ' + row.revision}</div>
+      {!row.stale && (row.bootLabel || row.buildNumber) && <div>
+        {[row.buildNumber && 'Firmware build ' + row.buildNumber, row.bootLabel && 'Boot ' + row.bootLabel].filter(Boolean).join(' · ')}
+      </div>}
       {row.project && !row.stale && row.project !== title && <div>Installed · {row.project}</div>}
       {children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>}
       <div>{row.stale ? 'Stale · Last reply ' : row.transport + ' · Checked '}{age(row.ageMs)}

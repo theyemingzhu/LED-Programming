@@ -64,6 +64,23 @@ async function openPanel(page: Page) {
   return page.getByTestId('place-panel');
 }
 
+test('opening group control details identifies both firmware builds and boots without taking control', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+  cards.forEach((card, i) => {
+    card.state.bootId = 'boot-0012abe' + i + '-123456789abc';
+    card.state.buildNumber = 3500 + i;
+  });
+  const panel = await openPanel(page);
+  const list = panel.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  for (const [i, card] of cards.entries()) {
+    const row = list.locator('[data-card-id="' + cardIdAt(i) + '"]');
+    await expect(row).toContainText('Firmware build ' + (3500 + i) + ' · Boot 0012ABE' + i);
+    await expect(row).not.toContainText('123456789abc');
+    expect(controls(card)).toEqual([]);
+  }
+});
+
 async function openCustomerPanel(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('your-pieces').getByRole('button', { name: 'All together' }).click({ timeout: 60000 });

@@ -41,6 +41,25 @@ function bench(overrides = {}) {
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
 
+test('report the firmware and boot label of each observed card without claiming it or retaining the hardware suffix on screen', () => {
+  const room = bench();
+  const tree = link(status(sky, { bootId: 'boot-0012abef-123456789abc', buildNumber: 3500 }));
+  const mandala = link(status(spirit, { bootId: 'boot-bf1499c7-ecba00777777', firmwareBuild: 3490 }));
+  room.observe(tree);
+  room.sight({ ...mandala.readiness, host: mandala.host, reachable: true });
+  const reports = () => room.rows().map(r => [r.id, r.buildNumber, r.bootLabel]);
+  assert.deepEqual(reports(), [[sky, 3500, '0012ABEF'], [spirit, 3490, 'BF1499C7']]);
+  assert.doesNotMatch(JSON.stringify(room.rows()), /123456789abc|ecba00777777/);
+  room.observe(link(status(sky, { bootId: 'boot-7788aabb-123456789abc', buildNumber: 3500 })));
+  assert.equal(room.rows()[0].bootLabel, '7788AABB');
+  room.sight({ cardId: spirit, reachable: false });
+  assert.equal(room.rows()[1].stale, true);
+  room.observe(link(status(sky, { bootId: 'private', buildNumber: 'secret' })));
+  assert.equal(room.rows()[0].bootLabel, undefined);
+  assert.equal(room.rows()[0].buildNumber, undefined);
+  assert.deepEqual(room.sent, []);
+});
+
 test('only the old named stream can retire its own current browser-only editor grant', async () => {
   const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
   const proof = { cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'another-window' };

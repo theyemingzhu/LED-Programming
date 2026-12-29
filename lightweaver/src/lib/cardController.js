@@ -319,7 +319,13 @@ export function createCardController({
     const prior = seen.get(target.id);
     if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
     const status = target.status;
+    // Only the random portion of the firmware boot ID is useful for a
+    // comparison after reopening. Never put its hardware suffix in the UI.
+    const bootLabel = typeof target.bootId === 'string'
+      ? /^boot-([0-9a-f]{8})-[0-9a-f]{12}$/i.exec(target.bootId)?.[1].toUpperCase() : undefined;
+    const build = status.buildNumber ?? status.firmwareBuild;
     seen.set(target.id, { id: target.id, key: target.key, host: target.host, bootId: target.bootId, localOnly: target.localOnly,
+      bootLabel, buildNumber: Number.isSafeInteger(build) && build > 0 ? build : undefined,
       confirmedConfig: target.localOnly && confirmedConfig(target),
       at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
       project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
@@ -371,6 +377,7 @@ export function createCardController({
       const rejoin = same && entry.parked && entry.snapshot.rejoinable && !wire?.active && !own;
       const wireGeneration = rejoin && (item.localOnly ? localRecord(entry.target) : wire)?.generation;
       return { id: item.id, name: item.name, revision: item.revision, project: item.project,
+        bootLabel: item.bootLabel, buildNumber: item.buildNumber,
         transport: item.transport, localOnly: item.localOnly, ageMs, stale, busy,
         ...(Number.isSafeInteger(wireGeneration) && { rejoin: { id: item.id, generation: entry.snapshot.generation, wireGeneration } }),
         label: short(owner.label), source: caption(owner.source), screen: short(owner.screen),
