@@ -15,7 +15,7 @@ import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { awaitingPatternSave, passivePatternAccessLoss, splitPatternCardNotice, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
-import { canRetryPreviewTile } from '../lib/previewRecovery.js';
+import { canRetryPreviewTile, stockPreviewKey } from '../lib/previewRecovery.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
 import { checkingFirstLights } from '../lib/firstInstallState.js';
@@ -1572,8 +1572,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : previewMode === 'piece'
       ? patternPreviewSegments
       : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+    // Keep an opening view stable through connection checks. A new selected
+    // document, card or comp must not inherit the previous canvas or error.
+    const previewKey = projectId ? stockPreviewKey(visiblePatternPreviewSegments, [projectId, projectLifecycle.generation,
+      placeCardId || cardTabs?.edited?.id || cardLink?.expectedCard?.id, compId, openColumnId]) : null;
+    const opening = useMemo(() => active && !switchingCard && previewKey ? {} : null,
+      [active, switchingCard, previewKey, projectLifecycle.editedRevision, previewRetry]);
     // A late sample belongs to one screen, look and live connection only.
-    const previewOwner = useMemo(() => ({}), [active, connected, switchingCard, projectId,
+    const previewOwner = useMemo(() => ({ opening }), [opening, active, connected, switchingCard, projectId,
       projectLifecycle.generation, projectLifecycle.editedRevision, placeCardId, placeBootId,
       placeGeneration, cardHost, control.generation, compId, arrangements, draftLooks, previewMode,
       lastPreviewTargetId, previewRetry]);
@@ -5010,6 +5016,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         </div>
                       ) : visiblePatternPreviewSegments.length ? (
                         <PatternPreview
+                          key={previewKey}
                           strips={visiblePatternPreviewSegments}
                           previewOwner={previewOwner}
                           previewRetry={previewRetry}
