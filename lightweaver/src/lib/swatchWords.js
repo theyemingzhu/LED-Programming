@@ -2,7 +2,7 @@
 // its speed, its feel and its sound reaction. The same names the Adjust panel shows.
 
 import { FEELS, feelOf } from './swatchFeel.js';
-import { REACTIONS, normalizeReact } from './soundReaction.js';
+import { REACTIONS, normalizeReact, reactStyle } from './soundReaction.js';
 import { paceOf } from './patternPace.js';
 
 const FEEL_WORDS = {
@@ -26,7 +26,7 @@ export function speedWord(speed) {
 export function soundWord(react) {
   const value = normalizeReact(react);
   if (value === null) return '';
-  const id = typeof react === 'string' ? react : null;
+  const id = reactStyle(react);
   const name = REACTIONS.find(item => item.id === id)?.name;
   return name ? `answers sound (${name.toLowerCase()})` : 'answers sound';
 }

@@ -52,6 +52,10 @@ whole piece never passes three flashes a second. Do not add a second pulse on to
   (1 Pulse, 2 Kick, 3 Swell, 4 Bloom, 5 Sparkle, 6 Full), and the save brings the table
   of where each light sits. Without a table the piece is one line. A card hears no note
   names, so notes step round the petals.
+- **How strongly** (the slider in the Sound row): Studio reads the strength of a movement
+  from how bright the reaction leaves the piece in silence (its quiet byte), so no new
+  field is saved. Today's cards follow it. The parked card update does not read it yet
+  and would play every movement at full strength; it has to learn this before release.
 
 `lib/soundMotion.golden.json` holds the numbers both sides must give. After a wanted
 change: `UPDATE_GOLDEN=1 node --test src/lib/soundMotion.test.js`, and change the card's

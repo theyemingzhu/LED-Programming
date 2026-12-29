@@ -86,7 +86,7 @@ function WhereRange({ where, onChange }) {
 }
 
 // A small drag-to-reorder helper for the stops and the layer rows: no buttons to move things.
-function useReorder(onMove) {
+export function useReorder(onMove) {
   const [drag, setDrag] = useState(null); // { from, over }
   const props = index => ({
     draggable: true,

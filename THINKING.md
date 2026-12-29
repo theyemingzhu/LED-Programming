@@ -1621,3 +1621,28 @@ pages, and a pattern tried on Patterns becomes its first comp on the way to Layo
 
 **Open:** sliding a pattern along its lights ("shift") does not exist anywhere yet. It looks
 like it needs card software, so it waits for a question to Adrian.
+
+## 2026-12-29 (later) - Choose on the left, change on the right
+
+**Topic:** Adrian on the Patterns page: "Right now we have library design lab and sound.
+None of these are fully functional and I don't understand how they all work together."
+Four tabs on the left panel were agreed first. An hour later Adrian said yes to a better
+drawing, which this follows.
+
+**Decision:** The left panel only chooses: Library, with what you made on top ("Yours"),
+and Ideas, six relatives of what plays now. The right panel only changes: the Colors, Sound
+and On top rows of Adjust open in place, and what plays is kept under a name. All of it is
+the one list of swatches, so what is kept here is in Layout too. The full Lab, the look
+designer and the live show are still whole screens, opened from the row they belong to.
+Code: `lib/ideas.js`, `lib/rework.js`, `AdjustTrays.jsx`, `v3/patterns-tabs.jsx`.
+
+**Rejected, with reasons:**
+- **Design, Lab and Sound as tabs of the left panel.** Each changed what plays, so the
+  page had two places to change one thing.
+- **A "made by you" mark on a swatch.** A swatch with its own name or its own design is
+  already one you made.
+- **Adding a layer to a library pattern itself.** Its design is fixed. The first change
+  makes a new version in its colors and the row says so before.
+
+**Open:** an idea you try and leave without keeping stays in Yours until you delete it.
+The strength of a sound reaction is not known to the parked card part.
