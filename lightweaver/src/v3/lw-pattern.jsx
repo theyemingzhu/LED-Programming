@@ -3206,6 +3206,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setLookKeepOutcome({ kind: 'err', text: `Studio could not read the card's looks (${error?.message || 'no answer'}). Nothing was changed.` });
       }
     };
+    // A quiet interval belongs to one edit. A comp or section draft can
+    // change while the card is being checked, even before a revision bump.
+    const quietEdit = useMemo(() => active ? {
+      generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision,
+    } : null, [active, projectId, projectLifecycle.generation, projectLifecycle.editedRevision,
+      compId, openColumnId, activeLookId, draftLooks]);
+    const currentQuietEdit = useRef(null);
+    React.useLayoutEffect(() => {
+      currentQuietEdit.current = quietEdit;
+      return () => { currentQuietEdit.current = null; };
+    }, [quietEdit]);
     const savePreviewToCard = async ({ byItself = false } = {}) => {
       if (!layoutHasLights || installPreparing || cardSwitchPending()) return;
       const saveAction = beginEditorSave(cardLink, 'pattern', byItself);
@@ -3297,6 +3308,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // Studio says anything; the button keeps saying "Checking card…".
         let checkingShown = false;
         const keepChecking = () => { checkingShown = true; setStatusKind('info'); setStatus('Checking card…'); };
+        const editCurrent = () => quietEdit && currentQuietEdit.current === quietEdit && isProjectLifecycleMarkerCurrent(quietEdit);
+        const superseded = () => {
+          finishCardAction(saveAction, 'cancelled', { code: 'superseded' });
+          if (checkingShown) setStatus(message => message === 'Checking card…' ? '' : message);
+        };
         const before = await withCardReadRetry(
           () => readCardProjectEvidence({ host: safety.host || cardHost, transport: cardLink?.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }),
           { onRetry: keepChecking },
@@ -3349,6 +3365,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             : '#screen=card&section=setup&task=install-project&next=patterns';
           return;
         }
+        // The card may still be ours but the user has moved to another comp.
+        if (byItself && !editCurrent()) return superseded();
         // The selected tab can change during the last wiring/status read.
         if (!stillOurs() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== before.cardId)) {
           return reportStoppedSave(byItself);
@@ -3376,12 +3394,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         noteCardAction(saveAction, 'storing', { cardId: before.cardId, projectId, revision: receipt.projectRevision });
         if (checkingShown) { setStatusKind(''); setStatus(''); }
         let response;
+        let editChanged = false;
         try {
           response = await pushConfigToCard(packageForCard, {
             host: safety.host || cardHost,
             transport: cardLink?.transport,
-            canApply: byItself ? evidence => stillOurs()
-              && stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, evidence) : undefined,
+            canApply: byItself ? evidence => {
+              if (!stillOurs() || !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, evidence)) return false;
+              editChanged = !editCurrent();
+              return !editChanged;
+            } : undefined,
             timeoutMs: 6000,
             reboot: 'if-needed',
             allowLayoutChange: undefined,
@@ -3389,6 +3411,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             allowLookRemoval: allowLookRemovalRef.current === true,
           });
         } catch (pushError) {
+          // The sender also reads before dispatch. Only retire our own
+          // unsent receipt. A lost reply still needs normal verification.
+          if (editChanged && pushError?.delivery === 'not-sent' && pushError.reason === 'project-changed') {
+            if (pending) clearPendingCardSave({ pending });
+            if (pendingSaveRef.current?.attemptId === receipt.attemptId) pendingSaveRef.current = null;
+            dispatchCardSave({ type: 'reset' });
+            return superseded();
+          }
           // The write went out and no answer came back. A real card restarts
           // the moment it stores a save, so a lost reply is usually a save
           // that landed. Read the card back before saying anything.
