@@ -1,3 +1,12 @@
+---
+title: "Old plan for a separate Hardware screen"
+kg:
+  id: led:hardware-workspace
+  type: document
+  status: archived
+  audience: public
+---
+
 # Unified Hardware Workspace Implementation Plan
 
 > **Superseded 2026-07-18:** The separate Hardware route and shell in this plan would duplicate the Card workspace already shipped on `main`. Do not execute it. Continue with [`2026-07-18-reusable-card-infrastructure.md`](2026-07-18-reusable-card-infrastructure.md).

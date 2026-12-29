@@ -1,3 +1,12 @@
+---
+title: "Old checklist for setting up a card"
+kg:
+  id: led:card-checklist-old
+  type: document
+  status: archived
+  audience: public
+---
+
 # Card provisioning checklist (superseded)
 
 Use [`new-card-checklist.md`](new-card-checklist.md) for every ESP32-S3 card.

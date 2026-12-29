@@ -4,7 +4,7 @@ kg:
   id: led:playbook
   type: document
   status: active
-  audience: private
+  audience: public
   relations:
     depends_on: ["led:registry-keepers", "art:part:piece", "art:part:plate", "art:part:keeper"]
 ---

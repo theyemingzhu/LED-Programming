@@ -1,3 +1,15 @@
+---
+title: "Checklist for setting up every new card"
+kg:
+  id: led:card-checklist
+  type: document
+  status: active
+  audience: public
+  relations:
+    supersedes:
+      - led:card-checklist-old
+---
+
 # New Lightweaver card checklist
 
 **Two sockets marked USB and COM? Use COM only for setup and flashing.**

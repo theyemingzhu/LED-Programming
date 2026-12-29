@@ -1,3 +1,12 @@
+---
+title: "Old plan for the hardware foundation"
+kg:
+  id: led:hardware-foundation
+  type: document
+  status: archived
+  audience: public
+---
+
 # Hardware Foundation Implementation Plan
 
 > **Superseded 2026-07-18:** Current `main` now includes the unified Card workspace and the complete Wire commissioning UX. Do not execute this plan directly. Use [`2026-07-18-reusable-card-infrastructure.md`](2026-07-18-reusable-card-infrastructure.md), which preserves the completed calibrated-output port and re-sequences the remaining foundation behind compatibility adapters.
