@@ -832,6 +832,29 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       try { localStorage.setItem('lw_led_mode', mode); } catch { /* private mode */ }
     };
     const [hoverTileId, setHoverTileId] = useState('');
+    // Pointing at a Library tile with a mouse plays it on the selected lights
+    // until the pointer leaves. Nothing is chosen or saved by it.
+    const [tryTileId, setTryTileId] = useState('');
+    const tryTimer = useRef(0);
+    const tryWanted = useRef('');
+    const tryPointer = useRef('');
+    const tryTile = id => {
+      if (id === tryWanted.current) return;
+      tryWanted.current = id;
+      clearTimeout(tryTimer.current);
+      if (id) tryTimer.current = setTimeout(() => setTryTileId(id), 220);
+      else setTryTileId('');
+    };
+    // Tiles that slide under a resting pointer must not start a try: only a
+    // mouse that really moved does.
+    const pointerMoved = event => `${event.clientX},${event.clientY}` !== tryPointer.current;
+    useEffect(() => {
+      let last = '';
+      const note = event => { tryPointer.current = last; last = `${event.clientX},${event.clientY}`; };
+      document.addEventListener('pointermove', note, true);
+      return () => document.removeEventListener('pointermove', note, true);
+    }, []);
+    useEffect(() => () => clearTimeout(tryTimer.current), []);
     const [tileShape, setTileShape] = useState(() => {
       try { return localStorage.getItem('lw_pattern_tile_shape') === 'square' ? 'square' : 'horizontal'; }
       catch { return 'horizontal'; }
@@ -1620,9 +1643,15 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       paletteForPattern: patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal || adaptPattern(patternId)?.pal,
       resolvePatternId: resolveCodePatternId,
     }), []);
+    const tryingId = active && layersMode && compId && tryTileId && tryTileId !== targetPatternId
+      && REAL_PATTERN_BY_ID.has(tryTileId) && swatchOf(arrangements, tryTileId) ? tryTileId : '';
+    const shownArrangements = useMemo(
+      () => (tryingId ? playOnRows(arrangements, compId, targetRefs, tryingId) : arrangements),
+      [tryingId, arrangements, compId, targetRefs],
+    );
     const comp = useMemo(
-      () => (compId ? compPreviewSegments(patternPreviewSegments, arrangements, compId, compPreviewOptions) : null),
-      [compId, patternPreviewSegments, arrangements, compPreviewOptions],
+      () => (compId ? compPreviewSegments(patternPreviewSegments, shownArrangements, compId, compPreviewOptions) : null),
+      [compId, patternPreviewSegments, shownArrangements, compPreviewOptions],
     );
     // The open comp has a swatch that reacts: Listen shows, and the preview hears it.
     const visiblePatternPreviewSegments = comp
@@ -5190,8 +5219,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
                   {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={layersMode ? (targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : '') : previewCaption}
-                    text={(REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
+                    name={tryingId ? `Trying ${REAL_PATTERN_BY_ID.get(tryingId).label}` : layersMode ? (targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : '') : previewCaption}
+                    text={tryingId ? `On ${targetPlace}. Click to keep it; move away to go back.` : (REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
                   />}
@@ -5505,7 +5534,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={event => pressPatternTile(p, event)}
+                        onClick={event => { tryTile(''); pressPatternTile(p, event); }}
+                        onPointerMove={event => { if (event.pointerType === 'mouse' && pointerMoved(event) && layersMode && tileFitsCell(p)) tryTile(p.id); }}
+                        onPointerLeave={() => tryTile('')}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the
