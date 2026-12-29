@@ -85,7 +85,7 @@ export function MakeShow({ reading, strips, art = strips, start, existing, onUse
         </div>
         <div className="shw-moods" role="group" aria-label="Shows">
           {SHOW_MOODS.map(item => (
-            <MoodCard key={item.id} mood={item} plan={plans.get(item.id)} strips={strips} picked={item.id === moodId}
+            <MoodCard key={item.id} mood={item} plan={plans.get(item.id)} art={art} picked={item.id === moodId}
                       onPick={() => change(setMoodId)(item.id)} onUse={() => use(item.id)}/>
           ))}
         </div>

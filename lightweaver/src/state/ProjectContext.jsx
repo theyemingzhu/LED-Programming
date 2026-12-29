@@ -21,7 +21,7 @@ import { defaultPortRoles, normalizePortRoles } from '../lib/portRoles.js';
 import { easeCrossfade } from '../lib/motionSmoothing.js';
 import { PATTERNS } from '../lib/patterns-library.js';
 import { createDefaultPatchBoard, normalizePatchBoard } from '../lib/patchBoard.js';
-import { compileWiring } from '../lib/wiringCompiler.js';
+import { compileProjectWiring } from '../lib/projectWiring.js';
 import { deriveSectionTargets, normalizeSectionVisualLook } from '../lib/sectionLookModel.js';
 import { invalidateWiringVerification, makeDefaultWiring, migrateWiring, physicalChangeKindForCompatField, prepareWiringForPhysicalEdit, reconcileWiringToStrips, standaloneControllerPhysicalChangeKind, updateWiring as mutateWiring } from '../lib/wiringModel.js';
 import {
@@ -647,7 +647,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   const sideReflections = (cardLinkForCompile?.state === 'connected-direct' || cardLinkForCompile?.state === 'connected-bridge')
     && Number(cardLinkForCompile?.readiness?.capabilities?.sideReflections) >= 1;
   const { limits: cardTableLimits, connected: cardTablesConnected } = useCardTableLimits();
-  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, sideReflections, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, sideReflections, cardTableLimits, cardTablesConnected]);
+  const [standaloneController, setStandaloneControllerRaw] = useState(defaults.devices.standaloneController || defaultStandaloneController());
+  const compiledWiring = useMemo(() => compileProjectWiring({ layerNames: layoutLayers, patchBoard, savedLooks: standaloneController?.looks, wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, sideReflections, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, sideReflections, cardTableLimits, cardTablesConnected, layoutLayers, patchBoard, standaloneController?.looks]);
 
   // Selection dispatchers (LayoutScreen's single selection model rides on these).
   const selectStrip       = useCallback(id => dispatchLayout(layoutActions.selectStrip(id)), []);
@@ -733,7 +734,6 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   const [physicalControls, setPhysicalControls] = useState(defaults.devices.physicalControls);
   const [controllerProfiles, setControllerProfiles] = useState(defaults.devices.controllerProfiles || []);
   const [activeControllerId, setActiveControllerId] = useState(defaults.devices.activeControllerId || '');
-  const [standaloneController, setStandaloneControllerRaw] = useState(defaults.devices.standaloneController || defaultStandaloneController());
   const applyRunSectionConversion = useCallback(result => {
     if (!result?.ok) return { ok: false, error: result?.error || 'The sections could not be separated.' };
     setLayoutHistoryError('');

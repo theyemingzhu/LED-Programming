@@ -1704,3 +1704,25 @@ was there; a click keeps it. Nothing is written: the try is a view laid over the
 - **A try on touch.** A phone has no pointing without pressing; a tap chooses, as before.
 
 **Open:** not seen on a real card.
+
+## 2026-12-29 - The piece itself is the control, and it stays lit
+
+**Topic:** Adrian asked for ten ways to make Studio much better, saw them drawn on his mandala and
+said to do all of them. These are the first two: one lit piece on every page, and touching it.
+
+**Decision:** A click on a strip, on Layout or on Patterns, selects it and opens its pattern, speed
+and brightness beside it (`PartPopover.jsx`). It starts at "Just this one"; "All 8" is one press
+away. The Adjust panel stays and edits the same record. Coming from Patterns, Layout is lit and in
+Arrange; the choice of mode a person made in Layout itself is not rewritten. The older Patterns page
+no longer opens for a piece with strips. In lit Arrange the IN and OUT labels are left out; Wiring
+shows them.
+
+**Rejected, with reasons:**
+- **Starting at "all of them".** A click that changes seven petals nobody touched is a surprise.
+- **Hiding "18 zones" when no card is connected.** The warning was often wrong instead: strips that
+  play the same look need no zone each. They are now joined layer by layer (`projectWiring.js`), and
+  the sentence shows only when the piece truly does not fit.
+- **Editing `PatternPreview.jsx` for the touch.** The layer lies over it (`PieceTouch.jsx`), so the
+  drawing of the lights is untouched.
+
+**Open:** the two pages do not yet draw the piece at exactly the same size and place.

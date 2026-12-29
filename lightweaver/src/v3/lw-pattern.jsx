@@ -203,6 +203,9 @@ import { WHOLE_PIECE, activeGrouping, findLayer, groupingsAreEmpty, groupingsFor
 import { columnLocked } from '../lib/compLock.js';
 import { editorGroupings } from '../lib/editorGroupings.js';
 import { legacyInspectorDefault } from '../lib/layoutSideTab.js';
+import { writeLayoutMode } from '../lib/layoutMode.js';
+import { keepPieceLit } from '../lib/litPiece.js';
+import { PieceTouch } from './PieceTouch.jsx';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -656,7 +659,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // chosen on one is what the other shows.
     const [rowSelection, setRowSelection] = useRowSelection(projectId, projectLifecycle.generation);
     const [ownerLayout] = useState(() => !legacyInspectorDefault(import.meta.env));
-    const carriesRows = Boolean(rowSelection && ((rowSelection.picked && rowSelection.refs.length) || (ownerLayout && rowSelection.by === 'layout')));
+    // An owner meets one Patterns page, whether Layout was opened before or not. A piece
+    // with no artwork yet, or one folded by the older Geometry choice, keeps its own page.
+    const carriesRows = Boolean((rowSelection && ((rowSelection.picked && rowSelection.refs.length) || (ownerLayout && rowSelection.by === 'layout')))
+      || (ownerLayout && strips.length > 0 && !currentProject?.layout?.starterPending && !symSettings?.enabled && !layoutSymmetry));
     const offeredRows = useMemo(() => (carriesRows ? { gpioColors: wiring?.outputs ? createGpioColors(wiring, strips) : null, layers } : null), [carriesRows, wiring, strips, layers]);
     const [arrangements, updateArrangements, savedArrangements] = useGroupings(projectId, strips, offeredRows);
     const arrangementIds = useMemo(() => arrangements.groupings.map(grouping => grouping.id), [arrangements]);
@@ -680,6 +686,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     useEffect(() => {
       if (active && offersComp && openArrangement) setRowSelection({ groupingId: openArrangement.id, refs: [layerRef(WHOLE_PIECE)], by: 'patterns' });
     }, [active, offersComp, openArrangement?.id, projectId, projectLifecycle.generation]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The piece is lit here; Layout, opened next, keeps it lit with the same rows selected.
+    useEffect(() => {
+      if (active && ownerLayout && layersMode) keepPieceLit(projectId, projectLifecycle.generation);
+    }, [active, ownerLayout, layersMode, projectId, projectLifecycle.generation]);
     // Comp edits use the same history on both pages. Layout's canvas handles
     // these shortcuts only while Layout is open.
     useEffect(() => {
@@ -1466,8 +1476,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         || (workspaceAssets.ready && getPatternById(savedDefaultPatternId))) &&
       !looksLikeFactoryProject,
     );
+    // On the rows of a comp the page shows what Layout shows and a card would play, so
+    // walking from one to the other never changes the picture.
     const savedGlobalLook = normalizeSectionVisualLook(
-      hasSavedDefaultPattern
+      hasSavedDefaultPattern || (ownerLayout && carriesRows && standaloneController?.defaultLook)
         ? standaloneController?.defaultLook
         : { ...(standaloneController?.defaultLook || {}), patternId: warmDefaultPatternId },
     );
@@ -1685,6 +1697,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compReacts = (Boolean(compId) && groupingReactsToSound(arrangements, compId)) || sectionsReact;
     const patternPreviewViewBox = fitPreviewViewBox(withTwinSegments(visiblePatternPreviewSegments, twins), viewBox);
     const lookArtSegments = useMemo(() => withTwinSegments(patternPreviewSegments, twins), [patternPreviewSegments, twins]);
+    const touchSegments = useMemo(() => withTwinSegments(visiblePatternPreviewSegments, twins).map(segment => {
+      // The other side of a mirrored strip answers for the strip it copies.
+      const twin = visiblePatternPreviewSegments.includes(segment) ? null : twins.find(strip => segment.id.startsWith(`${strip.id}:`));
+      return twin ? { ...segment, pixels: segment.pixels.map(pixel => ({ ...pixel, stripId: twin.twinOf })) } : segment;
+    }), [visiblePatternPreviewSegments, twins]);
     // A temporary test covers the whole card. Leave the ordinary renderer
     // and compFrame independent so its draft is ready when the test ends.
     const shiftPicture = active && !switchingCard && !cardBlackedOut && control.busy && colorOrderOpen
@@ -4718,20 +4735,25 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     }, [status, statusKind, splitCardNotice, obsoleteRestart, isPatternRecoveryConfirmFlow, patternCardGate, lookLoss, handoffUrl, onOpenLocalHandoff, projectId, sameTabPreviewCard, showFlashAction, hasPreviewFailureAction, previewFailure]);
 
     useEffect(() => {
-      if (!hardwareConfigurationIssue || stackInstallBlockerIds) {
+      if (!active || !hardwareConfigurationIssue || stackInstallBlockerIds) {
         dismissNoticeKey('hardware-configuration-warning');
-        return;
+        return undefined;
       }
+      const tooManyParts = compiledWiring?.errors?.length > 0 && compiledWiring.errors.every(error => error.code === 'zone-limit');
       publishNotice({
         key: 'hardware-configuration-warning',
         testId: 'hardware-configuration-warning',
         tone: 'error',
-        title: 'Hardware setup needs attention.',
-        body: `${hardwareConfigurationIssue} Patterns are still available, but Lightweaver will not send an unsafe setup to the card.`,
+        title: tooManyParts ? 'Too many parts for one card.' : 'Hardware setup needs attention.',
+        body: tooManyParts ? hardwareConfigurationIssue : `${hardwareConfigurationIssue} Patterns are still available, but Lightweaver will not send an unsafe setup to the card.`,
         source: 'pattern-hardware',
-        action: { label: 'Fix wiring', onSelect: () => { window.location.hash = '#screen=layout&mode=draw'; } },
+        action: tooManyParts
+          ? { label: 'Open the layers', onSelect: () => { writeLayoutMode(projectId, 'arrange'); window.location.hash = '#screen=layout'; } }
+          : { label: 'Fix wiring', onSelect: () => { window.location.hash = '#screen=layout&mode=draw'; } },
       });
-    }, [hardwareConfigurationIssue, stackInstallBlockerIds]);
+      // It speaks about this page's save, so it leaves with the page.
+      return () => dismissNoticeKey('hardware-configuration-warning');
+    }, [active, hardwareConfigurationIssue, stackInstallBlockerIds, compiledWiring, projectId]);
 
     useEffect(() => {
       if (!isPatternRecoveryConfirmFlow) {
@@ -5160,7 +5182,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           <button type="button" className="btn" onClick={openLookInLab}>Preview in Lab</button>
                         </div>
                       ) : visiblePatternPreviewSegments.length ? (
-                        <PatternPreview
+                        <PieceTouch
+                          enabled={Boolean(comp) && !shiftPicture && !handoffInvalid} segments={touchSegments} viewBox={patternPreviewViewBox}
+                          groupings={arrangements} groupingId={compId} refs={targetRefs} nameOf={nameOfRow} stripIds={stripIdList}
+                          playlist={standaloneController?.playlist} update={updateArrangements} lookOf={lookOnStrip} onSelect={selectRows}
+                        ><PatternPreview
                           key={previewKey}
                           strips={visiblePatternPreviewSegments}
                           previewOwner={previewOwner}
@@ -5196,7 +5222,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           onFrame={comp && active && connected && !switchingCard
                             ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}
-                        />
+                        /></PieceTouch>
                       ) : (
                         <p className="pm-preview-empty">Add LEDs in Layout to preview this piece.</p>
                       )}

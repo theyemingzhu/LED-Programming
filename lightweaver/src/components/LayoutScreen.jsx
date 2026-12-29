@@ -1,3 +1,4 @@
+import { takeLitPiece } from '../lib/litPiece.js';
 import { BackChevron } from './ui/BackChevron.jsx';
 import { readWallView, writeWallView } from '../lib/wallView.js';
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
@@ -521,7 +522,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     svgWireGeometry, svgWireSource, svgWireMessage, activateSvgWirePort, cancelSvgWire,
     chopStripAtEvent,
     // canvas + preview
-    showLight, toggleShowLight, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
+    showLight, toggleShowLight, enableLightPreview, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
@@ -581,6 +582,15 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     writeLocked(projectId, nextLocked);
     setModeStore({ key: projectKey(projectId), mode: nextMode, locked: nextLocked });
   };
+
+  // Coming from Patterns, the piece stays lit with the same rows selected, so Layout
+  // opens on Arrange. The mode it was left in is not rewritten, and a link that asks
+  // for a mode (Fix wiring) still gets it.
+  useEffect(() => {
+    if (!takeLitPiece(projectId, projectLifecycle.generation) || installerSetup || setupRoute.get('mode') || !strips.length) return;
+    enableLightPreview();
+    if (layersMode !== 'arrange') setModeStore({ key: projectKey(projectId), mode: 'arrange', locked: wiringLocked });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const beginFirstLedPicker = stripId => {
     selectStrip(stripId);
@@ -1572,7 +1582,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         </div>}
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
-        <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
+        <LayoutCanvas {...canvasProps} stageCard={showCard} quietWiring={!legacyDefault && layersMode === 'arrange'} showOnly={makeShow.stage === 'trying'}/>
         {makeShow.stage === 'choose' && makeShow.reading && (
           <MakeShow reading={makeShow.reading} strips={makeShow.strips} art={makeShow.art} start={makeShow.trying?.choice} existing={makeShow.existing}
                     onUse={makeShow.use} onClose={makeShow.closeChooser}/>
