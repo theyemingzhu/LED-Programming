@@ -35,7 +35,7 @@ import { getCardBridgeState, sendCardBridgeRequest } from '../../lib/cardBridge.
 import { ensureLiveStreamPermission, getLightsDirector } from '../../lib/lightsDirector.js';
 import { suspendLights } from '../../lib/lightsHold.js';
 import { connectCardTransport, fetchCardMutation, getActiveCardTransportAuthority, supportsExactCardWrites } from '../../lib/cardTransport.js';
-import { cardConnectionOptionsFor, cardHostToUrl, holdCountRestartRoute, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
+import { cardConnectionOptionsFor, cardHostToUrl, holdCountRestartRoute, isCountRestartCandidate, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
 import { prepareCardDeployment } from '../../lib/cardDeployment.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
@@ -837,7 +837,7 @@ export function StripDiscoveryPanel({
   const countRequested = useRef(false);
   const pendingCountRestart = useRef(null);
   const resumeCheck = useRef(null);
-  const noteSetupPlayback = (ready, source = cardLink) => {
+  const noteSetupPlayback = (ready, source = cardLink, selectionCurrent) => {
     if (!ready?.bootId || !cardId || ready.cardId !== cardId || source?.readiness?.cardId !== cardId
       || ready.projectId !== BENCH_PROJECT_ID) {
       throw new Error('The card did not confirm the temporary setup. Check it before counting.');
@@ -847,7 +847,7 @@ export function StripDiscoveryPanel({
     const setup = { ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
       projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint };
     pendingCountRestart.current = source.transport === 'direct' && setup.before !== setup.bootId
-      ? { source, setup, until: performance.now() + 12000 } : null;
+      ? { source, setup, selectionCurrent, until: performance.now() + 12000 } : null;
     setCountSetup(setup);
     setQuestionPause('');
   };
@@ -1020,15 +1020,26 @@ export function StripDiscoveryPanel({
   // ui-repair B2: a reload mid-run used to lose everything while the card kept
   // playing the bench setup. The session is plain serializable data by design,
   // so every question phase is persisted verbatim and offered back on the next
-  // visit. Completion clears it.
-  useEffect(() => {
-    if (!session) return;
+  // visit. Commit before paint so a reload at the first question saves it too.
+  useLayoutEffect(() => {
+    if (!session || !countSetup || currentCardSwitch()) return;
+    if (!countMatches || measuredCardId !== countSetup.cardId || bootId !== countSetup.bootId) {
+      // The installer can confirm playback one read ahead of the shared link.
+      // Only its own first question can use that proof, solely for local storage.
+      const pending = pendingCountRestart.current;
+      if (session.phase !== 'probe' || pending?.setup !== countSetup || pending.until <= performance.now()
+        || !pending.selectionCurrent?.() || discoveryCardId(pending.source) !== countSetup.cardId) return;
+      const live = getCardLinkState();
+      const before = discoveryTarget(pending.source);
+      if (!(before && before === discoveryTarget(live))
+        && !isCountRestartCandidate(live, pending.source, countSetup.bootId)) return;
+    }
     if (session.phase === 'done') {
       clearDiscoveryRun(measuredCardId);
       return;
     }
-    writeDiscoveryRun({ cardId: measuredCardId, host, session: { ...session, countSetup }, channelProof });
-  }, [session, channelProof, host, measuredCardId, countSetup]);
+    writeDiscoveryRun({ cardId: countSetup.cardId, host, session: { ...session, countSetup }, channelProof });
+  }, [session, channelProof, host, measuredCardId, countSetup, countMatches, bootId]);
 
   const resumeId = interruptedRun?.cardId || '';
   const resumeControl = useEditorController(resumeId);
@@ -1305,7 +1316,7 @@ export function StripDiscoveryPanel({
           source: link, bench: selectedBench, readLink: getCardLinkState, selected: selectionCurrent,
           read: readCardStatusEnvelope, report: reportCardStatusEnvelope,
         }),
-        onPlaybackReady: ready => noteSetupPlayback(ready, link),
+        onPlaybackReady: ready => noteSetupPlayback(ready, link, selectionCurrent),
         flowId: flowIdRef.current,
         initial: true,
         transport: link.transport,

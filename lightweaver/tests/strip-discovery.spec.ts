@@ -1422,13 +1422,32 @@ test.describe('a reload mid-discovery (ui-repair B2)', () => {
   test('Start over discards the stored run and returns a clean port picker', async ({ page }) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
+    // Snapshot the first commit, before waiting for visibility can mask a late save.
+    const firstProbe = await page.evaluateHandle(id => {
+      const snapshot = { run: null as string | null };
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="discovery-probe"]')) return;
+        observer.disconnect();
+        snapshot.run = localStorage.getItem('lw_discovery_run_v1:' + id);
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return snapshot;
+    }, CARD_ID);
     await startDiscoveryOnGpio16(page);
     await expect(page.getByTestId('discovery-probe')).toBeVisible({ timeout: 15000 });
 
     expect(card.booted).toBe(true);
+    const installed = readyStatus(card.applied, card.reboots);
+    expect(JSON.parse((await firstProbe.jsonValue()).run || 'null')).toMatchObject({
+      cardId: CARD_ID,
+      session: { phase: 'probe', activePin: 16, countSetup: {
+        cardId: CARD_ID, bootId: installed.bootId,
+        projectRevision: installed.projectRevision, projectFingerprint: installed.projectFingerprint,
+      } },
+    });
     await page.reload({ waitUntil: 'domcontentloaded' });
     // The page restarted. The card still has the exact counting boot and project.
-    await dispatchBlankCard(page, { installed: readyStatus(card.applied, card.reboots) });
+    await dispatchBlankCard(page, { installed });
     await expect(page.getByTestId('discovery-resume')).toBeVisible();
     await page.getByTestId('discovery-resume-discard').click();
     await expect(page.getByTestId('discovery-resume')).toHaveCount(0);

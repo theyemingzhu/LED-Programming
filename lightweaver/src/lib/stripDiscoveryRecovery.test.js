@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
+import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, isCountRestartCandidate, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
 import { createCardLink, captureCardStatusRecheck, initialCardLinkState, reduceCardLink } from './cardLink.js';
 import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { countSetupMatches, discoveryTarget, readCountInstallStatus, sameCountSetup } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
+import { advance, createStripDiscoverySession } from './stripDiscovery.js';
+import { clearDiscoveryRun, discoveryCardId, readDiscoveryRun, writeDiscoveryRun } from './stripDiscoveryStore.js';
 
 const cardId = 'lw-d15c0ae00001';
 const identity = { ok: true, app: 'Lightweaver', cardId, provisioningContractVersion: 1,
@@ -34,6 +36,67 @@ test('a restart can replace a local name only with the same verified station add
       .map(change => ({ readiness: { ...selected.readiness, ...change } }))]) {
     assert.equal(sameCountingRoute({ ...selected, ...change }, route), false);
   }
+});
+
+test('the first visible probe survives a reload while the shared link still needs its second boot read', t => {
+  const previous = globalThis.window;
+  const values = new Map();
+  globalThis.window = { localStorage: {
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key),
+  } };
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const panel = readFileSync(new URL('../components/card/StripDiscoveryPanel.jsx', import.meta.url), 'utf8');
+  const persist = panel.slice(panel.indexOf('// ui-repair B2: a reload'), panel.indexOf('const resumeId ='));
+  const host = 'lightweaver.local';
+  const card = { id: cardId, pickerSelectionId: 'selected' };
+  const observe = (state, readiness) => reduceCardLink(state,
+    { type: 'direct-status', connected: true, host, card, expectedCard: card, readiness });
+  const source = observe(initialCardLinkState(host), blank);
+  const ready = { ...restored, outputs: [{ pin: 16, pixels: 256 }] };
+  const candidate = observe(source, ready);
+  const confirmed = observe(candidate, ready);
+  const countSetup = { ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
+    projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint };
+  const pending = { source, setup: countSetup, until: 12000, selectionCurrent: () => true };
+  const session = advance(createStripDiscoverySession({
+    portRoles: [{ pin: 16, role: 'strip' }], benchLayout: [{ pin: 16, count: 256 }],
+  }), { type: 'bench-installed', focusPin: 16 });
+  const paint = (link, overrides = {}) => {
+    // A reload may happen before any passive effect gets to run.
+    const deps = { useLayoutEffect: effect => effect(), useEffect: () => {}, getCardLinkState: () => link,
+      currentCardSwitch: () => false, performance: { now: () => 1 }, host, session, countSetup, channelProof: { stage: 'first' },
+      pendingCountRestart: { current: pending }, measuredCardId: discoveryCardId(link), bootId: link.readiness?.bootId || '',
+      countMatches: countSetupMatches(link, countSetup, session.benchLayout),
+      discoveryCardId, discoveryTarget, isCountRestartCandidate, writeDiscoveryRun, clearDiscoveryRun, ...overrides };
+    new Function(...Object.keys(deps), persist)(...Object.values(deps));
+  };
+  assert.equal(discoveryCardId(candidate), '');
+  assert.equal(discoveryTarget(candidate), '');
+  paint(candidate);
+  const run = readDiscoveryRun(cardId);
+  assert.equal(run?.session.phase, 'probe');
+  assert.equal(run.session.activePin, 16);
+  assert.equal(run.session.countSetup.bootId, ready.bootId);
+  assert.equal(countSetupMatches(candidate, countSetup, session.benchLayout), false);
+  assert.equal(countSetupMatches(confirmed, countSetup, session.benchLayout), true);
+  const saved = new Map(values);
+  for (const change of [{ candidateBootId: 'different' }, { rivalBootId: 'other' }, { card: { id: 'lw-d15c0ae00002' } },
+    { expectedCard: { ...card, pickerSelectionId: 'new' } }, { disconnectGeneration: 9 }]) {
+    paint({ ...candidate, ...change }, { channelProof: { stage: 'skipped' } });
+  }
+  paint(candidate, { pendingCountRestart: { current: null }, channelProof: { stage: 'skipped' } });
+  paint(candidate, { pendingCountRestart: { current: { ...pending, selectionCurrent: () => false } },
+    channelProof: { stage: 'changed selection before paint' } });
+  paint(candidate, { performance: { now: () => pending.until }, channelProof: { stage: 'skipped' } });
+  paint(candidate, { currentCardSwitch: () => true, channelProof: { stage: 'skipped' } });
+  paint(candidate, { countSetup: { ...countSetup, bootId: 'stale' } });
+  paint(candidate, { session: { ...session, phase: 'done' } });
+  paint(confirmed, { countSetup: { ...countSetup, bootId: 'stale' }, session: { ...session, phase: 'done' } });
+  assert.deepEqual(values, saved);
+  paint(confirmed, { session: { ...session, phase: 'done' } });
+  assert.equal(readDiscoveryRun(cardId), null);
+  paint(source);
+  assert.equal(readDiscoveryRun(cardId)?.session.countSetup.bootId, ready.bootId);
 });
 
 test('an installer proof waiting for the shared boot pair keeps the slower station ahead of the setup hotspot', async t => {
