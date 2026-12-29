@@ -26,13 +26,20 @@ export function pendingLayoutBackup(link) {
 // one just proved by firmware-info. Leave newer readings and boots alone.
 function canRefreshPatternSave(save, before, link, status) {
   const live = link.readiness;
+  // Before the first layout, the reported head can mirror the installed
+  // fingerprint. Both independent reads must prove the new config below.
+  // The layout reader still has to confirm the store is actually empty.
+  const movedFingerprint = before?.projectHead === before?.projectFingerprint
+    && /^[a-f0-9]{16,64}$/.test(before?.projectFingerprint)
+    && status.projectHead === status.projectFingerprint && /^[a-f0-9]{64}$/.test(status.projectFingerprint)
+    && !(link.layoutBackup?.cardId === status.cardId && link.layoutBackup.bootId === status.bootId);
   if (!save.current() || !samePatternSaveTarget(save.link, before, link) || !isCardTransportConnected(link)
     || link.expectedCard?.id !== status.cardId || link.requiresStableRevalidation || link.handoffCorrelation
     || !classifyCardReadiness(live, { expectedCard: link.expectedCard }).connected
     || live.hasCandidate || live.wiringProbation?.active || wifiJoinPending(live.wifi) || activeCardUpdateState(live.firmwareUpdate)
     || !before.projectFingerprint || !Number.isSafeInteger(before.projectRevision)
     || live.projectFingerprint !== before.projectFingerprint || live.projectRevision !== before.projectRevision
-    || live.projectHead !== before.projectHead || status.projectHead !== before.projectHead
+    || live.projectHead !== before.projectHead || (status.projectHead !== before.projectHead && !movedFingerprint)
     || !['cardId', 'bootId', 'firmwareVersion', 'buildId', 'projectId']
       .every(key => status[key] === before[key] && status[key] === save.evidence?.[key])
     || status.projectRevision !== save.evidence.projectRevision || status.projectFingerprint !== save.evidence.projectFingerprint

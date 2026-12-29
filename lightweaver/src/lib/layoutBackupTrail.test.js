@@ -8,7 +8,8 @@ import { createProjectEnvelope } from './projectRepository.js';
 import { layoutBackupFromProject, readCardLayoutBackup } from './cardLayoutBackup.js';
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 import { createTransportAuthority } from './cardTransport.js';
-import { persistCardIdentity } from './cardIdentity.js';
+import { normalizeCardProjectEvidence, persistCardIdentity } from './cardIdentity.js';
+import { reduceCardLink } from './cardLink.js';
 
 // Use the same shared read as Patterns, including a read begun by another
 // consumer before the verified configuration receipt arrives.
@@ -251,16 +252,25 @@ test('a report for another host, selection, or installation cannot request a gra
 
 // Until a layout exists, some cards report their config fingerprint as the
 // project head. Installing revision zero changes this value on the same boot.
-async function firstLayout(t, exact, occupied = false) {
+async function firstLayout(t, exact, occupied = false, pending = '') {
   const storage = temporaryStorage(t);
   persistCardIdentity({ id: cardId, exactWritesRequired: exact }, { storage });
   const fp = '0123456789abcdef'.repeat(4);
   const previous = { ...config, cardId, bootId, projectHead: 'f'.repeat(32), projectFingerprint: 'f'.repeat(32),
+    ok: true, app: 'Lightweaver', provisioningContractVersion: 1, buildId: 'practice', buildNumber: 3500,
+    firmwareVersion: '1.9.1', knownGoodProject: true, commandReady: true, playbackReady: true, outputReady: true,
+    runtimePhase: 'ready', uptimeMs: 60000,
     capabilities: { ownerNoTouch: 1, ...(exact && { exactWrites: { version: 1 } }) } };
   const after = { ...previous, projectHead: fp, projectFingerprint: fp, projectRevision: 0,
     knownGoodProject: true, commandReady: true };
-  const live = { card: { id: cardId }, host: 'offline.invalid', state: 'connected-direct', transport: 'direct',
+  if (pending === 'existing head') previous.projectHead = 'a'.repeat(64);
+  if (pending === 'foreign head') after.projectHead = 'd'.repeat(64);
+  const evidence = normalizeCardProjectEvidence(after);
+  if (pending === 'unverified') evidence.projectRevision++;
+  let live = { card: { id: cardId }, expectedCard: { id: cardId, exactWritesRequired: exact },
+    host: 'offline.invalid', state: 'connected-direct', transport: 'direct',
     operationGeneration: 3, validatedBootId: bootId, disconnectGeneration: 1, readiness: previous };
+  if (pending === 'prior layout') live.layoutBackup = { cardId, bootId, verifiedHead: previous.projectHead };
   const requests = [], chunks = [];
   const authority = createTransportAuthority({ host: live.host, status: previous, card: live.card, transport: 'direct-lna',
     link: { getState: () => live },
@@ -282,13 +292,41 @@ async function firstLayout(t, exact, occupied = false) {
         : step === 'read' ? JSON.parse(Buffer.concat(chunks).toString()) : { ok: true };
       return { ok: true, status: 200, json: async () => result };
     } });
-  live.readiness = after;
+  // A pattern save can report "applied" without rebooting. The independent
+  // firmware-info and status reads can then beat the next shared link poll.
+  const sameBootSave = pending ? { link: live, evidence, current: () => pending !== 'superseded' } : null;
+  if (!pending) live.readiness = after;
   const result = await pickup().saveCardBackupAfterInstall({
     project: { ...createDefaultProject(), id: projectId }, host: live.host, previousStatus: previous,
-    prepared: { cardId, config: after }, linkState: () => live, getAuthority: () => authority, publish: () => {},
+    prepared: { cardId, config: after }, linkState: () => live, getAuthority: () => authority,
+    sameBootSave, publish: event => { live = reduceCardLink(live, event); },
   });
-  return { result, requests };
+  return { result, requests, live };
 }
+
+test('a verified same-boot Patterns save commits its first layout before the next status poll', async t => {
+  const { result, requests, live } = await firstLayout(t, true, false, 'applied');
+  assert.equal(result.ok, true, result.reason + ' after ' + requests.join(', '));
+  assert.match(result.verifiedHead, /^[a-f0-9]{64}$/);
+  assert.equal(live.readiness.projectHead, result.verifiedHead);
+  assert.deepEqual(requests.filter(step => step !== 'chunk'),
+    ['status', 'capability', 'list', 'preflight', 'begin', 'commit', 'read']);
+});
+
+test('a delayed status cannot replace another head, disputed receipt or superseded Patterns save', async t => {
+  for (const fault of ['prior layout', 'existing head', 'foreign head', 'unverified', 'superseded']) {
+    const { result, requests, live } = await firstLayout(t, true, false, fault);
+    assert.equal(result.ok, false, fault);
+    assert.equal(live.readiness.projectRevision, config.projectRevision, fault);
+    assert.deepEqual(requests, ['status'], fault);
+  }
+});
+
+test('a verified config before the next poll cannot replace an occupied layout store', async t => {
+  const { result, requests } = await firstLayout(t, true, true, 'applied');
+  assert.equal(result.ok, false);
+  assert.deepEqual(requests, ['status', 'capability', 'list']);
+});
 
 for (const exact of [false, true]) {
   test('first layout after revision 0 replaces only an independently empty store, exact=' + exact, async t => {

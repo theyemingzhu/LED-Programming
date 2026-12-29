@@ -202,8 +202,15 @@ test('Patterns refreshes an unchanged boot from the backup status before the nex
   assert.equal(checks(), 1);
 });
 
-async function controlledPatternSave(cardId) {
+async function controlledPatternSave(cardId, firstLayout = false) {
   const { opts, link, after, verifiedHead } = patternSave();
+  if (firstLayout) {
+    const fingerprint = 'b'.repeat(64);
+    link.readiness.projectHead = link.readiness.projectFingerprint = 'f'.repeat(32);
+    Object.assign(opts.prepared.config, { projectFingerprint: fingerprint, projectRevision: 0 });
+    Object.assign(after, { projectFingerprint: fingerprint, projectHead: fingerprint, projectRevision: 0 });
+    Object.assign(opts.sameBootSave.evidence, after);
+  }
   const free = { active: false, busy: false, generation: 0, expiresInMs: 0 };
   const own = { ...free, active: true, generation: 1, expiresInMs: 15000 };
   opts.prepared.cardId = link.card.id = cardId;
@@ -254,6 +261,17 @@ test('a same-boot Patterns save keeps the accepted configuration grant for the i
   assert.equal(result.ok, true, result.reason);
   assert.equal(cardControlGeneration(cardId), f.generation);
   assert.deepEqual(f.reads, ['allowed']);
+  assert.equal(f.writes(), 1);
+  assert.deepEqual(f.paths, ['/api/controller', '/api/config', '/api/owner/capability', '/api/status']);
+});
+
+test('the same controller follows the confirmed fingerprint to the first layout without a second claim', async () => {
+  const cardId = 'lw-aabbccdde005';
+  const f = await controlledPatternSave(cardId, true);
+  const result = await saveInstalledLayoutBackup(f.opts);
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(f.opts.linkState().readiness.projectHead, result.verifiedHead);
+  assert.equal(cardControlGeneration(cardId), f.generation);
   assert.equal(f.writes(), 1);
   assert.deepEqual(f.paths, ['/api/controller', '/api/config', '/api/owner/capability', '/api/status']);
 });
