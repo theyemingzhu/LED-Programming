@@ -9,6 +9,25 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### First use and save receipts · 28 Dec, 21:02 PST · active
+
+Studio 3524, firmware 1.9.1 build 3500. On the first returning Chrome open
+both Wi-Fi cards connected. Tree accepted Plasma in 239 ms and Mandala Test
+accepted Aurora in 530 ms. Both verified playback and the offline layout
+after saving. Both incorrectly showed “That tap was not sent to the card.”
+while restarting. No recovery press was needed. Guest search failed twice
+after Allow. A new visitor may know only the last four characters of the
+card ID. Show how to use them before waiting for the generic names.
+
+In #904 the short library check now holds the reboot reply, polls while
+the old boot reports the accepted save and watches for a transient refusal.
+It caught the warning in 29 seconds. The repair completed two saves and
+reopened the correct look. The earlier 12-minute rehearsal verified five
+saves and group play but missed this warning. Check for a competing stream
+after a group command as well as before it. Next, repeat with a fresh Guest
+and five changes on the real pair after public release. Keep the original
+Tree file separate from its playback copy. No visual result is available.
+
 ### Group after separate saves · 28 Dec, 20:33 PST · active
 
 PR #898 merged at `2d7fe651`. Hardware retest is still open.

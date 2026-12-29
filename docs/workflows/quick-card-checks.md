@@ -23,6 +23,9 @@ node --test --test-concurrency=1 --test-name-pattern="lost 40 s renewal|missed r
 | Failure | First browser reproduction in `lightweaver/tests/` |
 | --- | --- |
 | No card offered on either route | `cards-bar.spec.ts` Guest opens the offline piece, and `find-card-one-screen.spec.ts` a protected card explains why USB cannot interrupt controller-held |
+| New Guest waits on the generic name | `cards-bar.spec.ts` a new worker can verify an ID from Wi-Fi or firmware before starting a search. Check the full ID before connecting. |
+| A stored look reports a refused tap | Use `quick library` to hold the reboot reply during a foreground status check. Check the whole interval, including the time before the final save badge. |
+| Another source covers the selected look | Run `node --test src/lib/placeSession.test.js` in `lightweaver/`. Check the fresh output after the reply, including an installed look and a late solo reply. |
 | Preview shown, backup missing | `journey-direct-preview.spec.ts` delivered without zone reads |
 | Preview restarts before saving | `comp-follow-recovery.spec.ts` one lost permission reply |
 | A background editor sends again | `card-controller.spec.ts` a named stream in another browser |
