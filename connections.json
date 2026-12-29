@@ -1,5 +1,6 @@
 {
   "project": "led",
+  "readBoundary": "public",
   "neighbours": ["art", "mandala"],
-  "pages": ["docs/*.md"]
+  "pages": ["docs/*.md", "docs/superpowers/plans/*.md"]
 }

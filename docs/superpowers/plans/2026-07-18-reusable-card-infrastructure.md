@@ -1,3 +1,17 @@
+---
+title: "Plan for installations with more than one card"
+kg:
+  id: led:reusable-cards
+  type: document
+  status: active
+  audience: public
+  relations:
+    supersedes:
+      - led:hardware-foundation
+      - led:hardware-installation
+      - led:hardware-workspace
+---
+
 # Reusable Card Infrastructure Implementation Plan
 
 > **Execution status:** Reference plan for Phase 3 of the [release-first roadmap](../../roadmap.md#phase-3-add-reusable-infrastructure-one-module-at-a-time). It is not required for the current release and must not be executed end to end. When a roadmap start condition becomes true, extract that module into a fresh narrow plan against current `main` rather than starting these task numbers directly.
