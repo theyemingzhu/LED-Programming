@@ -764,15 +764,11 @@ for (const screen of ['Patterns', 'Layout']) test(screen + ' stopped preview hol
   }
   const whole = page.getByTestId('comp-cell-c2-whole');
   if (layout) {
-    // Layout's Swatches panel edits the selection in Layers. A grid cell
-    // alone only targets the Patterns picker and leaves Fire focused.
+    // One selection: the cell chosen in the grid is the row chosen in Layers.
     const layer = page.getByTestId('layers-whole-piece');
     await whole.click();
-    await page.getByTestId('pattern-swatch-fire').click();
-    await expect(page.getByTestId('pattern-focus-hint')).toContainText('Preview only · Drag it onto a layer');
-    await expect(whole).toHaveAttribute('data-swatch-id', 'plasma');
-    await layer.getByText('Whole piece', { exact: true }).click();
     await expect(layer).toHaveAttribute('aria-pressed', 'true');
+    await expect(whole).toHaveAttribute('data-swatch-id', 'plasma');
     await expect(page.getByTestId('pattern-focus-hint')).toHaveCount(0);
   } else await whole.click();
   const quietMs = 6_500;

@@ -275,6 +275,7 @@ const fillsOf = (page: any, stripIds: string[]) => page.locator(stripIds.map(id 
 
 async function dragTo(page: any, from: any, to: any, { alt = false } = {}) {
   await from.scrollIntoViewIfNeeded(); // the Overlays panel scrolls
+  await to.scrollIntoViewIfNeeded(); // the tree of Layers scrolls on a short screen
   const a = await from.boundingBox();
   const b = await to.boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -369,6 +370,7 @@ test('the On checklist moves an overlay onto two layers and back onto everything
 // drag that only worked while the pointer happened to cross other swatches on
 // its way (the bug PR 653's panel changes exposed) fails here.
 async function quickDragTo(page: any, from: any, to: any, { alt = false } = {}) {
+  await to.scrollIntoViewIfNeeded(); // the tree of Layers scrolls on a short screen
   const a = await from.boundingBox();
   const b = await to.boundingBox();
   const off = { x: a.x + a.width / 2, y: a.y - 10 };

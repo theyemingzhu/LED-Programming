@@ -192,13 +192,17 @@ import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { earlierLooks, lookToComp } from '../lib/lookToComp.js';
 import { CompShelf, compPreviewSegments, openComp, playingComps } from './lw-pattern-comps.jsx';
 import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
+import { IdeasPanel, PatternTabs, YoursShelf } from './patterns-tabs.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
-import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
-import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
-import { WHOLE_ROW, gridLayerRows, layerCell, patternRowOf } from '../lib/compGrid.js';
-import { activeGrouping, groupingsForProject, swatchOf } from '../lib/groupings.js';
+import { setRowSelection, useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
+import { carryLooks, ownSwatchIdOf, playOnRows, readAdjust, rowsInWords, shortSwatchName } from '../lib/adjust.js';
+import { activeColumnId, columnView, columnsOf } from '../lib/compColumns.js';
+import { WHOLE_ROW, gridLayerRows } from '../lib/compGrid.js';
+import { WHOLE_PIECE, activeGrouping, findLayer, groupingsAreEmpty, groupingsForProject, layerRef, parseRef, swatchOf } from '../lib/groupings.js';
 import { columnLocked } from '../lib/compLock.js';
+import { editorGroupings } from '../lib/editorGroupings.js';
+import { legacyInspectorDefault } from '../lib/layoutSideTab.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -605,6 +609,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       projectLifecycle,
       layoutHasLights,
       strips,
+      layoutLayers: layers,
+      updateLayoutGroupings,
       selectStrip,
       hidden,
       setStrips,
@@ -643,7 +649,15 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       flushProjectAutosave,
     } = useProject();
     // Comps: Layout arrangements played from the playlist, by reference.
-    const [arrangements, updateArrangements] = useGroupings(projectId, strips);
+    // Rows picked in Layout stay picked here, also when the piece has no comp yet:
+    // the page then shows the rows Layout offers, and the first pattern makes the comp.
+    // Once an owner has had Layout open the two pages stay on those rows, so what is
+    // chosen on one is what the other shows.
+    const rowSelection = useRowSelection();
+    const [ownerLayout] = useState(() => !legacyInspectorDefault(import.meta.env));
+    const carriesRows = Boolean(rowSelection && ((rowSelection.picked && rowSelection.refs.length) || (ownerLayout && rowSelection.by === 'layout')));
+    const offeredRows = useMemo(() => (carriesRows ? { gpioColors: wiring?.outputs ? createGpioColors(wiring, strips) : null, layers } : null), [carriesRows, wiring, strips, layers]);
+    const [arrangements, updateArrangements, savedArrangements] = useGroupings(projectId, strips, offeredRows);
     const arrangementIds = useMemo(() => arrangements.groupings.map(grouping => grouping.id), [arrangements]);
     // The comp this page fills is the arrangement open in Layout, whenever it has
     // layers: the same record, so the two pages show one comp. With no layers the
@@ -657,7 +671,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const editingLayoutSection = layoutReturnStrip && projectSectionTargets.some(
       target => target.kind === 'section' && target.id === layoutReturnTargetId,
     );
-    const layersMode = layerRows.length > 0 && !editingLayoutSection;
+    // Ideas plays on the rows of a comp, so opening it leaves a section edit.
+    const paneTab = roomTab === 'ideas' ? roomTab : '';
+    const layersMode = layerRows.length > 0 && (!editingLayoutSection || Boolean(paneTab));
+    // A piece with no comp yet offers its rows here, as Layout does; the first change makes the comp.
+    const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
+    useEffect(() => {
+      if (active && offersComp && openArrangement) setRowSelection({ groupingId: openArrangement.id, refs: [layerRef(WHOLE_PIECE)], by: 'patterns' });
+    }, [active, offersComp, openArrangement?.id]); // eslint-disable-line react-hooks/exhaustive-deps
     // Comp edits use the same history on both pages. Layout's canvas handles
     // these shortcuts only while Layout is open.
     useEffect(() => {
@@ -687,24 +708,42 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setCompPreviewError(error);
     }, []);
     const openColumnId = openArrangement ? activeColumnId(openArrangement) : null;
-    const patternTarget = usePatternTarget();
-    // A pattern goes on the whole piece unless a row of the comps sheet is chosen here.
-    const targetRow = !layerRows.length ? null
-      : layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || WHOLE_ROW;
-    useEffect(() => { if (active && layersMode) setPatternTarget({ groupingId: compId, columnId: openColumnId, layerId: WHOLE_ROW.id }); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => {
-      if (layersMode && targetRow && !(patternTarget?.groupingId === compId && patternTarget.layerId === targetRow.id)) {
-        setPatternTarget({ groupingId: compId, columnId: openColumnId, layerId: targetRow.id });
-      }
-    }, [layersMode, targetRow?.id, compId, openColumnId, patternTarget?.groupingId, patternTarget?.layerId]); // eslint-disable-line react-hooks/exhaustive-deps
-    const targetCell = useMemo(() => (layersMode && targetRow
-      ? layerCell(columnView(arrangements, compId, openColumnId), targetRow) : null), [arrangements, layersMode, targetRow, compId, openColumnId]);
-    const targetSwatchId = targetCell && (targetCell.kind === 'look' || targetCell.kind === 'off') ? targetCell.swatchId : '';
+    // A pattern goes on the rows selected here or in Layout (one selection, both
+    // pages), and on the whole piece while nothing is selected.
+    const targetRefs = useMemo(() => {
+      if (!layersMode) return [];
+      const known = rowSelection?.groupingId === compId ? rowSelection.refs.filter(ref => {
+        const row = parseRef(ref);
+        return row?.type === 'strip' ? strips.some(strip => strip.id === row.id) : row && (row.id === WHOLE_PIECE || findLayer(openArrangement, row.id));
+      }) : [];
+      return known.length ? known : [layerRef(WHOLE_PIECE)];
+    }, [layersMode, rowSelection, compId, openArrangement, strips]);
+    const selectRows = refs => setRowSelection({ groupingId: compId, refs, by: 'patterns' });
+    const nameOfRow = ref => {
+      const row = parseRef(ref);
+      if (row?.type === 'strip') return strips.find(strip => strip.id === row.id)?.name || row.id;
+      return row?.id === WHOLE_PIECE ? WHOLE_ROW.name : findLayer(openArrangement, row?.id)?.name || '';
+    };
+    const targetName = !layersMode ? '' : targetRefs.length === 1 ? nameOfRow(targetRefs[0]) : rowsInWords(targetRefs);
+    // The selection as one thing. Its id changes with any row in it, so a pattern
+    // press that has to wait can tell that something else was selected since.
+    const targetRow = layersMode ? { id: targetRefs.join(' ') } : null;
+    const stripIdList = useMemo(() => strips.map(strip => strip.id), [strips]);
+    // The one swatch the selected rows play, else none: that tile is marked.
+    const targetSwatchId = useMemo(() => {
+      if (!layersMode) return '';
+      const rows = targetRefs.map(ref => ownSwatchIdOf(openArrangement, ref));
+      if (rows.every(id => id === rows[0])) return rows[0] || (targetRefs[0] === layerRef(WHOLE_PIECE) ? '' : readAdjust(arrangements, compId, targetRefs, { stripIds: stripIdList }).swatchIds[0] || '');
+      return '';
+    }, [layersMode, targetRefs, openArrangement, arrangements, compId, stripIdList]);
     const targetPatternId = targetSwatchId ? swatchOf(arrangements, targetSwatchId)?.patternId || '' : '';
     const compNameOpen = openArrangement ? (columnsOf(openArrangement).find(column => column.id === openColumnId)?.name || openArrangement.name) : '';
     const compSpine = useMemo(() => (layersMode ? spineColours(arrangements, columnView(arrangements, compId, openColumnId), layerRows) : []),
       [arrangements, layersMode, layerRows, compId, openColumnId]);
-    const targetLayerColour = useMemo(() => (targetRow ? layerChips(openArrangement, strips, null).get(targetRow.id)?.colour : null), [openArrangement, targetRow, strips]);
+    const targetLayerColour = useMemo(() => {
+      const row = targetRefs.length === 1 ? parseRef(targetRefs[0]) : null;
+      return row?.type === 'layer' ? layerChips(openArrangement, strips, null).get(row.id)?.colour : null;
+    }, [openArrangement, targetRefs, strips]);
     const [starOnly, setStarOnly] = useState(false);
     const compStripName = id => strips.find(strip => strip.id === id)?.name || id;
     // Drawn wherever the piece is drawn here; the lights and the card never count them.
@@ -1480,6 +1519,23 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       () => sectionTargets.map(target => ({ ...target, look: resolveDraftTargetLook(target) })),
       [resolveDraftTargetLook, sectionTargets],
     );
+    const lookOnStrip = stripId => effectiveSectionTargets.find(target => target.kind === 'section' && target.stripId === stripId)?.look || draftDefaultLook;
+    // Looks tried here before the piece had a comp move onto its first one, so
+    // Layout shows them too: on the way to Layout, and on coming back from it.
+    const carryDrafts = () => {
+      if (!ownerLayout || editingSavedLook || editingLayoutSection || currentProject?.layout?.starterPending
+        || !Object.keys(draftLooks).length || !groupingsAreEmpty(savedArrangements)) return;
+      const view = { gpioColors: compsGpioColors, layers };
+      const rows = editorGroupings(savedArrangements, strips, view.gpioColors, view.layers);
+      if (!gridLayerRows(activeGrouping(rows)).length) return;
+      updateLayoutGroupings(carryLooks(rows, activeGrouping(rows).id, stripIdList, lookOnStrip));
+      writeProjectStackDraft(projectId, activeLookId, { draftLooks: {}, mixName, selectedTargetId, previewChecks: {} });
+      setDraftLooks({});
+    };
+    const carryDraftsRef = useRef(null);
+    carryDraftsRef.current = carryDrafts;
+    useEffect(() => { if (carriesRows && layersMode) carryDraftsRef.current(); }, [carriesRows, layersMode, draftLooks]);
+    useEffect(() => () => { if (/screen=layout\b/.test(window.location.hash)) carryDraftsRef.current(); }, []);
     const uniformSectionLook = (() => {
       const sectionLooks = effectiveSectionTargets.filter(target => target.kind === 'section').map(target => target.look);
       return sectionLooks.length && sectionLooks.every(value => JSON.stringify(value) === JSON.stringify(sectionLooks[0]))
@@ -4111,8 +4167,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       });
       return true;
     };
-    // A click on a tile fills the selected cell of the open comp: the same write
-    // as dropping a swatch on that cell in the comps sheet. Anything that cannot
+    // A click on a tile fills every selected row of the open comp: the same write
+    // as Layout's Swatches panel. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
     const pickTile = (p, event, handoff = false) => {
       const trusted = event?.isTrusted === true;
@@ -4125,16 +4181,15 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setPreviewRetry(value => value + 1);
         return;
       }
-      if (layersMode && targetRow && tileFitsCell(p)) {
+      if (targetRow && tileFitsCell(p)) {
         const observe = previous => {
           compAction.current?.finish('cancelled', 'superseded');
           compAction.current = trusted ? beginCompAction(cardLink, projectId, p.id, previous, !pieceIsOurs && !pieceHasLook) : null;
         };
-        const apply = current => setCellLook(current, compId, openColumnId,
-          patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true });
+        const apply = current => playOnRows(current, compId, targetRefs, p.id);
         // Only a true no-op may audition the open comp. Bringing a covered
         // row forward or turning one back on is still a real edit.
-        if (trusted && targetCell?.kind === 'look' && targetCell.swatchId === p.id && targetPatternId === p.id
+        if (trusted && targetSwatchId === p.id
           && !columnLocked(openArrangement, openColumnId)
           && JSON.stringify(groupingsForProject(apply(arrangements), strips)) === JSON.stringify(groupingsForProject(arrangements, strips))) {
           observe(null);
@@ -4150,6 +4205,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       if (!trusted || !tryStarterPattern(p)) selectCard(p, { trustedTile: trusted });
     };
+
+    const targetPlace = targetRefs.length === 1 && targetRefs[0] === layerRef(WHOLE_PIECE) ? 'the whole piece' : targetName;
 
     // The pattern in the large picture, and the one before or after it in the library.
     const playingId = layersMode ? targetPatternId : selId;
@@ -4844,7 +4901,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
                 {layersMode
-                  ? <PatternsTarget compName={compNameOpen} layerName={targetRow?.name} layerColour={targetLayerColour} spine={compSpine}/>
+                  ? <PatternsTarget compName={compNameOpen} layerName={targetName} layerColour={targetLayerColour} spine={compSpine}/>
                   : null}
                 <strong className={`pm-artwork-name${layersMode ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
                 {/* The room tab already says where you are; the h1 stays for screen
@@ -5133,7 +5190,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
                   {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={layersMode ? patternNameFor(playingId) : previewCaption}
+                    name={layersMode ? (targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : '') : previewCaption}
                     text={(REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
@@ -5289,7 +5346,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
-                <div className="pm-library-col">
+                <div className="pm-library-col" data-pane={paneTab || 'library'}>
+                {onRoomTabChange && <PatternTabs tab={roomTab === 'stacks' ? '' : roomTab} onTab={onRoomTabChange}/>}
+                {paneTab && !layersMode && <p className="pt-empty">Add lights in Layout first. Then this makes patterns for them.</p>}
+                {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetPlace} piece={pieceOnTiles} playlist={standaloneController?.playlist}
+                  update={updateArrangements} onOpenFull={() => { window.location.hash = '#screen=look-design'; }}/>}
                 {expandedStackId !== null && libraryTab === 'stacks' && (
                   <div className="project-stack-inline-editor" id="stack-editor" ref={stackEditorRef}>
                     {stackSavePanel}
@@ -5297,7 +5358,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 )}
 
                 {/* browse */}
-                 <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
+                 <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} hidden={Boolean(paneTab)} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
                   {/* Saved looks sit beside Patterns as one compact pair of chips; both stay reachable. */}
                   <div className="project-stack-library-head">
                     {layersMode ? <strong className="pl-library-name">{libraryTab === 'stacks' ? 'All comps' : 'Patterns'}</strong> : <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />}
@@ -5409,6 +5470,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       effect above) instead of living in document flow here,
                       so it no longer needs scrolling into view when the hero
                       status is off-screen — it is always visible. */}
+                  {layersMode && cat === 'all' && !starOnly && !feelFilters.size && <YoursShelf groupings={arrangements} selectedId={targetSwatchId} piece={ledMode === 'shape' ? pieceOnTiles : null} query={q}
+                    onPick={id => updateArrangements(current => playOnRows(current, compId, targetRefs, id))}/>}
                   <div className={`pm-cards${tileShape === 'square' ? ' is-square' : ''}`}>
                      {filtered.slice(0, shownCount).map((p, index) => {
                        const cardInPlaylist = inPlaylist(p);
@@ -5515,7 +5578,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
               {/* ASIDE */}
               <aside className={`pm-aside${comp ? ' is-comp' : ''}`}>
-                 {comp && <PatternsDock groupings={arrangements} swatchId={targetSwatchId} update={updateArrangements}/>}
+                 {comp && <PatternsDock groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetName} nameOf={nameOfRow} stripIds={stripIdList}
+                                        playlist={standaloneController?.playlist} update={updateArrangements} lookOf={lookOnStrip} onSelect={ref => selectRows([ref])}/>}
                  <div className="pm-instrument" data-testid="pattern-instrument" inert={handoffInvalid ? '' : undefined}>
                 <div className="card pm-pane pm-tune-pane">
                   {/* Every panel in this vocabulary opens with a header bar and
@@ -5544,6 +5608,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   >
                     Sculpt in Lab
                   </button>
+                  <button type="button" className="btn" data-testid="open-live-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button>
                 </div>
                 </div>
 
