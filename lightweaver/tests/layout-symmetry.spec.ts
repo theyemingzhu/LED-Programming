@@ -87,13 +87,17 @@ test('two sides in one click from the offer, drawn and listed by side, and Undo 
   const ids = await seedPiece(page, WINGED);
   // Light the preview so the mirrored colours can be read off the LEDs.
   await page.getByTitle('Turn the light preview on or off').click();
-  const fills = (id: string) => page.evaluate((stripId: string) => Array.from({ length: 24 }, (_, index) =>
-    document.querySelector(`[data-testid="strip-led-${stripId}-${index}"] circle`)?.getAttribute('fill')), id);
-  // Both strips read in one go: the preview animates between reads.
-  const readPair = () => page.evaluate((stripIds: string[]) => stripIds.map(stripId => Array.from({ length: 24 }, (_, index) =>
-    document.querySelector(`[data-testid="strip-led-${stripId}-${index}"] circle`)?.getAttribute('fill'))), [ids['Left top'], ids['Right top']]);
-  await expect.poll(async () => (await fills(ids['Left top'])).every(Boolean)).toBe(true);
-  const [leftBefore, rightBefore] = await readPair();
+  // Resting dots already have a fill. Require the pattern on both strips,
+  // then compare the first painted pair without advancing another frame.
+  const readPair = () => readStrips(page, [ids['Left top'], ids['Right top']]);
+  const painted = (pair: (string | null)[][]) =>
+    lit(pair) && pair.every(strip => new Set(strip).size > 1);
+  let before: (string | null)[][] = [];
+  await expect.poll(async () => {
+    before = await readPair();
+    return painted(before);
+  }).toBe(true);
+  const [leftBefore, rightBefore] = before;
   expect(rightBefore).not.toEqual(leftBefore);
 
   const offer = page.getByTestId('symmetry-offer');
@@ -141,7 +145,7 @@ test('two sides in one click from the offer, drawn and listed by side, and Undo 
   // The right side now plays the left side's colours.
   await expect.poll(async () => {
     const [left, right] = await readPair();
-    return left.every(Boolean) && JSON.stringify(left) === JSON.stringify(right);
+    return painted([left, right]) && JSON.stringify(left) === JSON.stringify(right);
   }).toBe(true);
 
   // Tapping a strip's number on the artwork selects its row.
