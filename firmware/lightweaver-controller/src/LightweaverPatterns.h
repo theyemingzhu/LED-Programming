@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 #include "LightweaverTypes.h"
+#include "LightweaverWallPicture.h"
 
 struct PatternModifiers {
   float speed = 1.0f;     // 0.25 .. 4.0
@@ -58,6 +59,10 @@ struct PatternCoordinateContext {
   // logicalCount means the slice is its own run, exactly as before.
   uint16_t logicalStart = 0;
   uint16_t logicalCount = 0;
+  // One picture over several pieces (LightweaverWallPicture.h): each light is
+  // drawn from its place on the wall. `globalStart` must be the slice's own
+  // first light. Null everywhere else.
+  const lightweaver::WallView* wall = nullptr;
 };
 
 KaleidoscopeSample sampleKaleidoscope(
@@ -70,6 +75,8 @@ bool isSupportedCompiledPattern(const String& patternId);
 bool isBuiltInPatternId(const String& patternId);
 // A pattern of bank 2 (LightweaverPatternBank.h, capability patternBank).
 bool isPatternBankPattern(const String& patternId);
+// How a pattern is drawn when several pieces show one picture.
+lightweaver::WallDrawing wallDrawingFor(const String& patternId);
 // The colours a bank pattern or a stored recipe is made of. 0 when it has none of its own.
 uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity);
 bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,

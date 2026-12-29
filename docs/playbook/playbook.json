@@ -34,8 +34,8 @@
       {
         "id": "led:principle:quiet-at-home",
         "title": "It is quiet in your home",
-        "words": "The piece never contacts the internet by itself. Something new arrives only when a person presses for it.",
-        "source": "THINKING.md, 12 December 2026"
+        "words": "The piece never contacts the internet by itself, unless its maker turned on one short check a night. That check brings new looks while you sleep. Otherwise something new arrives only when you press for it.",
+        "source": "THINKING.md, 12 December 2026; docs/card-daily-check.md"
       }
     ]
   },
@@ -384,7 +384,7 @@
       "id": "led:part:your-pieces",
       "name": "Your pieces",
       "kind": "page",
-      "for": "The list, when you have more than one piece.",
+      "for": "The list, when you have more than one piece. A piece that checks once a day says if it is up to date or if new looks arrive tonight.",
       "people": [
         "led:person:owner"
       ],
@@ -544,7 +544,7 @@
       "id": "led:part:settings",
       "name": "Piece settings",
       "kind": "page",
-      "for": "Shows whether the piece is connected, and checks for a new version when you press.",
+      "for": "Shows whether the piece is connected, and checks for a new version when you press. If the piece checks once a day, it says when new looks arrive tonight.",
       "people": [
         "led:person:owner"
       ],

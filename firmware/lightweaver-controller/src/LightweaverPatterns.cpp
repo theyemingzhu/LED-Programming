@@ -282,6 +282,9 @@ static uint16_t patternFoldedLogicalPixel(uint16_t pixel,
 
 static uint16_t patternSpatialIndex(uint16_t pixel,
                                     const PatternCoordinateContext* context) {
+  if (context && context->wall) {
+    return lightweaver::wallLightIndex(*context->wall, uint32_t(context->globalStart) + pixel);
+  }
   if (!context || !context->kaleidoscope || context->sourcePixelCount == 0) {
     return patternLogicalPixel(pixel, context);
   }
@@ -294,6 +297,9 @@ static uint16_t patternSpatialIndex(uint16_t pixel,
 
 static float patternUnitCoordinate(uint16_t pixel, uint16_t totalPixels,
                                    const PatternCoordinateContext* context) {
+  if (context && context->wall) {
+    return lightweaver::wallUnit(*context->wall, uint32_t(context->globalStart) + pixel);
+  }
   if (patternFoldsInsideRun(context)) {
     const uint16_t denominator = context->logicalCount > 1 ? context->logicalCount - 1U : 1U;
     return static_cast<float>(patternFoldedLogicalPixel(pixel, context)) / denominator;
@@ -454,6 +460,7 @@ static bool renderShapeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* led
     lightweaver::shapePrepare(recipe.shape.shapeId, static_cast<double>(clockMs) / 1000.0, params,
                               lightweaver::kShapeParamCount, frame);
     const lightweaver::ShapeBands bands = lightweaver::soundLevels().current();
+    const lightweaver::WallView* wall = context ? context->wall : nullptr;
     for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
       const lightweaver::ShapePixel& position = map[globalStart + pixel];
       if (!lightweaver::shapePixelActive(position)) {
@@ -461,7 +468,9 @@ static bool renderShapeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* led
         continue;
       }
       const lightweaver::ShapeRgb rgb = lightweaver::shapeRender(
-          recipe.shape.shapeId, position, frame, params, palette, bands);
+          recipe.shape.shapeId,
+          wall ? lightweaver::wallShapePixel(*wall, uint32_t(globalStart) + pixel) : position,
+          frame, params, palette, bands);
       leds[pixel] = CRGB(rgb.r, rgb.g, rgb.b);
     }
     lightweaver::shapeRenderStatsRecord(micros() - startedUs);
@@ -720,8 +729,11 @@ static bool renderSignaturePattern(uint8_t pattern, CRGB* leds, uint16_t totalPi
   if (map && static_cast<uint32_t>(globalStart) + totalPixels > mapCount) map = nullptr;
   const lightweaver::ShapeMapState& state = lightweaver::shapeMapState();
   const uint32_t startedUs = micros();
-  lightweaver::signaturePrepare(pattern, patternClock(now, mods), map ? state.spanX : 1.0f,
-                                map ? state.spanY : 1.0f, map != nullptr, frame);
+  // On a wall the picture is centered on the wall, not on this piece.
+  const lightweaver::WallView* wall = map && context ? context->wall : nullptr;
+  const float spanX = wall ? wall->place.w : map ? state.spanX : 1.0f;
+  const float spanY = wall ? wall->place.h : map ? state.spanY : 1.0f;
+  lightweaver::signaturePrepare(pattern, patternClock(now, mods), spanX, spanY, map != nullptr, frame);
   for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
     lightweaver::SignatureLight light{-1.0f, -1.0f, patternUnitCoordinate(pixel, totalPixels, context),
                                       patternSpatialIndex(pixel, context)};
@@ -731,8 +743,8 @@ static bool renderSignaturePattern(uint8_t pattern, CRGB* leds, uint16_t totalPi
         leds[pixel] = CRGB::Black;
         continue;
       }
-      light.x = position.x;
-      light.y = position.y;
+      light.x = wall ? lightweaver::wallX(*wall, uint32_t(globalStart) + pixel) : position.x;
+      light.y = wall ? lightweaver::wallY(*wall, uint32_t(globalStart) + pixel) : position.y;
     }
     const lightweaver::BankRgb rgb = lightweaver::signaturePixel(
         pattern, frame, light, mods.bankPalette, mods.bankPaletteCount);
@@ -742,6 +754,32 @@ static bool renderSignaturePattern(uint8_t pattern, CRGB* leds, uint16_t totalPi
   shiftRenderedHue(leds, totalPixels, mods);
   applyGlobalColorModifiers(leds, totalPixels, now, mods);
   return true;
+}
+
+// A pattern with a layer of single sparks is worked out light by light, so its
+// sparks stay single and the rest of it still crosses the wall by x.
+lightweaver::WallDrawing wallDrawingFor(const String& patternId) {
+  using lightweaver::WallDrawing;
+  if (isSupportedPresetPattern(patternId)) return WallDrawing::Line;
+  if (isSupportedLegacyProceduralPattern(patternId)) {
+    return lightweaver::wallSparkLook(patternId.c_str()) ? WallDrawing::Lights : WallDrawing::Line;
+  }
+  const int16_t bank = bankPatternIndexOf(patternId);
+  if (bank >= 0) {
+    const lightweaver::BankPattern& pattern = lightweaver::kBankPatterns[bank];
+    for (uint8_t layer = 0; layer < pattern.layerCount; layer++) {
+      if (pattern.layers[layer].kind == lightweaver::kBankSparks) return WallDrawing::Lights;
+    }
+    return WallDrawing::Line;
+  }
+  if (signaturePatternIndexOf(patternId) >= 0) return WallDrawing::Lights;
+  const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(patternId.c_str());
+  if (!recipe || recipe->kind == lightweaver::NativeRecipeKind::ColorJourney) return WallDrawing::Own;
+  if (recipe->kind == lightweaver::NativeRecipeKind::Shape) return WallDrawing::Lights;
+  for (uint8_t layer = 0; layer < recipe->layerCount; layer++) {
+    if (recipe->layers[layer].source == lightweaver::RecipeSourceNode::HashSparkle) return WallDrawing::Lights;
+  }
+  return WallDrawing::Line;
 }
 
 bool isSupportedProceduralPattern(const String& patternId) {

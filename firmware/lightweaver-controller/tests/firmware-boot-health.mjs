@@ -28,6 +28,12 @@ const main = readFileSync(resolve(sourceRoot, 'main.cpp'), 'utf8');
 const storage = readFileSync(resolve(sourceRoot, 'LightweaverStorage.cpp'), 'utf8');
 assert.match(source, /esp_ota_get_state_partition/);
 assert.match(source, /ESP_OTA_IMG_PENDING_VERIFY/);
+assert.match(source, /^extern "C" bool verifyRollbackLater\(\) \{ return true; \}$/m,
+  'without this the Arduino core approves every new version before setup() runs');
+assert.match(source, /identityMatches = !handoffValid \|\|/,
+  'a good version that cannot find the note of the old one is not sent back');
+assert.match(source, /g_probationStartedAtMs = millis\(\);\s*startProbationTimer\(\);/,
+  'a version that hangs in setup() is stopped by a timer beside it');
 assert.match(source, /esp_ota_mark_app_valid_cancel_rollback/);
 assert.match(source, /esp_ota_mark_app_invalid_rollback_and_reboot/);
 assert.match(source, /RTC_NOINIT_ATTR/,

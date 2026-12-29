@@ -1,5 +1,6 @@
 #include "LightweaverCrashNote.h"
 #include "LightweaverMedia.h"
+#include "LightweaverDailyCheck.h"
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <ArduinoJson.h>
@@ -153,6 +154,7 @@ bool sameOwner(const LightweaverOwnerBinding& a, const LightweaverOwnerBinding& 
 
 void sendCors() {
   lightweaverCrashNoteActivity(g_server->uri().c_str());
+  lightweaverDailyCheckPersonUsedPiece();  // a recording is on its way: no switch in the middle
   const String origin = g_server->header("Origin");
   if (corsOriginAllowed(origin)) {
     g_server->sendHeader("Access-Control-Allow-Origin", origin);
@@ -867,6 +869,44 @@ void lightweaverReportRecordedMedia(JsonObject capabilities) {
     capabilities["recordedMediaMaxBytes"] = LW_FLASH_MEDIA_MAX_FILE_BYTES;
     capabilities["recordedMediaFreeBytes"] = freeBytes;
   }
+}
+
+bool lightweaverInstallPositionTable(const char* staged, const char* temp, const char* sha256,
+                                     size_t bytes, String& message) {
+  const String path = String("/positions/") + sha256 + ".lwpos";
+  if (!flashStoreAvailable() || !validFile(path, sha256) || !mediaBytesValid(path, bytes)) {
+    message = "the position table is not one this card takes"; return false;
+  }
+  size_t readBytes = 0; String readHash;
+  if (LittleFS.exists(path.c_str()) && hashFile(LittleFS, path, readBytes, readHash) &&
+      readBytes == bytes && readHash == sha256) return true;
+  int status = 0;
+  if (!validPositionsHeader(LittleFS, staged, bytes)) { message = "the position table cannot be read"; return false; }
+  if (!admitFlashMedia(bytes, status, message)) return false;
+  if (!LittleFS.exists("/positions") && !LittleFS.mkdir("/positions")) {
+    message = "the position table folder cannot be made"; return false;
+  }
+  File from = LittleFS.open(staged, FILE_READ);
+  File to = LittleFS.open(temp, FILE_WRITE);
+  uint8_t chunk[1024];
+  size_t done = 0;
+  while (from && to && done < bytes) {
+    const size_t read = from.read(chunk, sizeof(chunk));
+    if (!read || to.write(chunk, read) != read) break;
+    done += read;
+    esp_task_wdt_reset();
+  }
+  if (from) from.close();
+  if (to) to.close();
+  if (done != bytes || !hashFile(LittleFS, temp, readBytes, readHash) || readBytes != bytes ||
+      readHash != sha256 || 
+      // Unlike lwMediaPromote, over a damaged file of the same name: this name is
+      // the hash of the bytes just checked, and littlefs replaces it in one step.
+      !LittleFS.rename(temp, path.c_str())) {
+    message = "the position table could not be kept"; return false;  // the staging place clears `temp`
+  }
+  lightweaverShapeMapFileCommitted(sha256);
+  return true;
 }
 
 void registerLightweaverMedia(WebServer& server) {

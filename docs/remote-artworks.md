@@ -63,6 +63,11 @@ place_links(
 No row means every piece with a card is linked, in the order of `position`. Removing a place
 removes its row. Rules: `docs/place-set.md`.
 
+Migration `0023_daily_check.sql` adds the daily check: `artwork_daily_checks` (one per piece: the
+hash of its token, what it last reported, what it staged, the wanted software),
+`artwork_builds` (what was prepared for it), `place_rounds` (the shared moment to switch) and
+`artworks.resume`. No network name or address is stored. Rules: `docs/card-daily-check.md`.
+
 Deleting a place is refused while it holds artworks. Deleting an artwork removes
 its grants. Nothing here deletes a project.
 
@@ -105,7 +110,12 @@ no hand-made grant. See `docs/registry-keepers.md`.
 | `DELETE /artworks/:id` | | `{ deleted: true }` |
 | `POST /artworks/:id/publish` | `{ revision }` | `{ artwork }`, `409 revision_unavailable` when the project has no such revision |
 | `GET /artworks/:id/published` | | `{ artwork, project }` where `project` is the portable project at the published revision; `409 nothing_published` |
-| `POST /artworks/:id/report` | `{ installedRevision?, firmwareVersion?, buildNumber?, hostname?, address? }` | `{ artwork }`; always sets `seenAt` |
+| `POST /artworks/:id/report` | `{ installedRevision?, firmwareVersion?, buildNumber?, hostname?, address?, resume? }` | `{ artwork }`; always sets `seenAt` |
+| `GET /artworks/:id/daily-check` | | what a browser needs to prepare the version: `{ on, needsBuild, cardId, revision, ownerSetVersion, evidenceKey, evidence }`; anyone who may see the artwork |
+| `POST /artworks/:id/daily-check` | `{}` | `201 { artwork, token }`, the token once; owner or worker; `409 no_card` |
+| `DELETE /artworks/:id/daily-check` | | `{ artwork }`; owner or worker |
+| `PUT /artworks/:id/daily-check/build` | `{ revision, ownerSetVersion, evidenceKey, config, files }` or `{ ..., problem }` | `409 build_stale` when something changed meanwhile |
+| `PUT /artworks/:id/daily-check/software` | `{ build }` or `{ build: null }` | `{ artwork }`; owner only; `409 software_changed`, `409 software_by_hand` |
 | `GET /accounts/:id/artwork-access` | | `{ grants: [{ id, placeId, artworkId, createdAt }] }` |
 | `POST /accounts/:id/artwork-access` | `{ placeId }` or `{ artworkId }` | `201 { grant }` (200 when it already exists) |
 | `DELETE /accounts/:id/artwork-access/:grantId` | | `{ deleted: true }` |

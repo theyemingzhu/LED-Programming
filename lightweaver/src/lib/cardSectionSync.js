@@ -108,7 +108,7 @@ export async function syncRuntimePackageToCard({
     });
     if (mediaInstall.signal?.aborted) throw new CardPushError('cancelled', 'Recording install was canceled before configuration changed.');
     const fresh = await readMediaStatus({ host, transport });
-    if (!mediaReceiptMatches(mediaReceipt, fresh) || (canApply && !canApply(fresh))) {
+    if ((mediaReceipt && !mediaReceiptMatches(mediaReceipt, fresh)) || (canApply && !canApply(fresh))) {
       throw new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.');
     }
   }
@@ -120,7 +120,8 @@ export async function syncRuntimePackageToCard({
     allowLayoutChange,
     allowProjectChange,
     ...(canApply ? { canApply } : {}),
-    mediaVerified: Boolean(mediaReceipt),
+    // Reached only when what had to be on the card was verified there.
+    mediaVerified: Boolean(runtimePackage?.mediaAssets?.length),
   });
   if (response?.state === 'staged') {
     // The card's own answer decides: it staged what Studio expected to save

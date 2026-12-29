@@ -5,6 +5,8 @@
 namespace lightweaver {
 
 static constexpr uint32_t kFirmwareBootProbationMs = 30000;
+// How much later the timer beside setup() stops a version that hangs there.
+static constexpr uint32_t kFirmwareBootProbationGraceMs = 5000;
 
 enum class FirmwareBootDecision : uint8_t {
   NotPending,
@@ -142,3 +144,6 @@ bool confirmLightweaverFirmwareBootHealth(
     bool webReady, bool watchdogReady, bool outputReady, bool recoveryReady,
     const char* currentProjectHead);
 void handleLightweaverFirmwareBootHealth();
+// Starts the previous version again, from a version the check above already
+// approved. Returns only when there is no previous version to start.
+void returnLightweaverToPreviousFirmware(const char* reason);

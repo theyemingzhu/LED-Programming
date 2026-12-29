@@ -10,7 +10,7 @@ import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns, SHAPE_CARD_PATTERNS } from './cardPatternBank.js';
 import { DEFAULT_CARD_PATTERN_BANK } from './cardRuntimeContract.js';
-import { SHAPE_NEEDS_LAYOUT_MESSAGE, SHAPE_UNSUPPORTED_MESSAGE } from './shapePatternNative.js';
+import { SHAPE_NEEDS_LAYOUT_MESSAGE, SHAPE_UNSUPPORTED_MESSAGE, resolveShapeMapForProject } from './shapePatternNative.js';
 
 const strips = [{ id: 'a', name: 'A', pixels: Array.from({ length: 6 }, (_, i) => ({ x: i * 10, y: (i % 2) * 8 })) }];
 const wiring = makeDefaultWiring(strips);
@@ -74,6 +74,22 @@ test('a project with no shape look carries no shapeMap and no position upload, e
   assert.equal('shapeMap' in pkg.config, false);
   assert.equal(pkg.mediaAssets, undefined);
   assert.doesNotMatch(JSON.stringify(pkg.config), /shapeMap|"kind":"shape"/);
+});
+
+test('a card that can join one picture always gets the table, and a table that will not go through does not stop the save', async () => {
+  const capabilities = { wallPicture: 1 };
+  assert.equal(await resolveShapeMapForProject({ standaloneController: controller([fireEntry]), strips, compiledWiring, capabilities: {} }), null);
+  const shapeMap = await resolveShapeMapForProject({ standaloneController: controller([fireEntry]), strips, compiledWiring, capabilities });
+  const pkg = build([fireEntry], { shapeMap, cardCapabilities: capabilities });
+  const { shapeMap: named, ...rest } = pkg.config;
+  assert.deepEqual(named, { sha: shapeMap.sha256, n: 6 });
+  assert.deepEqual(rest, build([fireEntry], { shapeMap }).config, 'nothing else in the project changes');
+  assert.equal(pkg.mediaAssets[0].optional, true);
+  assert.equal(await installRecordedMediaForRuntimePackage(pkg, { readEvidence: async () => { throw new Error('no store'); } }), null);
+  // A shape look needs it, so there it is not optional.
+  const shape = build([shapeEntry], { shapeMap, cardCapabilities: capabilities });
+  assert.equal(shape.mediaAssets[0].optional, undefined);
+  await assert.rejects(installRecordedMediaForRuntimePackage(shape, { readEvidence: async () => { throw new Error('no store'); } }), /no store/);
 });
 
 test('a shape look without a map builds, and the card client refuses it before anything is sent', async () => {

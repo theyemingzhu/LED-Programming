@@ -991,7 +991,7 @@ test('Bridge return does not call a successful POST independent restoration proo
   }
   await page.waitForTimeout(4100);
   await expect(page.getByRole('heading', { name: 'Set up card' })).toBeVisible();
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-FEB0', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
 
   // The join click persists networkState 'setup-joined' asynchronously, and the
   // commissioning panel only computes its identity check once that has landed.
@@ -1118,7 +1118,7 @@ test('a staged GPIO restoration stops at the Check lights handoff without legacy
   await forgetRememberedCard(page);
   await page.getByRole('button', { name: 'Open Lightweaver Bridge' }).click();
   await deliverBridgeResult(page);
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-FEB0', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   await dispatchCardLinkEvent(page, {
     type: 'card-verified', via: 'direct', host: 'lightweaver.local',
     card: { id: 'lw-441bf681feb0', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40) },

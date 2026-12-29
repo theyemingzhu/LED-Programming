@@ -28,7 +28,7 @@ import {
 } from './cardPlaylist.js';
 import { buildCardTimelineConfig, cardPlaysTimeline } from './cardTimeline.js';
 import { isBuiltPatternId } from './builtPattern.js';
-import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigReadsPlaces, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
+import { compileShapeNativeRecipe, cardPlaysWallPicture, isShapePatternId, runtimeConfigReadsPlaces, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 
 export function totalProjectPixels(strips = []) {
@@ -355,7 +355,9 @@ function buildCardRuntimePackage({
     looks: palettePlan.looks, zones: palettePlan.zones, zoneSets: zoneSetPlan?.zoneSets, timeline: palettePlan.timeline,
     reactions: reactionPlan.reactions,
   });
-  const shapeRef = readsPlaces ? shapeMapRef(shapeMap) : null;
+  // So does every save to a card that can join one picture over several pieces.
+  const keepsPlaces = readsPlaces || cardPlaysWallPicture(cardCapabilities);
+  const shapeRef = keepsPlaces ? shapeMapRef(shapeMap) : null;
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -395,7 +397,7 @@ function buildCardRuntimePackage({
     ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
     ...(reactionPlan.reactions.length ? { reactions: reactionPlan.reactions } : {}),
     kaleidoscopeMappings: arrangement ? retargetKaleidoscopeMappings(compiled?.kaleidoscopeMappings, runtimeZones) : compiled?.kaleidoscopeMappings,
-    ...(shapeRef ? { shapeMap: shapeRef } : {}),
+    ...(shapeRef ? { shapeMap: shapeRef, keepsPlaces } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
     ...(timelineCapable ? { timelineCapable: true } : {}),
@@ -406,8 +408,9 @@ function buildCardRuntimePackage({
     .map(item => sequenceAssets.find(asset => asset.id === item.sequenceAssetId));
   // The position table rides with the recordings: same upload, same "media
   // verified before the config" gate, uploaded before the config names it.
-  const positions = readsPlaces ? shapeMapMediaAsset(shapeMap) : null;
-  if (positions) mediaAssets.push(positions);
+  // When no look reads it, a table that will not go through does not stop the save.
+  const positions = keepsPlaces ? shapeMapMediaAsset(shapeMap) : null;
+  if (positions) mediaAssets.push(readsPlaces ? positions : { ...positions, optional: true });
   return mediaAssets.length ? { ...runtimePackage, mediaAssets } : runtimePackage;
 }
 

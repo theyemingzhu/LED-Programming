@@ -44,7 +44,9 @@ const text = value => String(value ?? '').trim();
 // sentence, or answers { prepared, payload } for the write.
 // `fromStudio`: the page is Studio's own address, which every card already takes a
 // project from; clientProjectLoad only opens the phone player's address.
-export async function prepareClientLoad({ project, status, current, fromStudio = false }) {
+// `withTable`: whoever carries this version also carries the position table (the
+// daily check), so the table comes back in `tables` instead of being left out.
+export async function prepareClientLoad({ project, status, current, fromStudio = false, withTable = false }) {
   if (!project || typeof project !== 'object' || !text(project.id)) {
     throw new ClientLoadError('invalid-project', 'This version could not be read. Try again.');
   }
@@ -73,8 +75,10 @@ export async function prepareClientLoad({ project, status, current, fromStudio =
   // The phone player sends no files. A signature look's position table is already
   // on the card from the maker's save; if it is not, the look plays along the line.
   const assets = prepared.runtimePackage.mediaAssets || [];
-  if (assets.length && !runtimeConfigUsesShape(prepared.config) && assets.every(asset => asset.kind === 'positions')) {
-    const { mediaAssets: _table, ...runtimePackage } = prepared.runtimePackage;
+  let tables = [];
+  if (assets.length && (withTable || !runtimeConfigUsesShape(prepared.config)) && assets.every(asset => asset.kind === 'positions')) {
+    const { mediaAssets: table, ...runtimePackage } = prepared.runtimePackage;
+    if (withTable) tables = table;
     prepared = { ...prepared, runtimePackage };
   }
   if (prepared.runtimePackage.mediaAssets?.length) {
@@ -104,7 +108,7 @@ export async function prepareClientLoad({ project, status, current, fromStudio =
     if (cause instanceof CardConfigCapacityError) throw new ClientLoadError('storage-full', CARD_STORAGE_FULL_MESSAGE);
     throw cause;
   }
-  return { prepared: Object.freeze({ ...prepared, cardId }), payload };
+  return { prepared: Object.freeze({ ...prepared, cardId }), payload, ...(withTable ? { tables } : {}) };
 }
 
 // session: connectClient()'s session (request, readStatus, writeConfig, adoptRestart, identity).

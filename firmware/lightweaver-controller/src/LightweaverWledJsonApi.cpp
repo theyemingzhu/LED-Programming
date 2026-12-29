@@ -1,6 +1,7 @@
 #include "LightweaverCrashNote.h"
 #include "LightweaverWledJsonApi.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverTypes.h"
 #include "LightweaverWeb.h"  // corsOriginAllowed — shared CORS allowlist
@@ -366,8 +367,11 @@ void handleStatePost() {
       int ps = doc["ps"].as<int>();
       if (ps >= 0 && ps < lookCount) {
         runtimeSelectPatternById(looks[ps].id);
+        lightweaverResumeNoteLook();
       }
     }
+    if (!doc["bri"].isNull()) lightweaverResumeNoteMaster();
+    if (!doc["on"].isNull()) lightweaverResumeNotePower();
   }
 
   serverPtr->send(200, "application/json", "{\"success\":true}");

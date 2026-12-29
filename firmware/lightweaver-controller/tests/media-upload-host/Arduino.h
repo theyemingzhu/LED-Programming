@@ -2,6 +2,7 @@
 // Host stand-ins for what LightweaverMedia.cpp uses on the card, so the shipped
 // file compiles and runs unmodified (tests/media-upload-commit.mjs).
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +31,10 @@ class String {
   String substring(size_t from) const { return from > value_.size() ? String() : String(value_.substr(from)); }
   String substring(size_t from, size_t to) const {
     return from > value_.size() ? String() : String(value_.substr(from, to - from));
+  }
+  void trim() {
+    while (!value_.empty() && std::isspace(static_cast<unsigned char>(value_.back()))) value_.pop_back();
+    while (!value_.empty() && std::isspace(static_cast<unsigned char>(value_.front()))) value_.erase(0, 1);
   }
   bool concat(const char* text) { value_ += text; return true; }
   String& operator+=(const String& other) { value_ += other.value_; return *this; }

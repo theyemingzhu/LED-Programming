@@ -145,6 +145,15 @@ export function runtimeConfigReadsPlaces(configOrPackage = {}) {
 }
 
 /**
+ * Can the card draw its part of one picture over several pieces? Then every
+ * save brings the position table, whatever the looks read, so the piece can
+ * join a wall later without being saved again (docs/place-set.md).
+ */
+export function cardPlaysWallPicture(capabilities) {
+  return Number(capabilities?.wallPicture) >= 1;
+}
+
+/**
  * The root `shapeMap` the config carries: which position table to read and how
  * many lights it holds. `{ sha, n }`, content addressed.
  */
@@ -193,7 +202,8 @@ export function projectUsesShapePattern(standaloneController = {}) {
 
 /**
  * Build the position table for a save, when the project plays a shape pattern
- * or the card plays the signature looks or moves sound across the piece (the config build keeps the table only
+ * or the card plays the signature looks, moves sound across the piece or
+ * can join one picture over several pieces (the config build keeps the table only
  * if it names one).
  * Async (SHA-256), so it runs in the save path before the synchronous config
  * build, and its result is passed in as `shapeMap`. Returns null when the
@@ -202,7 +212,7 @@ export function projectUsesShapePattern(standaloneController = {}) {
  */
 export async function resolveShapeMapForProject({ standaloneController, strips = [], compiledWiring = null, capabilities = null } = {}, { build } = {}) {
   if (!projectUsesShapePattern(standaloneController) && cardPatternBankLevel(capabilities) < SIGNATURE_BANK_VERSION
-    && !cardPlaysMotion(capabilities)) return null;
+    && !cardPlaysMotion(capabilities) && !cardPlaysWallPicture(capabilities)) return null;
   if (!compiledWiring?.ok || !Array.isArray(strips) || !strips.length) return null;
   const buildShapeMap = build || (await import('./cardShapeMap.js')).buildShapeMap;
   const map = await buildShapeMap({ strips, compiledWiring });

@@ -11,6 +11,7 @@ import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { HandoffCard } from '../projects/HandoffCard.jsx';
 import { useOpenArtwork } from '../projects/useOpenArtwork.js';
 import { PlatePicker } from '../projects/PlatePicker.jsx';
+import { DailyCheck } from './DailyCheck.jsx';
 import { PiecePicture } from './PieceProgress.jsx';
 import { usePieceChecks } from './usePieceChecks.js';
 import { usePrivateLink } from './usePrivateLink.js';
@@ -261,6 +262,7 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
             {group.id === 'test' && <OwnCheckForm busy={busy === 'own'} onAdd={label => act('own', () => addOwn(label))} />}
           </section>
         ))}
+        <div className="piece-daily"><DailyCheck library={library} artwork={artwork} release={release} /></div>
       </div>
       {privateLink.card && (
         <HandoffCard artwork={artwork} placeName={placeName} link={privateLink.card.link} reprint={privateLink.card.reprint}

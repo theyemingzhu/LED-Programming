@@ -391,9 +391,10 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     // `lookPalette` (the project compile decides).
     ...(palettes.length ? { palettes } : {}),
     // Which LED position table shape looks, signature looks and moving sound read (uploaded to
-    // /positions/<sha>.lwpos first). Emitted only beside such a look, so every
-    // other config is byte-identical to before.
-    ...(shapeMap && (looks.some(look => look.nativeRecipe?.kind === 'shape')
+    // /positions/<sha>.lwpos first). Emitted only beside such a look, or for a
+    // card that can join one picture over several pieces (`keepsPlaces`, set by
+    // the project compile), so every other config is byte-identical to before.
+    ...(shapeMap && (config.keepsPlaces === true || looks.some(look => look.nativeRecipe?.kind === 'shape')
       || configPlaysSignature({ looks, zones, zoneSets, timeline: config.timeline })
       || configMovesWithSound({ reactions })) ? { shapeMap } : {}),
     ...(Object.hasOwn(config, 'kaleidoscopeMappings') && kaleidoscopeMappings.length
@@ -798,6 +799,7 @@ export function buildCardRuntimeConfig({
   reactions,
   palettes,
   shapeMap,
+  keepsPlaces,
   kaleidoscopeMappings,
   syncZones,
   playlist,
@@ -826,6 +828,7 @@ export function buildCardRuntimeConfig({
     reactions,
     palettes,
     shapeMap,
+    ...(keepsPlaces === true ? { keepsPlaces } : {}),
     kaleidoscopeMappings,
     syncZones,
     playlist,

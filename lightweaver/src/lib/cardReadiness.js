@@ -1,4 +1,6 @@
 import { readCardOutputCapabilities } from './cardHardwareContract.js';
+import { cleanResume, supportsResume } from './cardResume.js';
+import { dailyCheckFromStatus } from './cardDailyCheckStatus.js';
 import { cardNameFromStatus, supportsCardName, supportsCardNameBridge } from './cardNameRules.js';
 
 export const CARD_READINESS_CONTRACT_VERSION = 1;
@@ -167,6 +169,12 @@ export function normalizeCardReadiness(raw = {}) {
     // Firmware 1.3.2+: the card's own microphone (INMP441 on GPIO 39, 40, 42).
     // Written only when the card advertises it, so an older card keeps its shape.
     ...(Number(source.capabilities?.cardMic) >= 1 ? { cardMic: cardMicState(source.mic) } : {}),
+    // The look, brightness and state a person last chose on this card, or null
+    // when nobody has yet (docs/resume.md). Only from a card that keeps it.
+    ...(supportsResume(source) ? { resumeSupported: true, resume: cleanResume(source.resume) } : {}),
+    // The card can ask the website once a day (docs/card-daily-check.md). Written
+    // only when the card says so, so an older card keeps its shape.
+    ...(dailyCheckFromStatus(source) ? { dailyCheck: dailyCheckFromStatus(source) } : {}),
     // Reported separately from `commandReady` by the firmware. Playback is
     // entirely on-card, so it stays admitted while the radio reassociates.
     // Firmware from before that split omits the field, which normalizes to

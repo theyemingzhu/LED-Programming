@@ -584,7 +584,9 @@ export function CardPushControl({
           && !installedByThisBrowser(readProjectLifecycle())
           && isCardAlreadyCurrent(prepared, status)
           && !wiringStatus?.hasCandidate
-          && !prepared.runtimePackage?.mediaAssets?.length;
+          // A position table kept for one picture over several pieces is already
+          // there when the card says so; anything else has to be sent.
+          && !prepared.runtimePackage?.mediaAssets?.some(asset => !asset.optional || status?.shapeMap !== 'ready');
         attempt = {
           host: cleanHost,
           projectId,
@@ -659,7 +661,7 @@ export function CardPushControl({
                 });
                 assertCurrentAttempt(attempt);
                 const freshCard = await readCardStatusEnvelope({ host: attempt.host, transport });
-                if (!mediaReceiptMatches(mediaReceipt, freshCard)) {
+                if (mediaReceipt && !mediaReceiptMatches(mediaReceipt, freshCard)) {
                   throw new CardPushError('target-changed', 'The card changed after recording upload. The project configuration was not sent.');
                 }
               }

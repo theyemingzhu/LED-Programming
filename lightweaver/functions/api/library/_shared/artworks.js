@@ -1,4 +1,5 @@
 import { PLUG_NOTE_MAX } from '../../../../src/lib/darkPiece.js';
+import { cleanResume } from './dailyCheck.js';
 import { LibraryValidationError } from './validation.js';
 
 // Places, artworks and who may see them. This file only checks request bodies
@@ -11,7 +12,7 @@ const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode', 'cardHostname', 'cardAddress', 'plugNote'];
-const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'];
+const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address', 'resume'];
 
 function fail(message) {
   throw new LibraryValidationError('invalid_request', message);
@@ -194,6 +195,10 @@ export function validateArtworkReport(body) {
   }
   if (body.hostname !== undefined && body.hostname !== null) report.hostname = cardHostname(body.hostname);
   if (body.address !== undefined && body.address !== null) report.address = cardAddress(body.address);
+  if (body.resume !== undefined && body.resume !== null) {
+    report.resume = cleanResume(body.resume);
+    if (!report.resume) fail('The look, brightness and state are not valid.');
+  }
   return report;
 }
 
@@ -232,8 +237,12 @@ export function publicPlaceFromRow(row) {
   return { id: row.id, name: row.name };
 }
 
+function resumeFromRow(value) {
+  try { return value ? cleanResume(JSON.parse(value)) : null; } catch { return null; }
+}
+
 // A customer never receives who published a version.
-export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
+export function publicArtworkFromRow(row, { redactAudit = false, dailyCheck } = {}) {
   const artwork = {
     id: row.id,
     name: row.name,
@@ -254,6 +263,9 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     cardAddress: row.card_address ?? null,
     plugNote: row.plug_note ?? null,
     latestRevision: row.latest_revision ?? null,
+    // The look, brightness and state a person last left it in, as its card said.
+    resume: resumeFromRow(row.resume),
+    ...(dailyCheck ? { dailyCheck } : {}),
   };
   if (!redactAudit) artwork.publishedBy = row.published_by ?? null;
   return artwork;

@@ -176,7 +176,7 @@ assert.doesNotMatch(
 // ceiling: /api/status is the poll, /api/firmware-info is what a commissioning
 // screen can read before any bridge handshake.
 const webSource = readFileSync(resolve(import.meta.dirname, '../src/LightweaverWeb.cpp'), 'utf8');
-for (const handler of ['void handleStatus()', 'void handleFirmwareInfo()']) {
+for (const handler of ['String statusBody()', 'String firmwareInfoBody()']) {
   const start = webSource.indexOf(handler);
   assert.ok(start > 0, `could not find ${handler}`);
   const body = webSource.slice(start, webSource.indexOf('\n}', start));

@@ -1461,6 +1461,31 @@ can see every piece it names and every piece already in it.
 - **Letting customers change `position`.** It is the maker's record of where a piece hangs,
   and changing an artwork is an owner's act. The list wins on screen when there is one.
 
+## 2026-12-26 - A piece may ask the website once a day, and install by itself
+
+**Topic:** Adrian works on pieces in Austin from Bali. The 2026-12-12 rule (a piece never
+contacts the internet) meant every change waited for someone to open the app there.
+
+**Decision, Adrian's words:** "It's okay if every now and then the Wi-Fi blips and checks for
+updates. It just shouldn't be as frequent as what you were talking about." Then "It could even be
+on today" (read as once a day), and "It can install by itself with no one there." This eases
+2026-12-12 and lifts the 2026-07-26 hold on card self-update, for this one check only. Contract:
+`docs/card-daily-check.md`.
+
+**Found first:** the automatic return to old software had never worked on any card. The Arduino
+start-up code approved every new version before our own check ran. Self-install stays switched
+off in the build until the return has been seen on the test card.
+
+**Rejected, with reasons:**
+- **A release installs itself on every piece.** An owner chooses the build for each artwork.
+- **A second position table for the wall.** A shift and a scale say the same in a few bytes.
+- **Each linked piece updating when it can.** Three pieces side by side with different looks is
+  worse than all three a day late. All or wait.
+- **A connection held open for Go live.** That is the polling he turned down, in another form.
+
+**Open:** nothing has run on a card. A card that asks once a day cannot hear "Go live" before its
+next ask or a restart. Still no radio between cards until Adrian chooses how they keep in step.
+
 ## 2026-12-26 - One press on a blank card, and Wi-Fi typed once
 
 **Topic:** Adrian wants to go from an empty card to a saved piece playing with no extra

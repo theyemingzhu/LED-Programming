@@ -9,8 +9,19 @@
 //   POST /api/piece/report    what the piece now holds
 //
 // Contract: docs/artwork-refresh.md, "The private link".
+//
+// And a piece's own way to ask once a day, with the token its card was given.
+// It is not the private link: neither token opens the other's routes.
+//
+//   POST /api/piece/check                      what the card holds; the answer says what is next
+//   GET  /api/piece/offer/<id>/config          what it was offered at its last ask
+//   GET  /api/piece/offer/<id>/file/<sha256>
+//
+// Contract: docs/card-daily-check.md, section 3.
 import { createD1R2LibraryStore } from '../library/_shared/store.js';
 import { bearerLinkToken, hashLinkToken } from '../library/_shared/artworkLinks.js';
+import { CHECK_BODY_MAX, readCheckBody } from '../library/_shared/dailyCheck.js';
+import { publishedRelease } from '../library/_shared/dailyCheckService.js';
 import { validatePieceReport } from '../library/_shared/artworks.js';
 import { LibraryValidationError } from '../library/_shared/validation.js';
 
@@ -19,6 +30,7 @@ const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/;
 
 const NO_LINK_SENTENCE = 'This private link no longer works. Ask the maker for a new one.';
 const MAX_BODY_BYTES = 1024;
+const OFFER_PATH = /^\/api\/piece\/offer\/([a-z0-9-]{1,40})\/(?:config|file\/([0-9a-f]{64}))$/;
 
 export function playerOriginAllowed(origin) {
   return typeof origin === 'string' && (origin === 'https://light.mandalacodes.com' || LOCAL_ORIGIN.test(origin));
@@ -50,12 +62,13 @@ function failure(request, status, code, message) {
 
 const noLink = request => failure(request, 404, 'not_found', NO_LINK_SENTENCE);
 
-async function readReportBody(request) {
+async function readJsonBody(request, maxBytes) {
   if ((request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
     throw new LibraryValidationError('invalid_request', 'A JSON request body is required.', 415);
   }
+  if (Number(request.headers.get('content-length')) > maxBytes) throw new LibraryValidationError('payload_too_large', 'The report is too large.', 413);
   const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > MAX_BODY_BYTES) throw new LibraryValidationError('payload_too_large', 'The report is too large.', 413);
+  if (bytes.byteLength > maxBytes) throw new LibraryValidationError('payload_too_large', 'The report is too large.', 413);
   try {
     const value = JSON.parse(new TextDecoder().decode(bytes));
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
@@ -84,9 +97,11 @@ export async function handlePiecePagesRequest(context, { store: injectedStore } 
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
   const route = path === '/api/piece/version' ? 'version'
     : path === '/api/piece/project' ? 'project'
-      : path === '/api/piece/report' ? 'report' : null;
+      : path === '/api/piece/report' ? 'report'
+        : path === '/api/piece/check' ? 'check'
+          : OFFER_PATH.test(path) ? 'offer' : null;
   if (!route) return failure(request, 404, 'not_found', 'The requested route was not found.');
-  if (method !== (route === 'report' ? 'POST' : 'GET')) {
+  if (method !== (route === 'report' || route === 'check' ? 'POST' : 'GET')) {
     return failure(request, 405, 'method_not_allowed', 'The method is not allowed for this route.');
   }
   const store = injectedStore || createD1R2LibraryStore(context.env);
@@ -96,12 +111,26 @@ export async function handlePiecePagesRequest(context, { store: injectedStore } 
     const token = bearerLinkToken(request);
     if (!token) return noLink(request);
     const tokenHash = await hashLinkToken(token);
+    if (route === 'check') {
+      const { limited, body } = await store.checkIn({
+        tokenHash,
+        check: readCheckBody(await readJsonBody(request, CHECK_BODY_MAX)),
+        timeZone: request.cf?.timezone,
+        readPublished: () => publishedRelease(context.env, request),
+      });
+      return reply(request, body, limited ? 429 : 200);
+    }
+    if (route === 'offer') {
+      const [, offerId, sha256] = OFFER_PATH.exec(path);
+      const { type, bytes } = await store.readOffer({ tokenHash, offerId, sha256 });
+      return new Response(bytes, { headers: { ...corsHeaders(request), 'content-type': type, 'content-length': String(bytes.length) } });
+    }
     if (route === 'version') return reply(request, await store.readPieceVersion({ tokenHash }));
     if (route === 'project') {
       const published = await store.readPiecePublished({ tokenHash });
       return reply(request, published);
     }
-    const report = validatePieceReport(await readReportBody(request));
+    const report = validatePieceReport(await readJsonBody(request, MAX_BODY_BYTES));
     return reply(request, { artwork: await store.reportPiece({ tokenHash, report }) });
   } catch (error) {
     if (error instanceof LibraryValidationError) return failure(request, error.status || 400, error.code, error.message);

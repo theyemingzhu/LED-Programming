@@ -9,7 +9,7 @@ The ESP32-S3 card has 16 MB of flash. Two parts of it hold the owner's data.
 
 | Store | Size | What lives there |
 | --- | --- | --- |
-| NVS (key/value) | 20 KB partition, about 16 KB usable | Wi-Fi and the network a USB change replaced, the card name, the piece name, slot pointers (`kgSlot`, `cdSlot`, `prevSlot`), the wiring candidate state and ids, saved pattern controls, look tuning, the playlist record, the live-look record, the `cfgFileStore` marker |
+| NVS (key/value) | 20 KB partition, about 16 KB usable | Wi-Fi and the network a USB change replaced, the card name, the piece name, slot pointers (`kgSlot`, `cdSlot`, `prevSlot`), the wiring candidate state and ids, saved pattern controls, look tuning, the playlist record, the live-look record, what a person last chose (`resume`, at most 82 bytes, `docs/resume.md`), the `cfgFileStore` marker |
 | Built-in filesystem (LittleFS, partition label `spiffs`) | 3,538,944 bytes | the playable project (`/lw-config/slot0.json`, `/lw-config/slot1.json`), the complete editable project backups (`/lw-projects`), recordings (`/sequences`), LED position tables (`/positions`) |
 
 Up to release 1.3.3 the playable project was an NVS blob as well. From 1.4.0 it
@@ -71,7 +71,7 @@ A card on firmware 1.5.0 or later reports its own table sizes under `limits`
 applies the same way wherever it appears: a zone inside a zone set holds up to
 `rangesPerZone` ranges (12), exactly like a zone in `zones[]`
 (`LW_ZONE_SET_MAX_RANGE_PAIRS` equals `LW_MAX_RANGES_PER_ZONE`, pinned by a
-`static_assert`). One limit is deliberately smaller: the resume record for live
+`static_assert`). One limit is deliberately smaller: the `liveLook` record for live
 changes keeps only the first 12 zones (`LW_LIVE_LOOK_MAX_ZONES`), because it is
 one 3,968-byte NVS string that is already 3,867 bytes full at 12 zones. A live
 change made on zone 13 or later plays until the card restarts, and then that

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
-import { setupNetworkSsidForCardId } from '../../lib/cardIdentity.js';
+import { setupNetworkLabelForCardId, setupNetworkSsidForCardId } from '../../lib/cardIdentity.js';
 import { isPlateCode } from '../../lib/pieceLinks.js';
 import { encodeQr } from '../../lib/qrCode.js';
 import './handoff-card.css';
@@ -11,7 +11,9 @@ export const HANDOFF_SUPPORT = 'led.mandalacodes.com';
 // A delivered piece always meets a new Wi-Fi, so joining it comes before the
 // code: on the piece's own network the code cannot load. From the firmware
 // (LightweaverConnectivityPolicy.h: about a minute, then its own open network;
-// LightweaverWeb.cpp apSsid: "Lightweaver-" and four hex digits; its page opens
+// docs/card-words.md: "Lightweaver-" and the card's word, or four characters on
+// older card software; a card that has not said which gets both, so what is
+// printed stays true after a card update; its page opens
 // by itself with "Change network" and "Save and join Wi-Fi").
 // The name is printed whole when the piece's card is known.
 const stepsFor = network => [
@@ -72,7 +74,7 @@ export function HandoffCard({ artwork, placeName, link, reprint = false, onPrint
         {isPlateCode(artwork.registryCode) && <p className="handoff-plate" data-testid="handoff-plate">Plate {artwork.registryCode}</p>}
         <QrSvg text={link} label={`Code that opens the lights of ${artwork.name}`} />
         {reprint && <p className="handoff-note" data-testid="handoff-reprint-note">This card opens the lights. To load new versions, make a new private link.</p>}
-        <ol className="handoff-steps">{stepsFor(setupNetworkSsidForCardId(artwork.cardId)).map(step => <li key={step}>{step}</li>)}</ol>
+        <ol className="handoff-steps">{stepsFor(setupNetworkSsidForCardId(artwork.cardId) && setupNetworkLabelForCardId(artwork.cardId)).map(step => <li key={step}>{step}</li>)}</ol>
         <p className="handoff-later"><strong>New Wi-Fi later?</strong> Do step 2 again.</p>
         <p className="handoff-box"><strong>In the box:</strong> {IN_THE_BOX}</p>
         <p className="handoff-support">Questions: {HANDOFF_SUPPORT}</p>

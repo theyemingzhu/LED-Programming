@@ -3,6 +3,7 @@ import { publicOwnerSet } from './ownerSets.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { createLibraryBackup } from './backup.js';
 import { contentDetails } from './content.js';
+import { createDailyChecks } from './dailyCheckService.js';
 import { createRecovery } from './recovery.js';
 import { publicLinkFromRow } from './artworkLinks.js';
 import {
@@ -1664,10 +1665,21 @@ export function createD1R2LibraryStore(env, options = {}) {
   // ---- Places, artworks and who may see them ------------------------------
 
   const ARTWORK_SELECT = `
-    SELECT a.*, p.title AS project_title, p.current_revision AS latest_revision
+    SELECT a.*, p.title AS project_title, p.current_revision AS latest_revision,
+      dc.token_hash, dc.card_id AS token_card_id, dc.turned_on_at, dc.software, dc.state AS daily_state,
+      COALESCE(os.version, 0) AS owner_set_version,
+      ab.project_id AS build_project_id, ab.revision AS build_revision, ab.owner_set_version AS build_owner_set_version,
+      ab.evidence_key AS build_evidence_key, ab.document_id AS build_document_id, ab.fingerprint AS build_fingerprint,
+      ab.wiring AS build_wiring, ab.problem AS build_problem,
+      lk.payload AS linked_payload, rd.payload AS round_payload
     FROM artworks a
     JOIN projects p ON p.id = a.project_id
     JOIN places pl ON pl.id = a.place_id
+    LEFT JOIN artwork_daily_checks dc ON dc.artwork_id = a.id
+    LEFT JOIN artwork_owner_sets os ON os.artwork_id = a.id
+    LEFT JOIN artwork_builds ab ON ab.artwork_id = a.id
+    LEFT JOIN place_links lk ON lk.place_id = a.place_id
+    LEFT JOIN place_rounds rd ON rd.place_id = a.place_id
   `;
 
   // The plate codes the art registry says this person keeps, as one JSON
@@ -1764,7 +1776,121 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function artworkAnswer(id, identity) {
     const row = await db.prepare(`${ARTWORK_SELECT} WHERE a.id = ?`).bind(id).first();
-    return publicArtworkFromRow(row, { redactAudit: redactsAudit(identity) });
+    return (await publicArtworks([row], identity))[0];
+  }
+
+  async function publicArtworks(rows, identity) {
+    const isCustomer = redactsAudit(identity);
+    const views = await daily.views(rows, { isCustomer, complete: !isCustomer && rows.length > 1 });
+    return rows.map(row => publicArtworkFromRow(row, { redactAudit: isCustomer, dailyCheck: views[row.id] }));
+  }
+
+  // ---- The daily check ------------------------------------------------------
+  // The rules are in dailyCheckService.js. These are its reads and writes.
+
+  const daily = createDailyChecks({
+    fail,
+    nowMs: () => Date.parse(timestamp()),
+    async rowsOfPlace({ tokenHash, id }) {
+      const own = tokenHash
+        ? ['SELECT x.place_id FROM artwork_daily_checks d JOIN artworks x ON x.id = d.artwork_id WHERE d.token_hash = ?', tokenHash]
+        : ['SELECT place_id FROM artworks WHERE id = ?', id];
+      return (await db.prepare(`${ARTWORK_SELECT} WHERE a.place_id = (${own[0]})`).bind(own[1]).all()).results || [];
+    },
+    readBuild: id => db.prepare('SELECT config, files, fingerprint FROM artwork_builds WHERE artwork_id = ?').bind(id).first(),
+    async readEvidence(id) {
+      const row = await db.prepare('SELECT evidence FROM artwork_daily_checks WHERE artwork_id = ?').bind(id).first();
+      return row?.evidence ? JSON.parse(row.evidence) : null;
+    },
+    async saveCheck({ id, tokenHash, state, evidence, seen }) {
+      const at = timestamp();
+      await db.batch([
+        db.prepare('UPDATE artwork_daily_checks SET state = ?, evidence = ?, updated_at = ? WHERE artwork_id = ? AND token_hash = ?')
+          .bind(JSON.stringify(state), JSON.stringify(evidence), at, id, tokenHash),
+        reportStatement(id, seen, at),
+      ]);
+    },
+    async saveRound({ placeId, before, payload }) {
+      const saved = await db.prepare(`
+        INSERT INTO place_rounds (place_id, payload, updated_at) SELECT ?, ?, ?
+        WHERE (SELECT payload FROM place_rounds WHERE place_id = ?) IS ?
+        ON CONFLICT (place_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+        RETURNING place_id
+      `).bind(placeId, payload, timestamp(), placeId, before).first();
+      return Boolean(saved);
+    },
+    async saveBuild({ id, projectId, build, identity }) {
+      await db.prepare(`
+        INSERT INTO artwork_builds (artwork_id, project_id, revision, owner_set_version, evidence_key, document_id, fingerprint,
+          wiring, problem, config, files, made_by, made_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (artwork_id) DO UPDATE SET
+          project_id = excluded.project_id, revision = excluded.revision, owner_set_version = excluded.owner_set_version,
+          evidence_key = excluded.evidence_key, document_id = excluded.document_id, fingerprint = excluded.fingerprint,
+          wiring = excluded.wiring, problem = excluded.problem, config = excluded.config, files = excluded.files,
+          made_by = excluded.made_by, made_at = excluded.made_at
+      `).bind(id, projectId, build.revision, build.ownerSetVersion, build.evidenceKey, build.documentId, build.fingerprint,
+        build.wiring, build.problem, build.config, build.files, actorEmail(identity), timestamp()).run();
+    },
+    // A new token turns the old one off. What the piece told before stays, except
+    // its last ask, so a card that was just set up is not told to come back later.
+    saveToken: ({ id, cardId, tokenHash, actor, idempotencyKey }) => dailyMutation({ id, actor, idempotencyKey, kind: 'turn-on-daily-check' }, at => db.prepare(`
+      INSERT INTO artwork_daily_checks (artwork_id, token_hash, card_id, turned_on_by, turned_on_at, updated_at)
+      SELECT id, ?, card_id, ?, ?, ? FROM artworks WHERE id = ? AND card_id = ?
+      ON CONFLICT (artwork_id) DO UPDATE SET
+        token_hash = excluded.token_hash, card_id = excluded.card_id, state = '{}', evidence = NULL,
+        turned_on_by = excluded.turned_on_by, turned_on_at = excluded.turned_on_at, updated_at = excluded.updated_at
+    `).bind(tokenHash, actorEmail(actor), at, at, id, cardId)),
+    clearToken: ({ id, actor, idempotencyKey }) => dailyMutation({ id, actor, idempotencyKey, kind: 'turn-off-daily-check' }, at => db.prepare(
+      'UPDATE artwork_daily_checks SET token_hash = NULL, card_id = NULL, state = \'{}\', evidence = NULL, software = NULL, updated_at = ? WHERE artwork_id = ?',
+    ).bind(at, id)),
+    saveSoftware: ({ id, software, actor, idempotencyKey }) => dailyMutation({ id, actor, idempotencyKey, kind: 'choose-card-software' }, at => db.prepare(
+      'UPDATE artwork_daily_checks SET software = ?, software_by = ?, updated_at = ? WHERE artwork_id = ?',
+    ).bind(software ? JSON.stringify(software) : null, actorEmail(actor), at, id)),
+  });
+
+  async function dailyMutation({ id, actor, idempotencyKey, kind }, statement) {
+    await unusedKey(idempotencyKey);
+    const at = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      statement(at),
+      mutationStatement(db, {
+        actor, attemptId, idempotencyKey, kind, timestamp: at,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)', conditionValues: [id],
+      }),
+    ], { attemptId, idempotencyKey });
+  }
+
+  async function readDailyCheck({ id, identity }) {
+    await visibleArtworkRow(id, identity);
+    return daily.readDailyCheck({ id });
+  }
+
+  async function saveDailyBuild({ id, build, identity }) {
+    await visibleArtworkRow(id, identity);
+    return daily.saveDailyBuild({ id, build, identity });
+  }
+
+  async function turnOnDailyCheck({ id, tokenHash, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await daily.turnOnDailyCheck({ id, tokenHash, actor, idempotencyKey });
+    return artworkAnswer(id, actor);
+  }
+
+  async function turnOffDailyCheck({ id, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await daily.turnOffDailyCheck({ id, actor, idempotencyKey });
+    return artworkAnswer(id, actor);
+  }
+
+  async function chooseDailySoftware({ id, build, readPublished, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireOwner(actor);
+    await daily.chooseDailySoftware({ id, build, readPublished, actor, idempotencyKey });
+    return artworkAnswer(id, actor);
   }
 
   // Runs one guarded batch. If it throws something unexpected, recheck lets the
@@ -1806,7 +1932,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     }
     return {
       places: (placeRows || []).map(publicPlaceFromRow),
-      artworks: (artworkRows || []).map(row => publicArtworkFromRow(row, { redactAudit: redactsAudit(identity) })),
+      artworks: await publicArtworks(artworkRows || [], identity),
     };
   }
 
@@ -1879,6 +2005,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare('DELETE FROM artwork_access WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM place_scenes WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM place_links WHERE place_id = ?').bind(id),
+      db.prepare('DELETE FROM place_rounds WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM places WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey, recheck: occupied });
     return { deleted: true };
@@ -1977,6 +2104,7 @@ export function createD1R2LibraryStore(env, options = {}) {
           firmware_version = CASE WHEN ? THEN NULL ELSE firmware_version END,
           build_number = CASE WHEN ? THEN NULL ELSE build_number END,
           seen_at = CASE WHEN ? THEN NULL ELSE seen_at END,
+          resume = CASE WHEN ? THEN NULL ELSE resume END,
           updated_at = ?
         WHERE id = ?
       `).bind(
@@ -1986,8 +2114,13 @@ export function createD1R2LibraryStore(env, options = {}) {
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         nothingInstalled, nothingInstalled,
         cardChanged ? 1 : 0, cardChanged ? 1 : 0, cardChanged ? 1 : 0,
+        // The look of another project is no use. A replaced card takes over from it.
+        projectChanged ? 1 : 0,
         updatedAt, id,
       ),
+      // The card's token opened this piece for that card only.
+      ...(cardChanged ? [db.prepare('DELETE FROM artwork_daily_checks WHERE artwork_id = ?').bind(id)] : []),
+      ...(cardChanged || projectChanged ? [db.prepare('DELETE FROM artwork_builds WHERE artwork_id = ?').bind(id)] : []),
     ], { attemptId, idempotencyKey, recheck: async () => {
       await requireCardFree(next.cardId, id);
       await requirePlateFree(next.registryCode, id);
@@ -2023,6 +2156,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_checks WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_owner_sets WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_daily_checks WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_builds WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_reports WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
@@ -2093,9 +2228,13 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function applyReport(id, report, identity) {
-    const seenAt = timestamp();
+    await reportStatement(id, report, timestamp()).run();
+    return artworkAnswer(id, identity);
+  }
+
+  function reportStatement(id, report, seenAt) {
     const hasInstalled = report.installedRevision !== undefined;
-    await db.prepare(`
+    return db.prepare(`
       UPDATE artworks SET
         seen_at = ?,
         installed_revision = COALESCE(?, installed_revision),
@@ -2103,7 +2242,8 @@ export function createD1R2LibraryStore(env, options = {}) {
         firmware_version = COALESCE(?, firmware_version),
         build_number = COALESCE(?, build_number),
         card_hostname = COALESCE(?, card_hostname),
-        card_address = COALESCE(?, card_address)
+        card_address = COALESCE(?, card_address),
+        resume = COALESCE(?, resume)
       WHERE id = ?
     `).bind(
       seenAt,
@@ -2113,9 +2253,9 @@ export function createD1R2LibraryStore(env, options = {}) {
       report.buildNumber ?? null,
       report.hostname ?? null,
       report.address ?? null,
+      report.resume ? JSON.stringify(report.resume) : null,
       id,
-    ).run();
-    return artworkAnswer(id, identity);
+    );
   }
 
   // ---- Private links for the phone player ---------------------------------
@@ -2616,6 +2756,13 @@ export function createD1R2LibraryStore(env, options = {}) {
     readPieceVersion,
     readPiecePublished,
     reportPiece,
+    readDailyCheck,
+    saveDailyBuild,
+    turnOnDailyCheck,
+    turnOffDailyCheck,
+    chooseDailySoftware,
+    checkIn: daily.checkIn,
+    readOffer: daily.readOffer,
     listArtworkGrants,
     grantArtworkAccess,
     revokeArtworkAccess,

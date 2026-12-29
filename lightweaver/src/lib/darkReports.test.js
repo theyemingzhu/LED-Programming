@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformSync } from 'esbuild';
 import { readFileSync } from 'node:fs';
+import { cardSoftwareToSend, customerCheckLine, dailyCheckRowLine } from './dailyCheckWords.js';
 import { likelyCause, reportTitle, triedText } from './darkPiece.js';
 
 // Render the list's actual view with the same places before and after the
@@ -24,6 +25,7 @@ function render(reports, hash = '', problem = '', canAdd = true) {
     connectedUnattached: false, offer: null, busy: '', justMade: null, notice: '', together: null, wallId: '',
     isCustomer: false, currentArtwork: null, library: {}, projects: [], role: 'owner', connectedCardId: '', now: 0,
     onOpenPiece: null, sendActionFor: () => null, readProjectSummary: () => null, artworkStatus: () => 'Ready',
+    isOwner: true, firmwareRelease: null, cardSoftwareToSend, customerCheckLine, dailyCheckRowLine,
     PiecePicture: () => null, IconTogether: () => null, IconRefresh: () => null,
     grouped: ['first', 'second'].map(id => ({
       place: { id, name: id }, artworks: [id, id + '-other'].map(key => ({ id: key, cardId: key, projectId: key, name: key })),

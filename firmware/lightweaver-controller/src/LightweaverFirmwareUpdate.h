@@ -4,6 +4,12 @@
 
 class WebServer;
 
+// Whether the card may fetch and start a signed version with nobody there.
+// Off in platformio.ini until the ways back are proven: docs/firmware-return.md.
+#ifndef LW_SELF_INSTALL
+#define LW_SELF_INSTALL 0
+#endif
+
 static constexpr uint32_t LW_FIRMWARE_UPDATE_VERSION = 1;
 static constexpr size_t LW_FIRMWARE_UPDATE_TICKET_MAX_BYTES = 4096;
 static constexpr size_t LW_FIRMWARE_UPDATE_SIGNATURE_BYTES = 64;
@@ -243,3 +249,22 @@ void lightweaverFirmwareUpdateSetBootEvidence(FirmwareUpdatePhase phase,
                                                const String& restoredFirmwareVersion = String(),
                                                const String& restoredBuildId = String(),
                                                uint32_t restoredBuildNumber = 0);
+
+#if LW_SELF_INSTALL
+struct LightweaverSignedRelease {
+  String firmwareVersion;
+  String buildId;
+  uint32_t buildNumber = 0;
+  size_t imageSize = 0;
+  String imageSha256;
+};
+// Signature, no downgrade, this card's kind and layout: false with a reason.
+bool lightweaverCheckSignedRelease(const uint8_t* ticketBytes, size_t ticketLength,
+                                   const char* signatureText, const char* buildId,
+                                   LightweaverSignedRelease& release, String& error);
+// Reads the whole unused slot back: about a second of flash reads. Safe outside
+// the loop task: it only reads.
+bool lightweaverSlotHoldsRelease(const LightweaverSignedRelease& release);
+// Arms both ways back and points the next start at the unused slot.
+bool lightweaverStartReleaseNext(const LightweaverSignedRelease& release, String& error);
+#endif

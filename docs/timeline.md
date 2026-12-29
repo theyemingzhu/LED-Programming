@@ -341,7 +341,9 @@ What the card does:
   listed order for a layer mix; the logical order for a held picture). Mirror
   zones copy after the mix.
 - The speed line sets each zone's pattern clock as section 2 says.
-- At power on, an enabled playlist starts playing.
+- At power on, an enabled playlist starts playing. With `resumeState`, a piece a
+  person left on one look (Stay, or a look chosen by hand) stays on it instead
+  (`docs/resume.md`).
 - The card button and the dial's press go to the next Moment and the timeline
   keeps playing. Choosing a look by id still pauses (Stay).
 - `/api/control`: `playlist` accepts `play` (Carry on), `pause` (Stay),

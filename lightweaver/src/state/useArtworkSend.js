@@ -8,8 +8,10 @@ import {
   planArtworkSend,
   readOnlyArtworkFrom,
 } from '../lib/artworkSend.js';
+import { resumeTakeover } from '../lib/cardResume.js';
 import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { activeLightTestPhase } from '../lib/lightTestActivity.js';
 import { resumePieceWithNotice } from './pieceResume.js';
 import { getArtworkSendNotice, setArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
@@ -34,6 +36,29 @@ function whenCardAnswers(run) {
   const finish = () => { clearTimeout(timer); unsubscribe(); run(); };
   timer = setTimeout(finish, LINK_SETTLE_MS);
   unsubscribe = subscribeCardLink(() => { if (answered()) finish(); });
+}
+
+// A new card in this piece carries on with the look and brightness the old one
+// last reported (docs/resume.md). Only when the piece has no record of its own from
+// a press in the app: that one goes first (pieceResume.js). The card is read again right before, so a look chosen
+// in the meantime wins. Without an answer the project's own start look stays,
+// which is what a new card plays anyway, so a failure says nothing. The code that
+// talks to the card is loaded only here, for the rare new card.
+async function carryOnWhereItWas(job) {
+  try {
+    const link = getCardLinkState();
+    const ask = readiness => resumeTakeover({ artwork: job.artwork, readiness, cardId: job.cardId });
+    if (!stillOnCard(job) || activeLightTestPhase() || !ask(link.readiness)) return;
+    const [{ postPreviewRestoreControl }, { readCardStatusEnvelope }, { normalizeCardReadiness }] = await Promise.all([
+      import('../lib/cardLiveControl.js'), import('../lib/cardPushClient.js'), import('../lib/cardReadiness.js'),
+    ]);
+    if (!stillOnCard(job)) return;
+    const { host } = link;
+    const transport = link.state === 'connected-bridge' ? 'bridge' : 'direct';
+    const request = ask(normalizeCardReadiness(await readCardStatusEnvelope({ host, transport })));
+    if (!request || activeLightTestPhase() || !stillOnCard(job)) return;
+    await postPreviewRestoreControl(request, { host, expectedCardId: job.cardId });
+  } catch { /* the start look stays */ }
 }
 
 // After a card save is confirmed, record the version online. Every success path
@@ -136,8 +161,9 @@ export function useArtworkSend() {
       // does not: they are looking at the change they just made.
       const first = plan.kind === 'send' && artwork.installedRevision === null;
       if (resume && (first || plan.kind === 'report')) {
-        void resumePieceWithNotice({ library: lib, artwork: { ...artwork, cardId }, keepOn: first, current: () => stillOnCard(job) });
-      }
+        void resumePieceWithNotice({ library: lib, artwork: { ...artwork, cardId }, keepOn: first, current: () => stillOnCard(job) })
+          .then(done => { if (!done) void carryOnWhereItWas(job); });
+      } else if (resume) void carryOnWhereItWas(job);
     });
   }, [isCurrentArtwork, run]);
 }

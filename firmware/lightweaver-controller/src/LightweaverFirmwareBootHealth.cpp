@@ -5,6 +5,8 @@
 #include <esp_attr.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <esp_timer.h>
+#include <cstdlib>
 #include <cstring>
 
 #include "LightweaverFirmwareUpdate.h"
@@ -17,6 +19,15 @@
 #endif
 #ifndef LW_BUILD_NUMBER
 #define LW_BUILD_NUMBER 0
+#endif
+
+// The Arduino core approves a new version by itself, before setup() runs, unless
+// this answers true (initArduino() in its esp32-hal-misc.c). Without it the
+// check in this file never saw a version on trial: up to 1.9.1 no card could
+// return to its old software by itself. It must keep C linkage to replace the
+// core's weak default; tests/firmware-boot-health.mjs guards both.
+#if !defined(LW_BENCH_BAD_START) || LW_BENCH_BAD_START != 5
+extern "C" bool verifyRollbackLater() { return true; }
 #endif
 
 namespace {
@@ -42,6 +53,31 @@ struct BootHandoffRecord {
 RTC_NOINIT_ATTR BootHandoffRecord g_bootHandoff;
 bool g_probationActive = false;
 uint32_t g_probationStartedAtMs = 0;
+esp_timer_handle_t g_probationTimer = nullptr;
+
+// The loop checks the deadline too, but a version that hangs in setup() never
+// reaches the loop, and the task watchdog is not armed yet at that point. This
+// timer runs beside setup(). Any reset of a version on trial makes the
+// bootloader start the old one, so stopping hard is enough, and it leaves a
+// crash record that says where setup() was stuck.
+void probationTimerExpired(void*) { abort(); }
+
+void startProbationTimer() {
+  esp_timer_create_args_t args = {};
+  args.callback = probationTimerExpired;
+  args.name = "lw-trial";
+  if (esp_timer_create(&args, &g_probationTimer) != ESP_OK) { g_probationTimer = nullptr; return; }
+  esp_timer_start_once(g_probationTimer,
+      static_cast<uint64_t>(lightweaver::kFirmwareBootProbationMs +
+                            lightweaver::kFirmwareBootProbationGraceMs) * 1000ULL);
+}
+
+void stopProbationTimer() {
+  if (!g_probationTimer) return;
+  esp_timer_stop(g_probationTimer);
+  esp_timer_delete(g_probationTimer);
+  g_probationTimer = nullptr;
+}
 
 uint32_t handoffChecksum(const BootHandoffRecord& record) {
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&record);
@@ -120,6 +156,7 @@ bool beginLightweaverFirmwareBootHealth() {
   if (pending) {
     g_probationActive = true;
     g_probationStartedAtMs = millis();
+    startProbationTimer();
     lightweaverFirmwareUpdateSetBootEvidence(FirmwareUpdatePhase::Probation,
         String(), validHandoff() ? String(g_bootHandoff.rebootCorrelation) : String());
     return true;
@@ -174,10 +211,15 @@ bool confirmLightweaverFirmwareBootHealth(
     const char* currentProjectHead) {
   if (!g_probationActive) return true;
   const bool handoffValid = validHandoff();
-  const bool identityMatches = handoffValid &&
+  // The note the old version left is evidence, not a condition. It lives in
+  // memory a power cut clears, at an address each build's linker chooses, so a
+  // good version may not find it. The image itself was read back and matched
+  // before the old version chose it. Only a note that is there and names
+  // something else is a mismatch.
+  const bool identityMatches = !handoffValid ||
       strcmp(g_bootHandoff.expectedBuildId, LW_BUILD_ID) == 0;
   const char* currentHead = currentProjectHead ? currentProjectHead : "";
-  const bool projectMatches = handoffValid &&
+  const bool projectMatches = !handoffValid ||
       strcmp(g_bootHandoff.expectedProjectHead, currentHead) == 0;
   const bool withinDeadline =
       millis() - g_probationStartedAtMs <= lightweaver::kFirmwareBootProbationMs;
@@ -207,12 +249,33 @@ bool confirmLightweaverFirmwareBootHealth(
     return false;
   }
   g_probationActive = false;
-  g_bootHandoff.outcome = static_cast<uint8_t>(
-      lightweaver::FirmwareBootHandoffOutcome::Valid);
-  setReason("local-health-confirmed");
+  stopProbationTimer();
+  if (handoffValid) {
+    g_bootHandoff.outcome = static_cast<uint8_t>(
+        lightweaver::FirmwareBootHandoffOutcome::Valid);
+    setReason("local-health-confirmed");
+  }
   lightweaverFirmwareUpdateSetBootEvidence(FirmwareUpdatePhase::Valid,
-      String(), String(g_bootHandoff.rebootCorrelation));
+      String(), handoffValid ? String(g_bootHandoff.rebootCorrelation) : String());
   return true;
+}
+
+void returnLightweaverToPreviousFirmware(const char* reason) {
+  if (!esp_ota_check_rollback_is_possible()) return;
+  if (!validHandoff()) {
+    // No note from the old version: leave one, so it can say what happened.
+    memset(&g_bootHandoff, 0, sizeof(g_bootHandoff));
+    g_bootHandoff.magic = LW_BOOT_HANDOFF_MAGIC;
+    g_bootHandoff.version = LW_BOOT_HANDOFF_VERSION;
+    snprintf(g_bootHandoff.expectedBuildId, sizeof(g_bootHandoff.expectedBuildId),
+             "%s", LW_BUILD_ID);
+  }
+  g_bootHandoff.outcome = static_cast<uint8_t>(
+      lightweaver::FirmwareBootHandoffOutcome::RollbackRequested);
+  g_bootHandoff.rollbackReportedByTag = 0;
+  setReason(reason);
+  delay(20);
+  esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
 void handleLightweaverFirmwareBootHealth() {
@@ -228,5 +291,6 @@ bool armLightweaverFirmwareBootHealth(const char*, const char*, const char*) { r
 void cancelLightweaverFirmwareBootHealthHandoff() {}
 bool confirmLightweaverFirmwareBootHealth(bool, bool, bool, bool, bool, bool,
     bool, bool, bool, bool, const char*) { return true; }
+void returnLightweaverToPreviousFirmware(const char*) {}
 void handleLightweaverFirmwareBootHealth() {}
 #endif

@@ -473,6 +473,9 @@ void removeActiveClientPatternOverrides(RuntimeConfig& config);
 void applyClientPatternOverrides(RuntimeConfig& config, const String& patternId, bool captureBase = true);
 uint32_t currentClientPlaylistGeneration();
 String clientPlaylistRevision(const RuntimeConfig& config);
+// The save of the daily check: what the owner saved on this card moves along
+// (LightweaverOwnerRecords.h). The caller restarts the card, which reads it.
+bool saveRuntimeConfigJsonKeepingOwnerRecords(const String& json, RuntimeConfig& config, String& message);
 String clientPlaylistJson(const RuntimeConfig& config);
 bool saveClientPlaylist(JsonVariantConst playlist, RuntimeConfig& config, String& message);
 bool loadClientPlaylist(RuntimeConfig& config);
@@ -491,6 +494,8 @@ void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config);
 // saved a file), or "unavailable" (the project was saved as a file but the
 // filesystem is not mounted; saves are refused).
 const char* runtimeConfigStoreName();
+// The saved project exactly as it was written; empty when there is none.
+String runtimeStoredProjectJson();
 bool suppressSdProjectAutorunAfterFactoryReset(String& message);
 bool clearRuntimeProjectStorage(String& message);
 // Removes every /lw-config slot file and temp copy, leaving NVS alone. The

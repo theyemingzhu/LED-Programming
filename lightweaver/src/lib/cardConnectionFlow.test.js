@@ -267,7 +267,7 @@ test('working-card setup gives one short path back to Studio', () => {
   assert.equal(result.title, 'Finish card setup');
   assert.equal(result.primaryLabel, 'Continue after setup');
   assert.equal(result.explanation,
-    'Power the card, join Lightweaver-EEFF, finish Wi-Fi setup on the card page, then return to Studio.');
+    'Power the card, join Lightweaver-EEFF or Lightweaver-North, finish Wi-Fi setup on the card page, then return to Studio.');
 });
 
 test('routes the factory eight-pixel double-flash observation straight to setup', () => {
@@ -293,7 +293,7 @@ test('names the real setup hotspot once the card identity is known', () => {
   });
 
   assert.equal(result.route, 'setup-network');
-  assert.match(result.explanation, /Join Lightweaver-EEFF to finish setting up this card/);
+  assert.match(result.explanation, /Join Lightweaver-EEFF or Lightweaver-North to finish setting up this card/);
 });
 
 test('requires safe recovery when a write or recovery result is uncertain', () => {

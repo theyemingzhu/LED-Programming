@@ -44,7 +44,7 @@ Card software on piece 1: ________  piece 2: ________  Date: ________
 - [ ] **8.** Press Blink beside piece 1, then beside piece 2. **See:** the left piece dims for a
   moment, then the right one.
 - [ ] **9.** Press All, then a look. **See:** both pieces change. The screen says "Changed on 2 of
-  2. Playing left to right." The right piece follows a little more than half a second behind.
+  2. Playing left to right.", and that one picture needs a card update. The right piece follows a little more than half a second behind.
 - [ ] **10.** Press "Same look on each". **See:** both pieces move at the same moment.
 - [ ] **11.** Press 1, then another look. **See:** only the left piece changes.
 - [ ] **12.** Press 2, then another look. **See:** only the right piece changes.
@@ -114,8 +114,10 @@ What the code says about these, and where:
 Do not tick these. None of it is in card software today. They are here so that nobody
 believes they were tested.
 
-- **28. NOT RUNNABLE YET.** One seamless picture across both pieces. Today each card draws the
-  look over its own lights only.
+- **28. NOT RUNNABLE YET.** One seamless picture across both pieces. It is built and waits for the
+  next card update. After it: save each piece to its card once, press All, then a look. **See:**
+  "Playing one picture across the 2 pieces.", and a wave that leaves the left piece enters the
+  right one.
 - **29. NOT RUNNABLE YET.** The pieces stay in step by themselves for days. Today they drift
   slowly until someone presses a look.
 - **30. NOT RUNNABLE YET.** The pieces come back in step by themselves after a power cut.

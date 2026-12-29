@@ -293,6 +293,7 @@ const LEFT_OUT_TABLES = new Set([
   'studio_access_requests', 'studio_access_links', 'studio_access_link_proofs', // asked for again
   'project_shares', 'project_share_limits', 'project_share_sign_ins', // links that expire
   'library_mutations', 'library_imports', // the server's own record of requests
+  'artwork_daily_checks', 'artwork_builds', 'place_rounds', // turned on again beside the card; the rest makes itself again
   'asset_heads', 'asset_revisions', // custom patterns, saved as `assets` in the file
 ]);
 const LEFT_OUT_COLUMNS = {

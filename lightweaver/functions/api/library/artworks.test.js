@@ -199,6 +199,8 @@ test('artworks: create returns the full shape and refuses a card another artwork
     cardHostname: null,
     cardAddress: null,
     plugNote: null,
+    resume: null,
+    dailyCheck: { on: false },
     seenAt: null,
     latestRevision: 1,
   });

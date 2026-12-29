@@ -17,10 +17,10 @@ import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { SEARCHING_SENTENCE, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
 import {
-  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, localNetworkAnswer, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, leavesWall, localNetworkAnswer, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   controlBody, controlFailureSentence, currentPlacePieces, placeFeedback, placeMembershipKey, reservePlace, sceneActions, sceneMembers, sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
-import { ALL_PIECES, sharedLook, wallClockPlan, wallSentence } from '../../lib/placeSet.js';
+import { ALL_PIECES, pictureProblems, pieceOutline, sameWallPlace, sharedLook, wallClockPlan, wallPlaces, wallSentence } from '../../lib/placeSet.js';
 
 function pendingJoinMessage(pieces) {
   const pending = pieces.filter(piece => piece.reason === 'wifi-pending');
@@ -52,6 +52,9 @@ export function usePlaceSession({
   // The ids of the pieces that play together. Null means all of them. The others
   // are found and can be told something one by one, and are not part of "all".
   linked = null,
+  // Reads the project a piece plays: (artwork) => Promise of a project or null. Asked
+  // only when a press is about to put the pieces on one picture.
+  readProject = null,
 }) {
   const [readPieces, setPieces] = useState(null);
   const [finding, setFinding] = useState(true);
@@ -86,6 +89,8 @@ export function usePlaceSession({
   scenesRef.current = scenes;
   // Always in the order of the place, also when a person has just changed it.
   const pieces = useMemo(() => readPieces && currentPlacePieces(artworks, readPieces), [readPieces, artworks]);
+  const artworksRef = useRef(artworks);
+  artworksRef.current = artworks;
   const linkedRef = useRef(linked);
   linkedRef.current = linked;
   // The pieces that play together, out of any list of pieces.
@@ -216,7 +221,10 @@ export function usePlaceSession({
   const allOff = reachable.length > 0 && reachable.every(piece => piece.blackout === true);
 
   // What a piece shows once the card confirmed one write, without reading it again.
-  const applied = (piece, action) => {
+  // `alone`: it was told by itself, which takes it off the wall (placeSession.js).
+  const applied = (piece, action, alone = false) => {
+    if (alone && leavesWall(piece, action)) return applied({ ...piece, wall: null }, action);
+    if (action.kind === 'wall') return { ...piece, wall: action.wall };
     if (action.kind === 'look') {
       const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
       return wanted ? applied(piece, { kind: 'look-id', lookId: wanted.id }) : piece;
@@ -231,17 +239,19 @@ export function usePlaceSession({
   // Shown at once, and read by what is sent next in the same press.
   const show = next => { piecesRef.current = next; setPieces(next); };
   // After a failed write the old discovery no longer proves what is there.
-  // Only an explicit fresh read can return that card to the controls.
-  const apply = (results, action) => {
+  // Only an explicit fresh read can return that card to the controls. A card that
+  // answered and would not take a place on the wall is still the card that was read.
+  // `alone`: each piece was told by itself, which takes it off the wall.
+  const apply = (results, action, alone = false) => {
     const next = piecesRef.current.map(piece => {
       const result = results.find(item => item.artworkId === piece.artworkId);
       if (result?.status === 'failed') {
-        if (result.reportedLookId) return applied(piece, { kind: 'look-id', lookId: result.reportedLookId });
-        if (result.reason?.startsWith('controller-')) return piece;
+        if (result.reportedLookId) return applied(piece, { kind: 'look-id', lookId: result.reportedLookId }, alone);
+        if (result.reason === 'wall-refused' || result.reason?.startsWith('controller-')) return piece;
         return { ...piece, reachable: false, reason: result.reason };
       }
-      if (result?.actions) return result.actions.reduce(applied, piece);
-      return action && result?.status === 'changed' ? applied(piece, action) : piece;
+      if (result?.actions) return result.actions.reduce((now, done) => applied(now, done, alone), piece);
+      return action && result?.status === 'changed' ? applied(piece, action, alone) : piece;
     });
     show(next);
     if (!action || choice !== choseRef.current || results.some(result => result.status === 'failed')) setSlider(levelOf(next));
@@ -256,15 +266,66 @@ export function usePlaceSession({
   const ripplingRef = useRef(rippling);
   ripplingRef.current = rippling;
 
+  const tellWall = async (piece, wall, permissions) => {
+    const result = await sendToOne(piece, { kind: 'wall', wall }, permissions);
+    if (live.current && permissions.current?.() !== false) apply([result], { kind: 'wall', wall });
+    return result;
+  };
+  // The pieces play by themselves again. Only a piece that is on a wall is told.
+  const leaveWall = (list, permissions) => Promise.all(list.filter(piece => piece.reachable && piece.wall).map(piece => tellWall(piece, null, permissions)));
+
+  // Each piece's own drawing, read once for each version of it.
+  const outlinesRef = useRef(new Map());
+  const readOutline = artwork => {
+    const key = `${artwork.id}:${artwork.publishedRevision}`;
+    if (!outlinesRef.current.has(key)) {
+      outlinesRef.current.set(key, Promise.resolve(readProject?.(artwork)).then(pieceOutline).then(outline => {
+        if (!outline) outlinesRef.current.delete(key);
+        return outline;
+      }, () => { outlinesRef.current.delete(key); return null; }));
+    }
+    return outlinesRef.current.get(key);
+  };
+  const placesOf = async now => wallPlaces(await Promise.all(now.map(async piece => {
+    const artwork = artworksRef.current.find(item => item.id === piece.artworkId);
+    return { id: piece.artworkId, ...(artwork ? await readOutline(artwork) : null) };
+  })));
+
+  // Tells each piece where it hangs, when every piece that was found can show its
+  // part of one picture. When one cannot, none of them keeps a part.
+  //   { picture, problems } for wallSentence
+  const takeWall = async (now, permissions) => {
+    const found = now.filter(piece => piece.reachable);
+    const ready = found.every(piece => piece.wallPicture && piece.sharedClock && piece.placesReady);
+    const places = ready ? await placesOf(now) : null;
+    const problems = pictureProblems(now, places).filter(problem => ready || problem.why !== 'drawing');
+    if (problems.length) {
+      await leaveWall(now, permissions);
+      return { picture: false, problems };
+    }
+    const results = await Promise.all(found
+      .filter(piece => !sameWallPlace(piece.wall, places.get(piece.artworkId)))
+      .map(piece => tellWall(piece, places.get(piece.artworkId), permissions)));
+    const refused = results.filter(result => result.status !== 'changed');
+    if (!refused.length) return { picture: true, problems: [] };
+    await leaveWall(piecesRef.current.filter(piece => found.some(item => item.artworkId === piece.artworkId)), permissions);
+    // A card that answers no holds another version of the piece than the one that was read.
+    return { picture: false, problems: refused.filter(result => result.reason === 'wall-refused').map(result => ({ name: result.name, why: 'places' })) };
+  };
+
   // The clock follows how the wall plays, and the sentence says what the cards
   // really do. A mood can put a different look on each piece: those start
   // together, because there is nothing to pass along the wall.
   const wallInStep = async (now, permissions = optionsRef.current) => {
-    if (now.filter(piece => piece.reachable).length < 2) return '';
+    const several = now.filter(piece => piece.reachable).length >= 2;
     const play = sharedLook(now) ? wallPlayRef.current : 'same';
-    const { results } = await sendClock(now, wallClockPlan(now, play), permissions);
+    const wall = several && play === 'one' ? await takeWall(now, permissions) : null;
+    if (!wall) await leaveWall(now, permissions);
+    if (!several || permissions.current?.() === false) return '';
+    // One picture needs one time on every piece; passing a look along needs a step between them.
+    const { results } = await sendClock(now, wallClockPlan(now, wall?.picture ? 'same' : play), permissions);
     if (live.current && permissions.current?.() !== false) checkFailures(results);
-    return wallSentence(results.filter(result => result.status !== 'not-found'), play);
+    return wallSentence(results.filter(result => result.status !== 'not-found'), play, wall || {});
   };
 
   // Cards that can take a shared time are handed one after a look or a mood,
@@ -281,6 +342,7 @@ export function usePlaceSession({
     ));
     const ripple = ripplingRef.current;
     if (wall && !ripple) return wallInStep(now, permissions);
+    await leaveWall(now, permissions);
     if (now.filter(piece => piece.reachable && piece.sharedClock).length < 2) return '';
     const plan = clockPlan(now, ripple
       ? { startArtworkId: startRef.current, stepMs: RIPPLE_STEP_MS, baseMs: CLOCK_BASE_MS }
@@ -371,7 +433,8 @@ export function usePlaceSession({
       available => sendAll(action, { wall, subset: available }), subset, actionId);
     if (!permissions) return;
     // Brightness is dragged, and Off should not travel, so both go out at once.
-    const { results, spreadMs, summary } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
+    const travels = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power';
+    const { results, spreadMs, summary } = travels
       ? await sendRipple(list, () => action, { startArtworkId: startRef.current, ...permissions })
       : await sendToAll(list, action, permissions);
     if (actionId) finishGroupLook(actionId, results, list, permissions.current());
@@ -380,8 +443,8 @@ export function usePlaceSession({
     setOutcome({ choice, controls: permissions.reservation.controls, summary: summary || { discovered: list.filter(p => p.reachable).length,
       available: permissions.reservation.available, accepted: changed.length,
       verified: changed.filter(item => action.kind === 'look' && list.find(p => p.artworkId === item.artworkId)?.exact).length } });
-    apply(results, action);
-    const step = action.kind === 'look' && changed.length > 1 ? await inStep({ wall, changed: results, permissions }) : '';
+    apply(results, action, travels);
+    const step = action.kind === 'look' && changed.length ? await inStep({ wall, changed: results, permissions }) : '';
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     setSentence([sendSentence(results), step].filter(Boolean).join(' '), Math.round(spreadMs), false, permissions.reservation.controls);
     setSending(false);
@@ -401,14 +464,14 @@ export function usePlaceSession({
       if (!live.current || generation.current !== before || now.members !== choice.members
         || now.linkedKey !== choice.linkedKey || now.target === choice.target
         || original !== piece || !piecesRef.current?.includes(piece)) return false;
-      show(piecesRef.current.map(item => item === piece ? applied(item, action) : item));
+      show(piecesRef.current.map(item => item === piece ? applied(item, action, true) : item));
       return true;
     };
     const actionId = beginGroupLook(action);
     const result = await sendToOne(piece, action, { ...permissions, onLateReceipt, actionId });
     if (actionId) finishGroupLook(actionId, [result], [piece], permissions.current());
     if (!permissions.current()) { if (live.current) setSending(false); return; }
-    apply([result], action);
+    apply([result], action, true);
     setSentence(result.status === 'changed' ? `Changed on ${piece.name}.` : controlFailureSentence(result),
       null, result.reason === 'controller-required');
     setSending(false);
@@ -429,11 +492,12 @@ export function usePlaceSession({
       return plans.some(plan => plan.piece === piece && plan.actions.length);
     }, available => recall(scene, available), subset);
     if (!permissions) return;
-    const results = ripplingRef.current
+    const travels = ripplingRef.current;
+    const results = travels
       ? (await recallRipple(scene.payload, list, { startArtworkId: startRef.current, ...permissions })).results
-      : await recallScene(scene.payload, list, permissions);
+      : await recallScene(scene.payload, list, { ...permissions, keepWall: true });
     if (!permissions.current()) { if (live.current) setSending(false); return; }
-    apply(results);
+    apply(results, undefined, travels);
     // A mood says nothing about the time when the cards cannot take one.
     const timed = together(piecesRef.current).filter(piece => piece.reachable && piece.sharedClock).length >= 2;
     const step = await inStep({ wall: timed, changed: results, permissions });
@@ -559,6 +623,30 @@ export function usePlaceSession({
     setAllLook('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice]);
+
+  // Pieces were linked, unlinked or put in another order. A piece that no longer
+  // plays with the others comes off the wall, and the rest are fitted again.
+  // Nothing is sent when no piece is on a wall.
+  const hanging = `${linkedKey}:${artworks.map(artwork => artwork.id).join('|')}`;
+  const hungRef = useRef({ hanging, members });
+  useEffect(() => {
+    if (hungRef.current.hanging === hanging && hungRef.current.members === members) return;
+    const reassigned = hungRef.current.members !== members;
+    hungRef.current = { hanging, members };
+    // Another card in the group needs Look again first; the next look fits the pieces.
+    if (reassigned) return;
+    const held = (piecesRef.current || []).filter(piece => piece.reachable && piece.wall);
+    if (!held.length) return;
+    void (async () => {
+      const mine = together(held);
+      const permissions = round();
+      await leaveWall(held.filter(piece => !mine.includes(piece)), permissions);
+      if (!mine.length || !permissions.current()) return;
+      const said = await wallInStep(together(piecesRef.current), permissions);
+      if (permissions.current() && said) setSentence(said);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hanging, members]);
 
   // The slider applies on release: the browser's own change event, not input.
   // A callback ref, because the slider comes and goes with the chosen piece.

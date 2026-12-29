@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
-import { parseShapeMap } from './cardShapeMap.js';
+import { buildShapeMap, parseShapeMap } from './cardShapeMap.js';
 import {
-  dropIndex, foundSentence, orderPieces, pieceSpot, placeMembers, placeTarget, positionChanges, readPlaceSet, sharedLook, spotLabel, togetherLine,
-  wallClockPlan, wallLayout, wallSentence, wallShapeMaps, writePlaceSet,
+  dropIndex, foundSentence, orderPieces, pictureProblems, pieceOutline, pieceSpot, placeMembers, placeTarget, positionChanges, readPlaceSet, sameWallPlace, sharedLook, spotLabel, togetherLine,
+  wallClockPlan, wallLayout, wallPlaces, wallSentence, wallShapeMaps, writePlaceSet,
 } from './placeSet.js';
 import { RIPPLE_STEP_MS } from './placeRipple.js';
-import { pieceDrawing, wallColors } from './wallPicture.js';
+import { WALL_SPARK_LOOKS, lookPicture, pieceDrawing, wallColors } from './wallPicture.js';
 import { mandalaProject, treeProject } from '../../tests/harness/wallShapes.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
@@ -174,18 +175,101 @@ test('one picture gives each piece a later start than the one on its left; the s
   assert.deepEqual(wallClockPlan([], 'one'), []);
 });
 
-test('the sentence never claims one seamless picture, and names who is left out', () => {
+test('the sentence says what the wall really plays, and which piece keeps it from one picture', () => {
   const done = name => ({ name, status: 'changed' });
-  assert.equal(wallSentence([done('A'), done('B'), done('C')], 'one'),
-    'Playing left to right. A seamless picture across the pieces needs the next card update.');
-  assert.equal(wallSentence([done('A'), done('B'), { name: 'C', status: 'needs-update' }], 'one'),
-    'Playing left to right on 2 of 3. C needs a card update first. A seamless picture across the pieces needs the next card update.');
+  const old = { name: 'C', status: 'needs-update' };
+  assert.equal(wallSentence([done('A'), done('B'), done('C')], 'one', { picture: true }), 'Playing one picture across the 3 pieces.');
+  assert.equal(wallSentence([done('A'), done('B'), { name: 'C', status: 'failed' }], 'one', { picture: true }),
+    'Playing one picture on 2 of 3. C did not answer.');
+  const update = names => ({ problems: names.map(name => ({ name, why: 'update' })) });
+  assert.equal(wallSentence([done('A'), done('B')], 'one', update(['A', 'B'])),
+    'Playing left to right. One picture across the pieces needs a card update.');
+  assert.equal(wallSentence([done('A'), done('B'), done('C')], 'one', update(['C'])),
+    'Playing left to right. One picture across the pieces needs a card update on C.');
+  // A piece that was just named is not named twice.
+  assert.equal(wallSentence([done('A'), done('B'), old], 'one', update(['C'])), 'Playing left to right on 2 of 3. C needs a card update first.');
+  assert.equal(wallSentence([done('A'), done('B'), old], 'one', update(['A', 'B', 'C'])),
+    'Playing left to right on 2 of 3. C needs a card update first. One picture across the pieces needs a card update on A and B.');
+  assert.equal(wallSentence([done('A'), done('B')], 'one', { problems: [{ name: 'A', why: 'places' }] }),
+    'Playing left to right. To join one picture, save A to its card once more.');
+  assert.equal(wallSentence([done('A'), done('B')], 'one', { problems: [{ name: 'B', why: 'drawing' }] }),
+    'Playing left to right. The drawing of B could not be read, so there is no one picture yet.');
+  assert.equal(wallSentence([done('A'), done('B')], 'one', { problems: [{ name: 'A', why: 'look' }, { name: 'B', why: 'look' }] }),
+    'Playing left to right. This look cannot be one picture across the pieces.');
   assert.equal(wallSentence([{ name: 'A', status: 'needs-update' }, { name: 'B', status: 'needs-update' }], 'one'),
     'Not playing left to right yet. A and B need a card update first.');
-  assert.equal(wallSentence([done('A'), done('B'), { name: 'C', status: 'not-found' }], 'one'),
-    'Playing left to right on 2 of 3. C was not found on this network. A seamless picture across the pieces needs the next card update.');
   assert.equal(wallSentence([done('A'), done('B')], 'same'), '2 pieces are in step.');
   assert.equal(wallSentence([], 'one'), '');
+});
+
+test('where each card hangs, put on its own position table, is exactly its part of the wall', async () => {
+  const line = { id: 'line', pixels: Array.from({ length: 12 }, (_, index) => ({ x: 7 + index * 20, y: 50 })) };
+  const walls = [
+    [square('left'), square('middle', 250, 60, 90), square('right', 400, 44, -30)].map((strip, index) => ({ id: `${index}`, strips: [strip] })),
+    [treeProject(), mandalaProject()].map((project, index) => ({ id: `${index}`, ...pieceOutline(project) })),
+    [line, { ...line, id: 'other' }].map((strip, index) => ({ id: `${index}`, strips: [strip] })), // a wall with no height
+  ];
+  for (const made of walls) {
+    const pieces = made.map(item => ({ ...item, compiledWiring: compileWiring({ wiring: makeDefaultWiring(item.strips), strips: item.strips }) }));
+    const places = wallPlaces(pieces);
+    const onWall = await wallShapeMaps(pieces);
+    for (const item of pieces) {
+      const place = places.get(item.id);
+      const own = await buildShapeMap(item);
+      const table = parseShapeMap(own.bytes).points;
+      const expected = parseShapeMap(onWall.find(map => map.id === item.id).bytes).points;
+      let far = 0;
+      table.forEach((light, index) => {
+        assert.equal(light.inactive, expected[index].inactive);
+        if (light.inactive) return;
+        far = Math.max(far, Math.abs(place.x + light.x * place.s - expected[index].x), Math.abs(place.y + light.y * place.s - expected[index].y));
+      });
+      assert.ok(far * 65535 < 1.6, `off by ${far * 65535} steps of the table`);
+      // What the card checks before it says yes.
+      const span = key => Math.max(...table.filter(light => !light.inactive).map(light => light[key]));
+      assert.ok(place.x >= 0 && place.y >= 0 && place.s > 0 && place.s <= 1 && place.w > 0 && place.w <= 1 && place.h > 0 && place.h <= 1);
+      assert.ok(place.x + place.s * span('x') <= place.w + 0.0005 && place.y + place.s * span('y') <= place.h + 0.0005);
+    }
+  }
+  assert.equal(wallPlaces([{ id: 'a', strips: [square('a')] }, { id: 'b' }]).get('b'), null, 'a piece with no known drawing has no place');
+});
+
+test('a card that already says where it hangs is not told again, also through its rounding', () => {
+  const place = wallPlaces([{ id: 'a', strips: [square('a')] }, { id: 'b', strips: [square('b')] }]).get('b');
+  const said = Object.fromEntries(Object.entries(place).map(([key, value]) => [key, Math.fround(value)]));
+  assert.equal(sameWallPlace(place, said), true);
+  assert.equal(sameWallPlace(place, { ...said, x: said.x - 0.001 }), false);
+  assert.equal(sameWallPlace(place, null), false);
+  assert.equal(sameWallPlace(null, null), true);
+});
+
+test('what keeps a piece from joining one picture', () => {
+  const ready = { wallPicture: true, placesReady: true };
+  const places = new Map([['a', {}], ['b', {}], ['c', {}], ['d', null], ['e', {}]]);
+  const pieces = [piece('a', ready), piece('b'), piece('c', { wallPicture: true }), piece('d', ready),
+    piece('e', { ...ready, looks: [{ id: 'e-1', name: 'Ember', staysOwn: true }] }), piece('f', { reachable: false })];
+  assert.deepEqual(pictureProblems(pieces, places).map(({ name, why }) => [name, why]), [['B', 'update'], ['C', 'places'], ['D', 'drawing'], ['E', 'look']]);
+  assert.deepEqual(pictureProblems([piece('a', ready)], places), []);
+});
+
+test('the drawing on screen crosses the wall the way the cards do', () => {
+  const header = readFileSync(new URL('../../../firmware/lightweaver-controller/src/LightweaverWallPicture.h', import.meta.url), 'utf8');
+  const table = header.match(/kWallSparkLooks\[\] = \{([^}]+)\}/)[1].match(/"([^"]+)"/g).map(id => id.slice(1, -1));
+  assert.deepEqual([...WALL_SPARK_LOOKS], table);
+
+  // Two squares filled by rows, hung without a word between them.
+  const filled = id => ({ id, pixels: Array.from({ length: 100 }, (_, index) => ({ x: (index % 10) * 20, y: Math.floor(index / 10) * 20 })) });
+  const wall = wallLayout([{ id: 'a', strips: [filled('a')] }, { id: 'b', strips: [filled('b')] }]);
+  const near = (one, other) => one.every((value, channel) => Math.abs(value - other[channel]) <= 1);
+  for (const cardId of ['aurora', 'ocean', 'lava']) {
+    const [left, right] = wallColors({ wall, one: lookPicture(null, { id: cardId, patternIds: [cardId] }), t: 8 });
+    // One color for each step across, whatever the height: the wall's line.
+    for (let index = 0; index < 90; index += 1) assert.ok(near(left[index], left[index + 10]), cardId);
+    assert.ok(left.some((color, index) => !near(color, right[index])), `${cardId}: the second piece shows another part`);
+  }
+  // Single sparks stay single.
+  const [sparks] = wallColors({ wall, one: lookPicture(null, { id: 'confetti', patternIds: ['confetti'] }), t: 8 });
+  assert.ok(sparks.slice(0, 90).some((color, index) => !near(color, sparks[index + 10])));
 });
 
 test('what the wall plays, and how many pieces were found', () => {

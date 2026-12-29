@@ -1,4 +1,5 @@
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning } from './clientPattern.js';
+import { noteSetupNetwork } from '../lib/cardIdentity.js';
 import { connectCardTransport } from '../lib/cardTransport.js';
 import { canControlCard, cardControlBinding, cardControlGeneration, getCardController, observeCardController } from '../lib/cardController.js';
 import { acquireCardBridgeFromGesture, adoptDiscoveredCardBridgeIdentity, getCardBridgeState, sendCardBridgeRequest, cardBridgeFeatureGap } from '../lib/cardBridge.js';
@@ -54,7 +55,9 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
     directAuthority = authority;
     request = (path, options) => authority.request(path, { signal: AbortSignal.timeout(5000), ...options });
   }
-  const status = validateClientStatus(await request('/api/status'), { cardId: expectedCardId });
+  const answer = await request('/api/status');
+  const status = validateClientStatus(answer, { cardId: expectedCardId });
+  noteSetupNetwork(status.cardId, answer?.setupNetwork);
   const identity = { cardId: status.cardId, bootId: status.bootId };
   const session = { host, identity, request, mode: bridge ? 'Card page' : 'Local network', status };
   const link = readiness => ({ host, card: { id: identity.cardId }, transport: bridge ? 'bridge' : 'direct', readiness });

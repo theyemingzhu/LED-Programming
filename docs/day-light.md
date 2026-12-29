@@ -41,8 +41,8 @@ next three years. The card can do this offline. A clock within 20 seconds of the
 device needs no adjustment.
 
 - A restart, a crash or a card update keeps the time.
-- After a power cut the piece can lose the time. It plays its saved look at its
-  usual brightness. An existing controller can restore the clock automatically.
+- After a power cut the piece can lose the time. It plays the look last
+  chosen at its usual brightness. An existing controller can restore the clock automatically.
   A visitor who sees **Lost the time** can press **Set time from this device**.
   Studio checks the piece and asks for control if the card is free. Opening the
   page alone leaves control with the current operator.

@@ -1,4 +1,5 @@
 import { quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
+import { noteSetupNetwork } from './cardIdentity.js';
 import { closeEspSerial, openEspSerial, releaseUartLines, usbOpenFailure } from './serialPortSelection.js';
 import {
   SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL,
@@ -51,6 +52,7 @@ function readIdentity(reply) {
   if (typeof reply.bootId !== 'string' || !reply.bootId || reply.bootId.length > 96) return null;
   if (typeof reply.firmwareVersion !== 'string' || !SEMVER.test(reply.firmwareVersion)) return null;
   if (!Number.isSafeInteger(reply.buildNumber)) return null;
+  noteSetupNetwork(reply.cardId, reply.setupNetwork);
   const wifi = reply.wifi && typeof reply.wifi === 'object' ? reply.wifi : {};
   return Object.freeze({
     ...readCardSummary(reply),

@@ -8,7 +8,7 @@
 // neither kind, so every card refused every recording with 422. The source-text
 // tests pinned that exact line and stayed green.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -123,6 +123,20 @@ try {
     assert.equal(result.commit.status, 422, `${label}: ${JSON.stringify(result.commit)}`);
     assert.ok(!result.files.includes(declared.file), `${label} must not become playable`);
   }
+  // The daily check brings a position table in by itself, through the same checks.
+  const install = (bytes, sha256, before = '') => {
+    const run = spawnSync(binary, [], { encoding: 'utf8', input: before + `table ${sha256} ${bytes.toString('hex')}\n`.repeat(2) });
+    return { answers: run.stdout.trim().split('\n').map((line) => Number(line.slice(0, 3))), files: run.stderr.trim().split(' ').slice(1) };
+  };
+  const table = positions();
+  const own = asset(table, 'positions', 'lwpos');
+  assert.deepEqual(install(table, own.sha256), { answers: [200, 200], files: ['/lw-check/file0', own.file] });
+  assert.deepEqual(install(table, own.sha256, `damage ${own.file}\n`), { answers: [200, 200], files: ['/lw-check/file0', own.file] },
+    'a damaged table is replaced by the whole one');
+  assert.deepEqual(install(table, 'a'.repeat(64)), { answers: [422, 422], files: ['/lw-check/file0', '/lw-check/table.tmp'] },
+    'a wrong hash never reaches /positions; the copy stays in the staging place, which is cleared as a whole');
+  const noise = Buffer.alloc(196, 7);
+  assert.deepEqual(install(noise, asset(noise, 'positions', 'lwpos').sha256), { answers: [422, 422], files: ['/lw-check/file0'] });
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

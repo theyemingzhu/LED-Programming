@@ -1036,7 +1036,7 @@ export function canReadWithoutControl(link) {
 
 const postBoot = new Set(['/api/wiring/confirm', '/api/wiring/rollback', '/api/wifi/handoff-ack']);
 const manual = new Map([
-  ['/api/config', 'Save to card'], ['/api/clear-project', 'Card'], ['/api/card-name', 'Card'],
+  ['/api/config', 'Save to card'], ['/api/clear-project', 'Card'], ['/api/card-name', 'Card'], ['/api/daily-check', 'Card'],
   ['/api/recover-lights', 'Recover lights'], ['/api/identify', 'Blink'], ['/api/reboot', 'Card'],
   ['/api/wiring/candidate', 'Wiring'], ['/api/wiring/activate', 'Wiring'], ['/api/wiring/discover', 'Wiring'],
   ['/api/wifi/scan', 'Wi-Fi'],

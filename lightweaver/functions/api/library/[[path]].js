@@ -5,6 +5,7 @@ import { createAccessRequests } from './_shared/accessRequests.js';
 import { createAccessLinks } from './_shared/accessLinks.js';
 import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.js';
 import { handleLibraryRequest, librarySessionUnavailable } from './_shared/router.js';
+import { publishedRelease } from './_shared/dailyCheckService.js';
 import { createDarkReports } from './_shared/darkReports.js';
 import { createD1R2LibraryStore } from './_shared/store.js';
 import { registryHeldReader, registryKeeperReader } from './_shared/registryKeepers.js';
@@ -80,6 +81,7 @@ export async function handleLibraryPagesRequest(context, options = {}) {
     registryLight: pieceLightWriter(context.env, injectedLight),
     registryPlates: registryPlateReader(context.env, injectedPlates),
     reports: createDarkReports(context.env, { waitUntil: context.waitUntil?.bind(context) }),
+    readPublishedRelease: () => publishedRelease(context.env, context.request),
     maxBytes,
     store,
   });
