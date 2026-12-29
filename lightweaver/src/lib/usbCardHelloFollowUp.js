@@ -153,8 +153,12 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
   if (typeof hello.bootId !== 'string' || !hello.bootId.trim()) {
     return { ok: false, reason: 'identity-missing', message: 'Studio could not verify this USB card. Check the cable again.' };
   }
+  // Post-install callers also pass address hints here. Only a fresh cable
+  // inspection carries the firmware and the station transition.
+  const inspectedUsb = !firstUse && !controlsChoice && hello.wifi.transition === 'station'
+    && hello.firmwareVersion && Number.isSafeInteger(hello.buildNumber) ? hello : null;
   const result = await select({ id: hello.cardId, host }, {
-    connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal, firstUse,
+    connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal, firstUse, inspectedUsb,
   });
   if (result?.ok && result.connected) return { ok: true, host, card: result.card, authority: result.authority };
   if (result?.reason === 'wrong-card') {
@@ -178,6 +182,8 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
     'restarted-again': 'The card restarted again after the USB check. Wait for it to finish starting, then check the cable again.',
     'invalid-status': invalidReply,
     'status-http': 'A device answered with an HTTP error. Studio could not check the card. Try again later.',
+    'network-denied': 'Allow local network access in site settings next to the address, then try again.',
+    'network-prompt-timeout': 'Still waiting for local network access. Choose Allow in your browser, then try again.',
     'wifi-pending': HELLO_WIFI_PENDING_MESSAGE,
     'storage-unavailable': 'Studio could not save the card in this browser. Check site storage and try again.',
     'card-busy': 'Finish the current card operation or setup before connecting.',
@@ -191,6 +197,10 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
   };
   if (Object.hasOwn(problems, result?.reason)) {
     return { ok: false, reason: result.reason, message: problems[result.reason] };
+  }
+  if (inspectedUsb && result?.reason === 'direct-unavailable') {
+    return { ok: false, reason: result.reason, host,
+      message: `No Wi-Fi reply yet. In Studio, press + then Connect a new card. Enter ${host}, choose Check address and confirm the full card ID.` };
   }
   return { ok: false, reason: result?.reason || 'not-reached', host,
     message: `Studio could not reach the card at ${host} yet. Check that this device is on the same Wi-Fi.` };

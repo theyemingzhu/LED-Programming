@@ -32,7 +32,7 @@ import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
 import { PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
-import { captureUsbSelection, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
+import { canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
 import { beginCardCommissioning, interruptedNewCardInspection, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
 import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { saveFirmwareUpdateSession } from './cardFirmwareUpdater.js';
@@ -259,6 +259,140 @@ for (const outcome of ['silent', 'new boot', 'new project', 'wrong card', 'cance
     assert.equal(readPersistedCardIdentity().id, outcome === 'superseded' ? cardC : cardA);
   });
 }
+
+function inspectedStation(t, access = addressPermission('granted')) {
+  storageFixture(t);
+  const previous = Object.getOwnPropertyDescriptor(globalThis.navigator, 'permissions');
+  Object.defineProperty(globalThis.navigator, 'permissions', { configurable: true, value: { query: async () => access } });
+  const link = getSharedCardLink();
+  t.after(() => {
+    revokeActiveCardTransportAuthority();
+    link.destroy();
+    if (previous) Object.defineProperty(globalThis.navigator, 'permissions', previous);
+    else delete globalThis.navigator.permissions;
+  });
+  // Remembered tabs without a selected card. The inspector has just read
+  // one fresh hello. No startup guide, second port open or typed address.
+  rememberPickerCard({ id: cardA, host: hostA, address: hostA });
+  rememberPickerCard({ id: cardB, host: hostB, address: hostB });
+  const hello = { cardId: cardB, bootId: 'boot-1', firmwareVersion: '1.9.1', buildNumber: 3500,
+    buildId: 'd'.repeat(40), hasProject: true, projectId: 'evening-loop', projectRevision: 2,
+    projectFingerprint: 'b'.repeat(32), wifi: { transition: 'station', stationIp: hostB } };
+  const fresh = status(cardB, { ...hello, capabilities: { exactWrites: { version: 1 } } });
+  const inspect = (fetchImpl, signal) => connectHelloCardOverWifi(hello, { signal,
+    select: (record, options) => selectPickerCard(record, { ...options, fetchImpl }),
+  });
+  return { fresh, inspect };
+}
+
+test('Inspect card over USB allows a three-second station reply after one lost status read', async t => {
+  const { fresh, inspect } = inspectedStation(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reads = [];
+  const result = inspect((url, init) => new Promise((resolve, reject) => {
+    reads.push([url, init.method, init.redirect, init.credentials]);
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+    if (reads.length === 2) setTimeout(() => resolve(Response.json(fresh)), 3000);
+  }));
+  for (const elapsed of [1800, 220, 3000]) {
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(elapsed);
+  }
+  const joined = await result;
+  assert.equal(joined.ok, true, joined.message);
+  assert.deepEqual(reads, Array(2).fill(['http://' + hostB + '/api/status', 'GET', 'error', 'omit']));
+  assert.equal(readPersistedCardIdentity()?.id, cardB);
+  assert.equal(joined.authority.readiness.bootId, fresh.bootId);
+});
+
+test('Inspect card over USB never calls a refused or malformed answer a missing station', async t => {
+  const { inspect } = inspectedStation(t);
+  for (const [answer, reason] of [
+    [new Response('rejected', { status: 403 }), 'status-http'],
+    [new Response('{'), 'invalid-status'],
+    [{ ok: true, json: async () => { throw new TypeError('broken body'); } }, 'invalid-status'],
+  ]) {
+    let reads = 0;
+    const result = await inspect(async () => { reads++; return answer; });
+    assert.equal(result.reason, reason);
+    assert.equal(reads, 1);
+    assert.doesNotMatch(result.message, /same Wi-Fi|rejected|broken body/i);
+    assert.equal(result.host, undefined);
+    assert.equal(canReuseUsbHello(result), false);
+    assert.equal(readPersistedCardIdentity(), null);
+  }
+});
+
+test('Inspect card over USB refuses changed evidence on the settling read and never sends a command', async t => {
+  const { fresh, inspect } = inspectedStation(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [change, reason] of [
+    [{ cardId: cardC }, 'wrong-card'], [{ bootId: 'rebooted' }, 'boot-changed'],
+    [{ projectRevision: 3 }, 'controls-changed'], [{ projectFingerprint: 'c'.repeat(32) }, 'controls-changed'],
+    [{ buildNumber: 3501 }, 'controls-changed'], [{ wifi: { transitionPending: true } }, 'wifi-pending'],
+    [{ capabilities: {} }, 'exact-writes-unavailable'],
+  ]) {
+    const reads = [];
+    const result = inspect(async (url, init) => {
+      reads.push([url, init.method]);
+      if (reads.length === 1) throw new TypeError('no reply');
+      return Response.json({ ...fresh, ...change });
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(220);
+    const rejected = await result;
+    assert.equal(rejected.reason, reason);
+    assert.deepEqual(reads, Array(2).fill(['http://' + hostB + '/api/status', 'GET']));
+    assert.equal(canReuseUsbHello(rejected), false);
+    assert.equal(readPersistedCardIdentity(), null);
+  }
+});
+
+test('Inspect card over USB respects permission, abort and a newer selection on the same address', async t => {
+  const permission = addressPermission('denied');
+  const { inspect, fresh } = inspectedStation(t, permission);
+  let reads = 0;
+  const read = async () => { reads++; return Response.json(fresh); };
+  assert.equal((await inspect(read)).reason, 'network-denied');
+  assert.equal(reads, 0);
+  permission.change('granted');
+  const controller = new AbortController();
+  assert.equal((await inspect(async () => { controller.abort(); return read(); }, controller.signal)).reason, 'cancelled');
+  const disconnected = await inspect(async () => {
+    disconnectCardLink();
+    resumeCardLink();
+    return read();
+  });
+  assert.equal(disconnected.reason, 'connection-superseded');
+  assert.equal(readPersistedCardIdentity(), null);
+  const late = await inspect(async () => {
+    persistCardIdentity({ id: cardA, address: hostB, pickerSelectionId: 'newer' });
+    return read();
+  });
+  assert.equal(late.reason, 'connection-superseded');
+  assert.equal(reads, 3);
+  assert.equal(readPersistedCardIdentity().id, cardA);
+});
+
+test('Inspect card over USB ends a silent station check in two reads with an address recovery path', async t => {
+  const { inspect } = inspectedStation(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const result = inspect((_, init) => new Promise((resolve, reject) => {
+    reads++;
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+  }));
+  for (const elapsed of [1800, 220, 4500]) {
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(elapsed);
+  }
+  const missing = await result;
+  assert.equal(missing.reason, 'direct-unavailable');
+  assert.match(missing.message, /Connect a new card.*Check address.*full.card.ID/i);
+  assert.equal(missing.host, hostB);
+  assert.equal(reads, 2);
+  assert.equal(readPersistedCardIdentity(), null);
+});
 
 test('USB status recovery is limited to one lost reply on the selected cable', async t => {
   storageFixture(t);

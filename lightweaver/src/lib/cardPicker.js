@@ -264,14 +264,18 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
   });
 }
 
-// Wait for the browser only on one explicit lookup, never per scan address.
+// Ask once per explicit lookup, never per scan address.
+async function pickerPermission(permission) {
+  let timer;
+  try {
+    return await Promise.race([permission(), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
+  } finally { clearTimeout(timer); }
+}
+
 // The transport starts its normal device deadline when Allow arrives.
 async function probeRequestedAddress({ host, id }, { fetchImpl, signal, current, permission, onPermission }) {
   let timer;
-  let access;
-  try {
-    access = await Promise.race([permission(), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
-  } finally { clearTimeout(timer); }
+  const access = await pickerPermission(permission);
   if (!current()) return null;
   if (access?.state === 'denied') return { reason: 'network-denied' };
   const waiting = access?.state === 'prompt';
@@ -316,6 +320,33 @@ async function probeRequestedAddress({ host, id }, { fetchImpl, signal, current,
     access.removeEventListener?.('change', answered);
     signal?.removeEventListener('abort', finish);
   }
+}
+
+// Inspect card over USB has the same freshly opened cable as the first-use
+// guide. Allow the station to settle after a lost GET, never after an answer.
+async function probeInspectedStation({ id, host, signal, fetchImpl }, current) {
+  const permission = await pickerPermission(localNetworkPermission) || { state: 'unknown' };
+  const stopped = () => {
+    if (signal?.aborted) return 'cancelled';
+    if (!current()) return 'connection-superseded';
+    if (permission.state === 'denied') return 'network-denied';
+    return '';
+  };
+  const before = stopped();
+  if (before) return { reason: before };
+  let answered = false;
+  const probe = await probeKnownStation({
+    host, expectedCardId: id, signal, permission,
+    fetchImpl: async (url, init) => {
+      const reply = await fetchImpl(url, init);
+      answered = true;
+      return reply;
+    },
+  }, () => !answered && !stopped());
+  const after = stopped();
+  if (after) return { reason: after };
+  if (answered && probe.reason === 'direct-unavailable') return { reason: 'invalid-status' };
+  return probe;
 }
 
 // Keep the normal first deadline. A lost GET on a freshly chosen Wi-Fi
@@ -720,7 +751,7 @@ export function captureReinstalledSelection(joined) {
   });
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, reinstall, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, inspectedUsb, reinstall, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
   if (reinstall && !reinstall.current()) return { ok: false, reason: 'connection-superseded' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
@@ -762,10 +793,12 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     && !pickerSwitchBusy(link, previousPairing?.id, id) && stillListed()
     && link.getState().disconnectGeneration === previousLink.disconnectGeneration;
   if (choice && !stillListed()) return { ok: false, reason: 'connection-superseded' };
+  const stationCurrent = () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id);
   let probe = choice ? await probeWifiChoice(choice, { signal, fetchImpl, current: stillChosen })
+    : connect && expectedBootId && inspectedUsb
+    ? await probeInspectedStation({ id, host, signal, fetchImpl }, stationCurrent)
     : connect && expectedBootId
-    ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission },
-      () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
+    ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission }, stationCurrent)
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
@@ -809,8 +842,9 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   }
   // A different copy can be installed without a reboot. Check the first
   // cable reading before pairing, even when no restart proof was needed.
-  if (firstUse?.installed && probe.readiness.bootId === expectedBootId
-    && usbSummaryChanged(firstUse.installed, classifyCardReadiness(probe.readiness, { expectedCardId: id }))) {
+  const installed = firstUse?.installed || (inspectedUsb?.hasProject === true && inspectedUsb);
+  if (installed && probe.readiness.bootId === expectedBootId
+    && usbSummaryChanged(installed, classifyCardReadiness(probe.readiness, { expectedCardId: id }))) {
     return { ok: false, reason: 'controls-changed' };
   }
   if (choice && choice.binding !== cardControlBinding({ host, cardId: id, readiness: probe.readiness })) {
