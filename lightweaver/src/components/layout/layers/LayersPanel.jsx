@@ -1012,13 +1012,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     } else if (!canMirror(grouping, copy.id, source.id)) [source, copy] = [copy, source];
     if (!canMirror(grouping, copy.id, source.id)) return { kind: 'none', why: `Mirror: ${source.name} and ${copy.name} cannot mirror each other.` };
     if (isLocked(layerRef(copy.id))) return { kind: 'none', why: `Mirror: ${copy.name} is locked.` };
-    return { kind: 'link', source, copy, why: `Mirror: ${copy.name} plays as the reflection of ${source.name}.` };
+    return { kind: 'link', source, copy, pair: layers.length === 2, why: `Mirror: ${copy.name} plays as the reflection of ${source.name}.` };
   };
   const runMirror = action => {
     if (action.kind === 'unlink') update(current => action.copies.reduce((next, copy) => setLayerMirror(next, grouping.id, copy.id, null), current));
     else if (action.kind === 'link') {
       update(current => setLayerMirror(current, grouping.id, action.copy.id, action.source.id, mirrorFit(action.source, action.copy, stripById)));
-      selectLayer(action.source.id, false);
+      // Undo restores the canvas strips. Keep an explicit pair selected as
+      // layers so Group cannot pull the copy's strips out as loose rows.
+      if (!action.pair) selectLayer(action.source.id, false);
     }
   };
   // ---- the pattern square: one click hides a row's pattern or brings it back
