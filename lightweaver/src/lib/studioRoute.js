@@ -61,7 +61,7 @@ export function roomForView(view) {
 // first tab (Choose), so existing links are unchanged.
 // An owner's piece has more beside its looks (components/pieces/PieceRemote.jsx),
 // so the phone's Back button steps out of them one at a time.
-const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists', 'day', 'breathe'] });
+const ROUTE_TABS = Object.freeze({ pattern: ['stacks', 'design', 'lab', 'sound'], piece: ['add', 'make', 'playlists', 'day', 'breathe'] });
 const isRouteTab = (view, tab) => Boolean(tab) && (ROUTE_TABS[view] || []).includes(tab);
 
 // The Show › Scenes tab was retired on 16 Dec 2026: its scenes become
@@ -84,17 +84,19 @@ function routeParams(hash) {
 
 // What the browser tab says: the page first, because a tab shows only its start.
 const PAGE_NAMES = Object.freeze({
-  layout: 'Layout', pattern: 'Patterns', 'look-design': 'Design', 'pattern-lab': 'Lab', show: 'Sound',
+  layout: 'Layout', pattern: 'Patterns', 'look-design': 'Look designer', 'pattern-lab': 'Full Lab', show: 'Live show',
   pieces: 'Your pieces', piece: 'Your piece',
 });
+// The tabs of Patterns' left panel.
+const PATTERN_TAB_NAMES = Object.freeze({ design: 'Design', lab: 'Lab', sound: 'Sound' });
 const CARD_PAGE_NAMES = Object.freeze({
   install: 'Install or update', settings: 'Hardware settings', workshop: 'Workshop',
   support: 'Support', preferences: 'Preferences', boards: 'Board Manager',
 });
 const HOME_PAGE_NAMES = Object.freeze({ account: 'Account', artworks: 'Artworks and places', cards: 'Cards', people: 'People' });
-export function studioPageTitle({ view, section = '', home = '' } = {}) {
+export function studioPageTitle({ view, section = '', home = '', tab = '' } = {}) {
   const page = home ? (HOME_PAGE_NAMES[home] || 'Projects')
-    : view === 'card' ? (CARD_PAGE_NAMES[section] || 'Card') : PAGE_NAMES[view];
+    : view === 'card' ? (CARD_PAGE_NAMES[section] || 'Card') : (view === 'pattern' && PATTERN_TAB_NAMES[tab]) || PAGE_NAMES[view];
   return page ? `${page} · Lightweaver` : 'Lightweaver';
 }
 

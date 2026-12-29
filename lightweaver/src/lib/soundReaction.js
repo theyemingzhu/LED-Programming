@@ -69,10 +69,35 @@ function cleanBand(source) {
   return to === 'none' ? band() : band(to, whole(source?.amount, 0, 0, 100));
 }
 
-// null for off or anything invalid, a ready-made id, or a clean custom object.
+export const REACT_STRENGTH_MIN = 10;
+
+/**
+ * A ready-made reaction, softer. Full strength is the plain id. A softer one is
+ * stored as the custom form it amounts to plus `style` and `strength`, so a
+ * Studio or card that only knows custom reactions still plays it softer.
+ */
+export function reactAtStrength(id, strength = 100) {
+  if (!isReactionId(id) || id === 'off') return null;
+  const pct = whole(strength, 100, REACT_STRENGTH_MIN, 100);
+  if (pct === 100) return id;
+  const base = RECIPES[id];
+  const soft = key => (base[key].to === 'none' ? band() : band(base[key].to, Math.round(base[key].amount * pct / 100)));
+  return { quiet: Math.round(100 - (100 - base.quiet) * pct / 100), slow: base.slow, bass: soft('bass'), mid: soft('mid'), high: soft('high'), style: id, strength: pct };
+}
+/** The ready-made reaction a value is, at any strength, or null (off, or a custom one). */
+export const reactStyle = react => {
+  const clean = normalizeReact(react);
+  return typeof clean === 'string' ? clean : clean?.style || null;
+};
+/** 10 to 100. */
+export const reactStrength = react => normalizeReact(react)?.strength || 100;
+
+// null for off or anything invalid, a ready-made id, or a clean custom object
+// (a softer ready-made one also says its `style` and `strength`).
 export function normalizeReact(value) {
   if (typeof value === 'string') return value !== 'off' && isReactionId(value) ? value : null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (isReactionId(value.style) && value.style !== 'off' && Number.isFinite(value.strength)) return reactAtStrength(value.style, value.strength);
   const custom = {
     quiet: whole(value.quiet, 0, 0, 100),
     slow: value.slow === true,
@@ -106,19 +131,27 @@ export function reactBytes(react) {
   const recipe = reactRecipe(react);
   if (!recipe) return null;
   const slot = kind => BANDS.map(key => (recipe[key].to === kind ? toByte(recipe[key].amount) : 0));
-  const id = typeof normalizeReact(react) === 'string' ? normalizeReact(react) : null;
+  const id = reactStyle(react);
+  const strength = reactStrength(react) / 100;
   const glow = slot('glow');
-  for (const [key, amount] of Object.entries(ALSO_GLOWS[id] || {})) glow[BANDS.indexOf(key)] = toByte(amount);
+  for (const [key, amount] of Object.entries(ALSO_GLOWS[id] || {})) glow[BANDS.indexOf(key)] = toByte(amount * strength);
   return [toByte(recipe.quiet), recipe.slow ? 1 : 0, ...glow, ...slot('colour'), ...slot('white'), ...(id ? [MOTION_STYLES[id]] : [])];
 }
 
 const pctOf = byte => Math.round(byte * 100 / 255);
 
+// 0..1: how strongly a ready-made reaction's bytes play. The quiet byte says it, so
+// the bytes stay the 12 a card already reads.
+export function reactBytesStrength(bytes) {
+  const id = Object.keys(MOTION_STYLES).find(key => MOTION_STYLES[key] === motionStyleOf(bytes));
+  return id ? Math.max(0, Math.min(1, (255 - bytes[0]) / (255 - toByte(RECIPES[id].quiet)))) : 1;
+}
+
 // The custom object a byte recipe stands for (a band gets its largest slot).
 export function reactFromBytes(bytes) {
   if (!isReactBytes(bytes) || !bytes.every(Number.isInteger)) return null;
   const readyMade = Object.keys(MOTION_STYLES).find(id => MOTION_STYLES[id] === motionStyleOf(bytes));
-  if (readyMade) return readyMade;
+  if (readyMade) return reactAtStrength(readyMade, reactBytesStrength(bytes) * 100);
   const pick = i => {
     const slots = [['glow', bytes[2 + i]], ['colour', bytes[5 + i]], ['white', bytes[8 + i]]];
     const [to, amount] = slots.reduce((best, slotEntry) => (slotEntry[1] > best[1] ? slotEntry : best));

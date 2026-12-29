@@ -22,8 +22,8 @@
 
 import { evolveHue } from './evolve.js';
 import { resolveBreatheScale } from './breatheEnvelope.js';
-import { motionStyleOf, reactionEffect } from './soundReaction.js';
-import { motionAt, motionValue } from './soundMotion.js';
+import { motionStyleOf, reactBytesStrength, reactionEffect } from './soundReaction.js';
+import { motionAt, motionValue, softerMotion } from './soundMotion.js';
 
 export const LW_DEFAULT_CUSTOM_HUE = 32;
 export const LW_DEFAULT_CUSTOM_SATURATION = 230;
@@ -160,7 +160,8 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null, pl
   let breatheScale = resolveBreatheScale(tMs, look);
   if (reaction && reaction.brightScale < 255) breatheScale = breatheScale >= 255 ? reaction.brightScale : scale8(breatheScale, reaction.brightScale);
 
-  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return style ? applyMotion(pixels, style, sound.motion, places) : pixels;
+  const strength = style ? reactBytesStrength(look.react) : 1;
+  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return style ? applyMotion(pixels, style, sound.motion, places, strength) : pixels;
 
   for (const px of pixels) {
     if (!(px.r || px.g || px.b)) continue;
@@ -184,7 +185,7 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null, pl
       px.b = scale8(px.b, breatheScale);
     }
   }
-  return style ? applyMotion(pixels, style, sound.motion, places) : pixels;
+  return style ? applyMotion(pixels, style, sound.motion, places, strength) : pixels;
 }
 
 // Sound moving across the piece, over the finished look. The brightest light of the
@@ -196,14 +197,14 @@ const motionScale = (px, light, ceiling) => {
   return { r: px.r * k, g: px.g * k, b: px.b * k };
 };
 const SPARK_TINT = [1, 0.94, 0.84];
-function applyMotion(pixels, style, motion, places) {
+function applyMotion(pixels, style, motion, places, strength = 1) {
   if (!(motion.presence > 0)) return pixels;
   let ceiling = 0;
   for (const px of pixels) if (px) ceiling = Math.max(ceiling, px.r || 0, px.g || 0, px.b || 0);
   if (!ceiling) return pixels;
   pixels.forEach((px, at) => {
     if (!px || !places[at]) return;
-    const { light, hue, rich, spark } = motionAt(style, motion, places[at]);
+    const { light, hue, rich, spark } = softerMotion(motionAt(style, motion, places[at]), strength);
     let [r, g, b] = [px.r, px.g, px.b];
     if (r || g || b) {
       const hsv = rgbToHsv255(r, g, b);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { updateSwatch } from '../../../lib/groupings.js';
-import { REACTIONS, SOUND_MOTION_UPDATE_MESSAGE, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysMotion, cardPlaysReactions, normalizeReact } from '../../../lib/soundReaction.js';
+import { REACTIONS, SOUND_MOTION_UPDATE_MESSAGE, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysMotion, cardPlaysReactions, normalizeReact, reactAtStrength, reactStrength, reactStyle } from '../../../lib/soundReaction.js';
 import { soundSource, testSoundName } from '../../../lib/soundSourceControl.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
@@ -85,10 +85,12 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
   const react = normalizeReact(swatch.react);
-  const current = mixed ? '' : react === null ? 'off' : typeof react === 'string' ? react : 'custom';
+  const current = mixed ? '' : react === null ? 'off' : reactStyle(react) || 'custom';
   const choose = id => {
     if (id === current) return;
-    if (onEdit) onEdit({ react: id }); else update(state => updateSwatch(state, swatch.id, { react: id }));
+    // Another reaction keeps how strongly this one answered.
+    const next = id === 'off' ? id : reactAtStrength(id, reactStrength(react));
+    if (onEdit) onEdit({ react: next }); else update(state => updateSwatch(state, swatch.id, { react: next }));
   };
   const testing = source.mode === 'test';
   const on = source.mode !== 'off';
@@ -100,7 +102,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
     && !cardPlaysReactions(cardLink.readiness.capabilities);
 
   // Not a fault, so it stays in the row's hover words and takes no space.
-  const simpler = typeof react === 'string' && connected && Boolean(cardLink?.readiness) && !needsUpdate
+  const simpler = Boolean(reactStyle(react)) && connected && Boolean(cardLink?.readiness) && !needsUpdate
     && !cardPlaysMotion(cardLink.readiness.capabilities);
 
   return (

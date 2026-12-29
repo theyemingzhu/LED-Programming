@@ -163,6 +163,7 @@ import {
   studioTabFromHash,
   studioPageTitle,
 } from '../lib/studioRoute.js';
+import { PATTERN_TABS } from './pattern-tabs.js';
 import { canonicalProjectFileName, PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { clearScreenFailure, rememberScreenFailure } from '../lib/screenRecoveryDiagnostics.js';
 import { createStudioFreshnessMonitor } from '../lib/studioFreshness.js';
@@ -803,23 +804,18 @@ function RoomPanes({ views, activeView, children }) {
 // Each tab is a route (view + optional tab key), so switching tabs moves the
 // URL and the screen follows, exactly like the rail.
 const ROOM_TABS = {
-  looks: [
-    // Saved looks is a filter inside the Library (#screen=pattern&tab=stacks
-    // still opens it), so the Library tab stays lit for both.
-    { id: 'choose', label: 'Library', view: 'pattern', tab: '', alsoTabs: ['stacks'] },
-    { id: 'design', label: 'Design', view: 'look-design', tab: '' },
-    { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
-    // Live sound was Play's second tab; Play left the pages (2026-12-19).
-    { id: 'live-sound', label: 'Sound', view: 'show', tab: '' },
-  ],
+  // Patterns' own page draws these four on its left panel (patterns-tabs.jsx).
+  // The full screens behind Design, Lab and Sound show them here, so there is
+  // always a way back to the panel.
+  looks: PATTERN_TABS,
 };
-function RoomHeader({ room, view, tab, onSelect }) {
-  const tabs = ROOM_TABS[room.id] || [];
+function RoomHeader({ room, view, onSelect }) {
+  const tabs = view === 'pattern' ? [] : ROOM_TABS[room.id] || [];
   return (
     <div className="room-header" data-testid={`room-header-${room.id}`}>
-      <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
+      {tabs.length > 0 && <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
         {tabs.map(item => {
-          const selected = item.view === view && (item.tab === tab || item.alsoTabs?.includes(tab));
+          const selected = item.full === view;
           return (
             <button
               key={item.id}
@@ -828,11 +824,12 @@ function RoomHeader({ room, view, tab, onSelect }) {
               aria-selected={selected}
               data-testid={`room-tab-${item.id}`}
               className={`room-tab${selected ? ' on' : ''}`}
-              onClick={() => { if (!selected) onSelect(item.view, item.tab); }}
+              title={selected ? `Back to ${item.label} on Patterns` : undefined}
+              onClick={() => onSelect('pattern', item.tab)}
             >{item.label}</button>
           );
         })}
-      </div>
+      </div>}
       <div className="room-slots">
         <div className="room-slot room-slot-status" data-room-slot="status" />
         <div className="room-slot room-slot-secondary" data-room-slot="secondary" />
@@ -1229,7 +1226,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     return registerEditorInput(view);
   }, [view]);
   // The browser tab, the window list and the history all name the page.
-  const pageTitle = studioPageTitle({ view, section: cardRoute.section, home: homePageFromHash(routeHash) });
+  const pageTitle = studioPageTitle({ view, section: cardRoute.section, home: homePageFromHash(routeHash), tab: studioTabFromHash(routeHash, view) });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
   const cardSetupReturnHashRef = useRef('#screen=layout');
   const cardSetupHashRef = useRef('#screen=discovery');
@@ -3688,7 +3685,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const roomHasTabs = Boolean(currentRoom && ROOM_TABS[currentRoom.id]);
   const wrapRoom = content => (roomHasTabs ? (
     <div className="room-shell" data-room={currentRoom.id}>
-      <RoomHeader room={currentRoom} view={underlyingView} tab={underlyingView === view ? roomTab : ''} onSelect={navigateRoomTab} />
+      <RoomHeader room={currentRoom} view={underlyingView} onSelect={navigateRoomTab} />
       <div className="room-body">{content}</div>
     </div>
   ) : content);

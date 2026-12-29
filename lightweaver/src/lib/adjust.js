@@ -142,7 +142,7 @@ function holdersOf(state, swatchId) {
 const usedByMoment = (playlist, swatchId) => (Array.isArray(playlist) ? playlist : [])
   .some(entry => Array.isArray(entry?.changes) && entry.changes.some(change => change?.swatchId === swatchId));
 
-const patternLabel = swatch => getCardPatternById(swatch.patternId)?.label || swatch.patternId;
+export const patternLabel = swatch => getCardPatternById(swatch.patternId)?.label || swatch.patternId;
 
 /** What to call a swatch: a copy made by "only these" is still that pattern to the person who made it. */
 export function shortSwatchName(swatch) {
@@ -152,7 +152,7 @@ export function shortSwatchName(swatch) {
 }
 
 // Does anything besides these rows hold this swatch: another row, another comp, a Moment?
-function heldElsewhere(state, groupingId, sources, swatchId, playlist) {
+export function heldElsewhere(state, groupingId, sources, swatchId, playlist) {
   const columnId = activeColumnId(groupingOf(state, groupingId));
   const mine = new Set(sources.filter(source => source.swatchId === swatchId).map(source => `${groupingId}|${columnId}|${source.ref}`));
   return usedByMoment(playlist, swatchId) || holdersOf(state, swatchId).some(key => !mine.has(key));
@@ -185,7 +185,7 @@ export function readAdjust(state, groupingId, refs, { stripIds = [], playlist = 
   };
 }
 
-function copyName(state, swatch, place) {
+export function copyName(state, swatch, place) {
   const base = [shortSwatchName(swatch), place].filter(Boolean).join(', ');
   const taken = new Set(Object.values(state.swatches || {}).map(entry => entry.name));
   let name = base;
