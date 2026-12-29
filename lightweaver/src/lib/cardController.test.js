@@ -628,6 +628,54 @@ test('a deferred idle expiry still settles if the worker returns just before its
   }
 });
 
+test('a delayed idle timer may settle only this exact local save on an editor input', async () => {
+  for (const change of ['none', 'used', 'rival', 'new expiry', 'gone', 'view', 'busy', 'writing',
+    'release', 'switched', 'route', 'different boot', 'different piece', 'different head', 'hidden']) {
+    const memory = storage();
+    const events = { document: { hidden: false } };
+    let busy = false;
+    const c = bench({ storage: memory, events, blocked: () => busy, locks: {
+      request: async (name, options, grant) => grant({}),
+    } });
+    const card = link(status(sky, { capabilities: {} }));
+    const other = link(status(spirit));
+    const key = 'lw_card_controller_v1:' + sky;
+    c.select(card);
+    assert.ok((await c.request(card, { screen: 'Wiring', save: true })).ok);
+    c.select(other);
+    c.advance(10000);
+    await c.renew(sky);
+    c.advance(2000);
+    c.select(card);
+    const original = JSON.parse(memory.getItem(key));
+    if (change === 'used') c.headers(card);
+    if (change === 'rival') memory.setItem(key, JSON.stringify({ ...original, owner: 'b', generation: 2, expiresAt: 22000 }));
+    if (change === 'new expiry') memory.setItem(key, JSON.stringify({ ...original, expiresAt: original.expiresAt + 1 }));
+    if (change === 'gone') memory.removeItem(key);
+    if (change === 'release' || change === 'view') assert.ok((await c.release(card)).ok);
+    if (change === 'view') {
+      c.view(card);
+      assert.equal(c.get(sky).reason, 'view');
+    }
+    if (change === 'busy') busy = true;
+    if (change === 'writing') c.holdCommand(card, c.get(sky).generation);
+    if (change === 'switched') c.select(other);
+    if (change === 'hidden') events.document.hidden = true;
+    const current = structuredClone(card);
+    if (change === 'route') current.host = '192.168.1.52';
+    if (change === 'different boot') current.validatedBootId = current.readiness.bootId = 'other';
+    if (change === 'different piece') current.readiness.projectId = 'other';
+    if (change === 'different head') current.readiness.projectHead = 'b'.repeat(64);
+    c.advance(3083);
+    const stored = memory.getItem(key);
+    const result = await c.request(current, { editor: true, screen: 'Layout', currentEdit: () => true });
+    assert.equal(result.ok, change === 'none', change);
+    if (result.ok) assert.equal(JSON.parse(memory.getItem(key)).generation, original.generation + 1);
+    else assert.equal(memory.getItem(key), stored, change);
+    assert.deepEqual(c.sent, [], change);
+  }
+});
+
 test('an edit just before the deferred expiry of a local save keeps the same grant alive', async () => {
   const shared = storage();
   const c = bench({ storage: shared });
@@ -702,6 +750,73 @@ test('a deferred edit cannot promote a grant lost or superseded while waiting fo
       if (condition !== 'rival') assert.equal(saved.expiresAt, 16000);
       assert.deepEqual(c.sent, []);
     });
+  }
+});
+
+test('one still-current edit can claim a fresh generation if the idle deadline falls inside the browser lock wait', async () => {
+  for (const change of ['none', 'timer first', 'on time', 'new input', 'rival', 'altered expiry', 'release', 'hidden',
+    'busy', 'write', 'route', 'boot', 'project', 'switched back', 'no lock', 'removed']) {
+    const memory = storage();
+    const events = { document: { hidden: false } };
+    const card = link(status(sky, { capabilities: {} }));
+    const other = link(status(spirit));
+    const key = 'lw_card_controller_v1:' + sky;
+    let busy = false;
+    let current = true;
+    let interrupt;
+    let attempts = 0;
+    const c = bench({ storage: memory, events, blocked: () => busy, locks: {
+      request: async (name, options, grant) => {
+        attempts++;
+        const waiting = !!interrupt;
+        if (waiting) await interrupt();
+        return grant(change === 'no lock' && waiting ? null : {});
+      },
+    } });
+    c.select(card);
+    assert.ok((await c.request(card, { screen: 'Wiring', save: true })).ok);
+    const generation = c.get(sky).generation;
+    c.select(other);
+    c.advance(10000);
+    await c.renew(sky);
+    c.advance(2800);
+    c.select(card);
+    c.advance(2100);
+    const before = JSON.parse(memory.getItem(key));
+    let held;
+    interrupt = async () => {
+      interrupt = null;
+      if (change === 'rival') memory.setItem(key, JSON.stringify({ ...before, owner: 'b', generation: 2, expiresAt: 30600 }));
+      if (change === 'altered expiry') memory.setItem(key, JSON.stringify({ ...before, expiresAt: before.expiresAt + 1 }));
+      if (change === 'removed') memory.removeItem(key);
+      if (change === 'release') await c.release(card);
+      if (change === 'hidden') events.document.hidden = true;
+      if (change === 'busy') busy = true;
+      if (change === 'write') c.holdCommand(card, generation);
+      if (change === 'route') c.select({ ...card, host: '192.168.1.52' });
+      if (change === 'boot') c.select(link({ ...card.readiness, bootId: 'next' }));
+      if (change === 'project') c.select(link({ ...card.readiness, projectId: 'other' }));
+      if (change === 'switched back') { c.select(other); c.select(card); }
+      if (change === 'new input') current = false;
+      c.advance(change === 'on time' ? 95 : 125);
+      if (change === 'timer first') await c.renew(sky);
+      held = memory.getItem(key);
+    };
+    const result = await c.request(card, { screen: 'Layout', editor: true, currentEdit: () => current });
+    const fresh = change === 'none' || change === 'timer first';
+    assert.equal(result.ok, fresh || change === 'on time', change);
+    if (result.ok) {
+      const saved = JSON.parse(memory.getItem(key));
+      assert.equal(saved.generation, before.generation + (fresh ? 1 : 0), change);
+      assert.equal(c.get(sky).generation, generation + (fresh ? 2 : 0), change);
+      assert.equal(c.get(sky).reason, 'tap', change);
+      assert.equal(c.canControl(card), true, change);
+      assert.equal(attempts, 2, 'one initial lock, one for the fresh input');
+    } else {
+      assert.equal(memory.getItem(key), held, change);
+      assert.notEqual(c.get(sky).reason, 'tap', change);
+    }
+    assert.deepEqual(c.sent, []);
   }
 });
 

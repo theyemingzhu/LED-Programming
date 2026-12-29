@@ -68,19 +68,23 @@ export function hasEditorInput(cardId, projectId, screen) {
 
 // The request can outlive the button handler. No later input, route or
 // selection gets to inherit a different window's consent to this click.
-export function currentPatternPress(link, cardId, projectId) {
+function currentEditorPress(link, cardId, projectId, screen) {
   const press = gesture;
   const binding = cardControlBinding(link);
   return () => {
     const now = getCardLinkState();
-    return press === gesture && !press?.leftWindow && hasEditorInput(cardId, projectId, 'pattern')
-      && editorIsCurrent(cardId, projectId, 'pattern', now) && !!binding && cardControlBinding(now) === binding
+    return press === gesture && !press?.leftWindow && hasEditorInput(cardId, projectId, screen)
+      && editorIsCurrent(cardId, projectId, screen, now) && !!binding && cardControlBinding(now) === binding
       && !now.missedPings && !now.cardBlank && !['pending', 'recovering'].includes(now.activity)
       && now.expectedCard?.id === cardId && now.validatedBootId === now.readiness?.bootId
       && link.host === now.host && link.transport === now.transport
       && link.disconnectGeneration === now.disconnectGeneration && link.operationGeneration === now.operationGeneration
       && link.expectedCard?.pickerSelectionId === now.expectedCard?.pickerSelectionId;
   };
+}
+
+export function currentPatternPress(link, cardId, projectId) {
+  return currentEditorPress(link, cardId, projectId, 'pattern');
 }
 
 // The title is outside both editors. Changing it may save under an existing
@@ -112,12 +116,14 @@ export async function claimEditor(cardId, projectId, screen) {
   // A still-owned local grant may be at its deferred deadline after a
   // switch. Let the controller check that deadline on real editor input.
   if (owned && editorLeads(before) && !before.localOnly) return before.generation;
-  if (!owned && !['free', 'checking'].includes(before.state)) return null;
-  const result = await requestCardControl(link, { screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true });
+  const currentEdit = before.state === 'owned' && before.localOnly && hasEditorInput(cardId, projectId, screen)
+    ? currentEditorPress(link, cardId, projectId, screen) : null;
+  if (!owned && !currentEdit && !['free', 'checking'].includes(before.state)) return null;
+  const result = await requestCardControl(link, { screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true, currentEdit });
   const granted = getCardController(cardId);
   const now = getCardLinkState();
   return result?.ok && (granted.reason === 'tap' || (owned && before.reason === 'take' && granted.reason === 'take'))
-    && granted.generation === before.generation + (owned ? 0 : 1)
+    && granted.generation === before.generation + (result.freshEdit ? 2 : owned ? 0 : 1)
     && link.readiness.bootId === now.readiness?.bootId && link.host === now.host
     && editorMaySend(cardId, projectId, screen, granted.generation, now) ? granted.generation : null;
 }
