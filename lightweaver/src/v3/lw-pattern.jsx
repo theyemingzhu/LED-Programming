@@ -3213,6 +3213,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     } : null, [active, projectId, projectLifecycle.generation, projectLifecycle.editedRevision,
       compId, openColumnId, activeLookId, draftLooks]);
     const currentQuietEdit = useRef(null);
+    const quietWiringNotice = useRef(null);
     React.useLayoutEffect(() => {
       currentQuietEdit.current = quietEdit;
       return () => { currentQuietEdit.current = null; };
@@ -3348,6 +3349,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           // A store nobody pressed never takes the owner to another page.
           if (byItself) {
             finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'wiring-check' });
+            // A retry of this same edit must not repeat the notice or open the test.
+            const shown = quietWiringNotice.current;
+            if (editCurrent() && stillOurs() && cardReadingRef.current?.cardId === before.cardId
+              && (shown?.edit !== quietEdit || shown.cardId !== before.cardId)) {
+              quietWiringNotice.current = { edit: quietEdit, cardId: before.cardId };
+              setStatusKind('info');
+              setStatus('Not saved to the card. Use the save button to review the wiring and start a light test.');
+            }
             return;
           }
           // The Card status installer owns staging, activation, the timed real-
