@@ -1685,3 +1685,22 @@ band, the halo and the white spine.
 - **Dimming everything else.** The whole piece can then not be judged while a strip is selected.
 
 **Open:** the frame covers a little of the glow right beside the strip.
+
+## 2026-12-29 - Pointing at a Library pattern plays it on the piece
+
+**Topic:** From the approved Patterns drawing: a pattern plays on the selected lights before it
+is chosen. Until now a pointed-at tile played only inside its own tile.
+
+**Decision:** Resting the mouse on a Library tile for a moment plays it on whatever is selected,
+on the screen and, through the same live frames, on a connected piece. Moving away puts back what
+was there; a click keeps it. Nothing is written: the try is a view laid over the open comp
+(`tryTileId` in `v3/lw-pattern.jsx`), never an edit.
+
+**Rejected, with reasons:**
+- **Making the try a real edit that is undone on leave.** It would save, lock-copy a locked comp
+  and send card commands for something nobody chose.
+- **Starting on pointer enter.** Tiles slide under a resting mouse when the search or the list
+  changes, and the piece would change by itself. Only a mouse that really moved starts a try.
+- **A try on touch.** A phone has no pointing without pressing; a tap chooses, as before.
+
+**Open:** not seen on a real card.
