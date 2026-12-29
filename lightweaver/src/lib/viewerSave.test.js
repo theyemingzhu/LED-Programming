@@ -45,6 +45,8 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const quietEdit = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
   const currentQuietEdit = { current: quietEdit };
   let latestLifecycle = projectLifecycle;
+  const captures = [];
+  const remembered = [];
   const deps = {
     ...keep, patternStorageTarget,
     beginEditorSave, storedByCard, finishCardAction, noteCardAction,
@@ -58,6 +60,10 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
     },
     editingProjectOnly: false, currentPatternInstallAccess: () => 'ready', installIntentRef: {}, projectAuthorizationRef: {},
     pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle, quietEdit, currentQuietEdit, quietWiringNotice: {},
+    capturePatternInstall: targetId => {
+      captures.push([targetId, latestLifecycle.generation, latestLifecycle.editedRevision]);
+      return installed => remembered.push(installed);
+    },
     isProjectLifecycleMarkerCurrent: marker => Number.isSafeInteger(marker?.generation)
       && marker.generation === latestLifecycle.generation && Number.isSafeInteger(marker?.revision)
       && marker.revision === latestLifecycle.editedRevision,
@@ -100,6 +106,10 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const save = new Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));
   await save({ byItself });
   if (evidence.retry) await save({ byItself });
+  const attempts = ['before', 'refused'].includes(interruption) ? 0 : evidence.retry ? 2 : 1;
+  assert.deepEqual(captures, Array(attempts).fill([projectId, quietEdit.generation, quietEdit.revision]));
+  // Even the mock send stops without a verified install. Nothing may sync.
+  assert.deepEqual(remembered, []);
   const slotDeps = { ...deps, savePreviewToCard: save, cardSave, keepsItself: cardSave.status !== 'failed' };
   const props = new Function(...Object.keys(slotDeps), code + '\nreturn render().props;')(...Object.values(slotDeps));
   return { reads, sends, writes, message, cardSave, props, notices, route: deps.window.location.hash };
