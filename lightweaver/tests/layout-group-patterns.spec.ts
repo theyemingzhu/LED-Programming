@@ -259,7 +259,8 @@ test('one click fills every selected strip, and the selection and its speed are 
   await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveText('Low left');
   await page.getByTestId('mode-wiring').click();
   await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
-  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).not.toHaveText('Low left');
+  await expect(page.getByTestId('motion-panel')).toBeVisible();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveCount(0);
 });
 
 test('a strip whose pattern is under another one says so, and brings its own to the front', async ({ page }) => {

@@ -2077,7 +2077,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const rowSelection = useRowSelection();
   const selectionSynced = useRef(false);
   const takingOver = useRef(false);
-  const takenOverKey = useRef('');
   useEffect(() => {
     if (!rowSelection || rowSelection.groupingId !== grouping.id) return;
     if (rowSelection.by === 'layout' && selectionSynced.current) return;
@@ -2090,16 +2089,18 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const first = !selectionSynced.current;
     selectionSynced.current = true;
     // On arrival the shared selection is taken over (above) before this one is told to anybody.
-    if (first && !allPicked.length && getRowSelection()?.groupingId === grouping.id) return;
-    setRowSelection({ groupingId: grouping.id, refs: allPicked, by: 'layout', picked: allPicked.length > 1 || anchorRef.current != null });
-    takenOverKey.current = takingOver.current ? allPickedKey : '';
+    const there = getRowSelection();
+    if (first && there?.groupingId === grouping.id && (!allPicked.length || there.by !== 'layout')) return;
+    const by = takingOver.current && there?.by || 'layout';
     takingOver.current = false;
+    setRowSelection({ groupingId: grouping.id, refs: allPicked, by, picked: allPicked.length > 1 || anchorRef.current != null });
   }, [allPickedKey, grouping.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Wiring's light and color checks cover what is selected. Rows chosen on Patterns
   // or in the Comps sheet were chosen for a pattern, so Wiring starts with everything.
   useEffect(() => {
-    if (mode === 'wiring' && takenOverKey.current && takenOverKey.current === allPickedKey) clearSelection();
-  }, [mode, allPickedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (mode === 'wiring' && allPickedKey && rowSelection?.groupingId === grouping.id && rowSelection.by !== 'layout'
+      && rowSelection.refs.join('|') === allPickedKey) clearSelection();
+  }, [mode, allPickedKey, rowSelection]); // eslint-disable-line react-hooks/exhaustive-deps
   const adjust = {
     groupings, groupingId: grouping.id, refs: pickedRefs, place: pickedRefs.length === 1 ? rowName(pickedRefs[0]) : rowsInWords(pickedRefs), nameOf: rowName,
     stripIds: strips.map(strip => strip.id), playlist: playlistEntries, update,
