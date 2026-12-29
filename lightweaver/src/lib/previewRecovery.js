@@ -40,7 +40,9 @@ export function startFrameDeadline({ waitMs, extraWindow, startupMs, sourceIds }
   if (startupMs !== undefined) {
     const timer = setTimeout(() => {
       const error = new Error('Pattern isolation startup deadline.');
-      if (startupMs === 3000 && extraWindow && attached()) attachedTimeouts.set(error, sourceIds);
+      // Both animated previews and the first unlit Layout still carry
+      // verified source IDs. Only animation gets an extra execution window.
+      if (startupMs === 3000 && sourceIds && attached()) attachedTimeouts.set(error, sourceIds);
       onExpired(error);
     }, startupMs);
     return () => clearTimeout(timer);

@@ -23,10 +23,10 @@ test('Layout explains a stalled picture separately from startup or invalid data 
 // A restored Layout asks for one still even when Play is off. Exercise the
 // owner, the actual batch/descriptor collection and the page's timer. Only
 // the isolated RGB reply is supplied by the test.
-function firstPicture(t, { animated = false, openingStill = false, attached = true, startup = false, override = 'ocean' } = {}) {
+function firstPicture(t, { animated = false, openingStill = false, attached = true, startup = false, override = 'ocean', sizes } = {}) {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const errors = [], frames = [], waiting = [];
-  const length = animated ? 402 : 12;
+  const length = sizes ? sizes.reduce((a, b) => a + b) : animated ? 402 : 12;
   let deliver, fail, count = 0, visible = true;
   const services = [];
   const createService = options => {
@@ -42,7 +42,7 @@ function firstPicture(t, { animated = false, openingStill = false, attached = tr
         return new Promise((resolve, reject) => {
           const stop = startFrameDeadline(budget, reject, budget.waitMs > 500 ? options.onWaiting : null, () => attached);
           deliver = () => { stop(); resolve(new Uint8Array(3 * length).fill(73)); };
-          fail = () => { stop(); reject(new Error('Pattern execution deadline exceeded.')); };
+          fail = () => { stop(); reject(new Error(startup ? 'Pattern isolation startup deadline.' : 'Pattern execution deadline exceeded.')); };
         });
       },
     };
@@ -59,8 +59,8 @@ function firstPicture(t, { animated = false, openingStill = false, attached = tr
     onWaiting: value => waiting.push(value),
   });
   const pts = n => Array.from({ length: n }, (_, i) => ({ x: i, y: 2, p: i / (n - 1) }));
-  const strips = animated
-    ? [1, 2, 3].map(i => ({ id: 'ring' + i, patternId: override, pts: pts(134) }))
+  const strips = animated || sizes
+    ? (sizes || [134, 134, 134]).map((size, i) => ({ id: 'ring' + (i + 1), patternId: override, pts: pts(size) }))
     : [{ id: 's16', patternId: openingStill ? 'ripple' : 'fire', pts: pts(12) }];
   const inputs = { options: { patternId: 'aurora', strips } };
   const identity = { inputs, animated, openingStill };
@@ -90,6 +90,26 @@ test('an unlit opening Layout paints the same 12-light Ripple still once when th
   assert.equal(p.attempts(), 1);
 });
 
+test('an unlit first Layout paints one exact Plasma still if its attached sandbox misses startup', async t => {
+  const p = firstPicture(t, { openingStill: true, startup: true, override: 'plasma', sizes: [47, ...Array(11).fill(46)] });
+  t.mock.timers.tick(2999);
+  await flush();
+  assert.deepEqual(p.frames, []);
+  assert.deepEqual(p.errors, []);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.deepEqual(p.errors, []);
+  const expected = renderPixelFrame({ ...p.inputs.options, t: 8.75, perStripFns: new Map([['plasma', compilePattern('plasma')]]) });
+  assert.equal(expected.stripFrames.reduce((n, strip) => n + strip.leds.length, 0), 553);
+  assert.deepEqual(p.frames, [mapLayoutPatternFrame(expected, { renderSegments: [] })]);
+  p.deliver();
+  t.mock.timers.tick(3000);
+  await flush();
+  assert.equal(p.frames.length, 1);
+  assert.equal(p.services.length, 1);
+  assert.equal(p.attempts(), 1);
+});
+
 test('a delayed valid opening still needs no next animation tick to paint', async t => {
   const p = firstPicture(t, { openingStill: true });
   t.mock.timers.tick(800);
@@ -100,19 +120,22 @@ test('a delayed valid opening still needs no next animation tick to paint', asyn
   assert.deepEqual(p.waiting, [true, false]);
 });
 
-for (const mode of ['hidden', 'detached', 'changed', 'edited', 'startup', 'worker error']) {
-  test(`the opening still leaves a real failure visible (${mode})`, async t => {
+const invalidStills = ['hidden', 'detached', 'changed', 'edited', 'edited at request', 'worker error', 'already paused'];
+for (const startup of [false, true]) for (const mode of invalidStills) {
+  test(`a Layout still leaves a real ${startup ? 'startup' : 'frame'} failure visible (${mode})`, async t => {
     const ripple = getPatternById('ripple');
     const original = ripple.code;
     t.after(() => { ripple.code = original; });
-    const p = firstPicture(t, { openingStill: true, attached: mode !== 'detached', startup: mode === 'startup' });
+    if (mode === 'edited at request') ripple.code = 'return [3, 8, 9]';
+    const p = firstPicture(t, { openingStill: mode !== 'already paused', attached: mode !== 'detached', startup });
+    if (mode === 'edited at request') ripple.code = original;
     if (mode === 'hidden') p.hide();
     if (mode === 'changed') p.inputs.options.strips[0].patternId = 'ocean';
     if (mode === 'edited') ripple.code = 'return [3, 8, 9]';
     if (mode === 'worker error') p.fail();
-    t.mock.timers.tick(mode === 'startup' ? 3000 : 1100);
+    t.mock.timers.tick(startup ? 3000 : 1100);
     await flush();
-    assert.deepEqual(p.errors, [mode === 'startup' ? 'Pattern isolation startup deadline.' : 'Pattern execution deadline exceeded.']);
+    assert.deepEqual(p.errors, [startup ? 'Pattern isolation startup deadline.' : 'Pattern execution deadline exceeded.']);
     assert.equal(p.frames.length, 0);
     assert.equal(p.attempts(), 1);
     if (mode === 'detached') {
