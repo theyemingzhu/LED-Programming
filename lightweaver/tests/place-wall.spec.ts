@@ -368,6 +368,52 @@ test('An idle group with an unchanged expired local lease can play again on the 
   await page.screenshot({ path: info.outputPath('wake-and-play.png') });
 });
 
+test('sleep during a shared clock request offers explicit control without replaying a look', async ({ page }, info) => {
+  await page.clock.install();
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const panel = await openPanel(page);
+  const list = panel.getByTestId('place-controllers');
+  const summary = panel.getByTestId('place-control-summary');
+  const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  let resume!: () => void;
+  const wait = new Promise<void>(done => { resume = done; });
+  let clocks = 0;
+  await page.route('**/api/exact/v1/control*', async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && Number.isInteger(request.postDataJSON().clockMs)) {
+      clocks++;
+      await wait;
+    }
+    await route.fallback();
+  });
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await list.getByText('Who has control?', { exact: true }).click();
+  try {
+    await play('Ocean');
+    await expect.poll(() => clocks).toBe(2);
+    await expect(summary).not.toContainText('2 accepted · 2 verified');
+    await page.clock.fastForward(310_000);
+  } finally {
+    resume();
+  }
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await page.screenshot({ path: info.outputPath('clock-interrupted.png') });
+  for (const index of [0, 1]) {
+    const row = list.locator('[data-card-id="' + cardIdAt(index) + '"]');
+    const take = row.getByRole('button', { name: /Take control/ });
+    await expect(take).toBeEnabled({ timeout: 5000 });
+    await take.click();
+    await expect(row).toHaveAttribute('data-owned', 'true');
+  }
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  expect(clocks).toBe(2);
+  await play('Aurora');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
+});
+
 test('Wall control follows the artwork order when the maker swaps the two sides', async ({ page }, info) => {
   const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
   const wall = await openWall(page, place.id, 2);

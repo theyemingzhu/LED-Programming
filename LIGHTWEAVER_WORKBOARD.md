@@ -9,6 +9,22 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Interrupted linked playback · 28 Dec, 23:13 PST · active
+
+The first linked receipt appeared while clock requests were still in
+flight. Waiting for both fixed the five-minute idle check four times.
+Sleeping during the requests also left two unclaimed rows with no
+Take control. Restoring the buttons exposed a second refusal on the
+same cards when the scan returned a local name instead of the numeric
+address. “Control of Tree changed. Look again.” appeared twice.
+
+The local repair holds the original binding, checks the newly seen route
+and requires a deliberate rejoin after an interrupted group clock. No
+replay or takeover. On 26a63069 the three fresh interrupt cases and
+all 15 adjacent group cases passed. These were private practice cards.
+Real pair still needs the published USB switch and linked recovery tests.
+No power cycle, Windows restart or room observation is claimed.
+
 ### Wi-Fi, then USB, then switch · 28 Dec, 22:58 PST · active
 
 After Chrome quit, the first regular start of Studio 3526 found both cards.
