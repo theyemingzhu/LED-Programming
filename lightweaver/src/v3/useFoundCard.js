@@ -23,7 +23,10 @@ import { replacementTarget } from '../lib/cardSearchStatus.js';
 import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
 import { buildHomeItems, sortHomeItems } from '../lib/homeItems.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
-import { createProjectLibraryRecord, listProjectLibraryRecords, saveProjectLibraryRecord } from '../lib/projectStorage.js';
+import {
+  createProjectLibraryRecord, listProjectLibraryRecords, saveProjectLibraryRecord,
+  PROJECT_LIBRARY_FULL, PROJECT_LIBRARY_LIMIT, ProjectLibraryFullError,
+} from '../lib/projectStorage.js';
 
 const CONNECT_PROBLEMS = {
   'card-busy': 'This card is busy with another task. Let that finish, then try again.',
@@ -297,22 +300,30 @@ export function useFoundCard() {
   const keepPieceOnCard = useCallback(async card => {
     const link = getCardLinkState();
     const projectId = installedProjectIdFromCardStatus(link.readiness) || card.projectId || '';
-    if (card.noProject && !projectId && link.readiness?.cardId === card.id) return true;
-    if (savedPiece(projectId, { ...memoryRef.current, browserRecords: listProjectLibraryRecords() })?.confirmed) return true;
+    if (card.noProject && !projectId && link.readiness?.cardId === card.id) return { ok: true };
+    const browserRecords = listProjectLibraryRecords();
+    if (savedPiece(projectId, { ...memoryRef.current, browserRecords })?.confirmed) return { ok: true };
+    // A capacity failure must not offer to proceed without the backup.
+    if (browserRecords.length >= PROJECT_LIBRARY_LIMIT) return PROJECT_LIBRARY_FULL;
+    const missing = { ok: false, reason: 'no-copy' };
     const backup = await readInstalledBackup(link).catch(() => null);
-    if (!backup?.project) return false;
+    if (!backup?.project) return missing;
     try {
       const record = createProjectLibraryRecord({ ...backup.project, id: backup.projectId || projectId });
-      if (!savedPiece(projectId, { browserRecords: [record] })?.confirmed) return false;
+      if (!savedPiece(projectId, { browserRecords: [record] })?.confirmed) return missing;
       saveProjectLibraryRecord(record);
       if (cloud?.session?.status === 'authenticated') await cloud.importProject?.(record.project);
-      return true;
-    } catch { return false; }
+      return { ok: true };
+    } catch (error) { return error instanceof ProjectLibraryFullError ? PROJECT_LIBRARY_FULL : missing; }
   }, [cloud]);
 
-  const saveOpenWork = useCallback(async () => {
-    if (starter) return true;
-    return (await cardActions?.saveBeforeSwitch?.())?.ok === true;
+  const saveOpenWork = useCallback(async (what = 'layout') => {
+    if (starter) return { ok: true };
+    const saved = await cardActions?.saveBeforeSwitch?.();
+    if (saved?.reason === 'library-full') return PROJECT_LIBRARY_FULL;
+    return saved?.ok === true ? { ok: true } : {
+      ok: false, message: `Studio could not save the open ${what} first, so nothing changed.`,
+    };
   }, [cardActions, starter]);
 
   const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
@@ -341,9 +352,13 @@ export function useFoundCard() {
     return openOnCard(card, async (_selected, check) => {
       const canApply = () => mounted.current && generation === readProjectLifecycle?.().generation && check.current();
       if (!canApply()) return CHANGED_TARGET;
-      if (!options?.withoutCopy && !await keepPieceOnCard(card)) return { ok: false, reason: 'no-copy' };
+      if (!options?.withoutCopy) {
+        const kept = await keepPieceOnCard(card);
+        if (!kept.ok) return kept;
+      }
       if (!canApply()) return CHANGED_TARGET;
-      if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open design first, so nothing changed.' };
+      const saved = await saveOpenWork('design');
+      if (!saved.ok) return saved;
       if (!await check.verifyTarget() || !canApply()) return CHANGED_TARGET;
       return action(check, canApply);
     }, { label: 'Checking the card and saving the open design…', preserveFailureMessage: true, allowBlank: true, expectedProject });
@@ -371,7 +386,8 @@ export function useFoundCard() {
 
   // A layout with no card yet. The open one is saved first; no card is asked anything.
   const newLayout = useCallback(async () => {
-    if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open layout first, so nothing changed.' };
+    const saved = await saveOpenWork();
+    if (!saved.ok) return saved;
     return await cardActions?.startNewPiece?.() || { ok: false };
   }, [cardActions, saveOpenWork]);
 

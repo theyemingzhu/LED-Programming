@@ -10,6 +10,11 @@ export const PROJECT_LIFECYCLE_STORAGE_KEY = 'lw_project_lifecycle_v1';
 export const PROJECT_LIBRARY_CHANGED_EVENT = 'lightweaver-project-library-changed';
 export const PROJECT_LIBRARY_VERSION = 1;
 export const PROJECT_LIBRARY_LIMIT = 24;
+export const PROJECT_LIBRARY_FULL = Object.freeze({
+  ok: false, reason: 'library-full',
+  message: 'The browser library is full. Nothing was replaced. In Projects, open “On this device” to back up your work and make room.',
+});
+export class ProjectLibraryFullError extends Error {}
 export const PROJECT_LIBRARY_SAVE_LOCK = 'lightweaver-project-library-save-v1';
 
 let projectLibrarySaveBlocked = false;
@@ -386,7 +391,7 @@ function writeEnvelope(records, { storage = getDefaultStorage() } = {}) {
   if (!storage) return false;
   const payload = {
     version: PROJECT_LIBRARY_VERSION,
-    records: records.slice(0, PROJECT_LIBRARY_LIMIT),
+    records,
   };
   return writeStorageJsonWithBackup(
     PROJECT_LIBRARY_STORAGE_KEY,
@@ -530,6 +535,10 @@ export function saveProjectLibraryRecord(record, options = {}) {
 
   const existingRecords = listProjectLibraryRecords({ storage });
   const existing = existingRecords.find(item => item.id === incoming.id);
+  // A backup made during a card swap must never displace a saved original.
+  if (!existing && existingRecords.length >= PROJECT_LIBRARY_LIMIT) {
+    throw new ProjectLibraryFullError(PROJECT_LIBRARY_FULL.message);
+  }
   const next = {
     ...incoming,
     createdAt: existing?.createdAt || incoming.createdAt,
@@ -900,8 +909,8 @@ export async function saveCurrentProjectToLibraryGuarded(project, options = {}) 
           });
           saved = saveProjectLibraryRecord(record, { storage, now: options.now });
           writeActiveProjectLibraryRecordId(saved.id, { storage });
-        } catch {
-          return { ok: false, reason: 'browser-library-failed' };
+        } catch (error) {
+          return { ok: false, reason: error instanceof ProjectLibraryFullError ? 'library-full' : 'browser-library-failed' };
         }
 
         let readback;
