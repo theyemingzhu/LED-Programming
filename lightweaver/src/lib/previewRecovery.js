@@ -1,5 +1,7 @@
 import { isShippedPreviewSource } from './patternRegistry.js';
 import { fixedPreviewFor } from './fixedPreviewPixels.js';
+import { cardBankIdFromPreviewId, cardBankPatternCode, cardBankPreviewId } from './cardBankPatterns.js';
+import { isSignaturePatternId } from './signaturePatterns.js';
 
 const FRAMES_TO_REARM_RECOVERY = 300;
 const LATE_REPLY_WINDOW_MS = 30_000;
@@ -76,6 +78,23 @@ function shippedPreview(options) {
   return ids.length > 0 && ids.every(id => isShippedPreviewSource(id));
 }
 
+// A stock signature (or Low sun's older-bank stand-in) needs its generated
+// program. Only the canonical ID and original palette qualify, in isolation.
+function stockSignaturePreview(ids) {
+  let found = false;
+  for (const id of ids) {
+    const bank = cardBankIdFromPreviewId(id);
+    if (!bank) {
+      if (!isShippedPreviewSource(id)) return false;
+      continue;
+    }
+    if ((!isSignaturePatternId(bank) && bank !== 'golden-hour') || cardBankPreviewId(bank) !== id
+      || !isShippedPreviewSource(id, cardBankPatternCode(bank))) return false;
+    found = true;
+  }
+  return found;
+}
+
 export function canRetryPreviewTile({ trusted, error, selected, id, strips }) {
   return trusted === true && typeof error === 'string' && !!error && !!id && selected === id
     && shippedPreview({ patternId: strips?.[0]?.patternId, strips });
@@ -98,6 +117,11 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
   const recentDelays = [];
   let fixedGeneration = null, fixed = null, retryIds = [], coldOwner = null;
+  function spendRetry(generation, ids) {
+    retriedGeneration = generation;
+    retryIds = ids;
+    recoveredFrames = 0;
+  }
   function useFixed(generation, options, expectedIds, retire, owner = null, stripsFirst = false) {
     const ids = previewIds(options, stripsFirst);
     if (fixedGeneration === generation || !sameIds(ids, expectedIds)) return false;
@@ -133,6 +157,12 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
         if (recentDelays.length === 2) recentDelays.shift();
         recentDelays.push(at);
         if ((consecutive || recurring) && useFixed(generation, look, paintedIds, retire)) return false;
+        // A signature cannot use fixed math. Share the single worker retry
+        // with execution timeouts and discard the late frame in either case.
+        if (consecutive && retriedGeneration !== generation && stockSignaturePreview(paintedIds) && retire()) {
+          spendRetry(generation, paintedIds);
+          return false;
+        }
       } else recentDelays.length = 0;
       if (consecutive) throw new Error('The preview could not keep up.');
       return false;
@@ -175,9 +205,7 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
         return attachedTimeouts.has(error) && useFixed(generation, options, retryIds);
       }
       if (error?.message !== 'Pattern execution deadline exceeded.') return false;
-      retriedGeneration = generation;
-      retryIds = previewIds(options);
-      recoveredFrames = 0;
+      spendRetry(generation, previewIds(options));
       return true;
     },
   };

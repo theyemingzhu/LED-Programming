@@ -266,7 +266,7 @@ test('only an attached replacement startup deadline for that same successful loo
 
 test('all fixed preview colors match the isolated compiler for exact stock patterns and numeric tuners', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  const ids = ['plasma', 'ripple', 'ocean', 'rainbow', 'fire', 'aurora'];
+  const ids = ['plasma', 'ripple', 'ocean', 'rainbow', 'fire', 'aurora', 'lava', 'meteor', 'pulse-ring', 'sunset'];
   const sources = ids.map(id => getPatternById(id).code);
   const descriptors = ids.map((id, index) => [id, index]);
   const options = { patternId: ids[0], strips: ids.map(patternId => ({ patternId })) };
@@ -285,8 +285,9 @@ test('all fixed preview colors match the isolated compiler for exact stock patte
     assert.ok(reference, id);
     for (let i = 0; i < 240; i++) {
       const t = i * 0.613;
-      const params = { speed: 0.1 + i / 100, freq: 2 + i % 18, rise: 0.2 + i / 50, scale: 1 + i % 9 };
-      const args = [i, i % 13 / 12, i % 7 / 6, t, t / 65.536 % 1, 240, [], 0, 0, params];
+      const params = { speed: 0.1 + i / 100, freq: 2 + i % 18, rise: 0.2 + i / 50, scale: 1 + i % 9,
+        tailLen: 0.02 + (i % 38) / 100, ringWidth: 0.01 + (i % 19) / 100 };
+      const args = [i, i % 13 / 12, i % 7 / 6, t, t / 65.536 % 1, 240, [], i % 29 / 29, 0, params, 'layer', i / 239];
       samples.push({ source, args });
       const { r, g, b } = evalPixel(reference, ...args);
       expected.push(r, g, b);
@@ -379,6 +380,71 @@ test('three late Aurora replies are discarded before the same visible owner take
   assert.equal(recovery.fresh(9, { ...late, delayed: false, hidden: true }), false);
   assert.equal(recovery.fresh(9, { ...late, delayed: false, currentOwner: {} }), false);
   assert.equal(recovery.rendererFor(10, null), null);
+});
+
+for (const sun of ['sunset', 'lw2-golden-hour', 'lw2-raking-light']) {
+  test(`three late replies on a 708-light stock comp with ${sun} recover only fresh pixels`, async () => {
+    const owner = {}, recovery = createPreviewRecovery(), isolated = {};
+    const strips = ['lava', 'meteor', 'pulse-ring', sun].map((patternId, i) => ({
+      id: 'layer-' + i, patternId, brightness: i ? 1 : 0,
+      pts: Array.from({ length: 177 }, (_, x) => ({ x, y: i, p: x / 176 })),
+    }));
+    const look = { patternId: 'lava', strips };
+    recovery.painted(2, owner, look);
+    let retired = 0;
+    const late = { owner, currentOwner: owner, hidden: false, delayed: true, look,
+      retire: () => { retired++; return true; } };
+    for (let i = 1; i <= 3; i++) {
+      assert.equal(recovery.fresh(2, late), false);
+      assert.equal(retired, i === 3 ? 1 : 0);
+    }
+    const renderer = recovery.rendererFor(2, isolated, owner);
+    const options = { ...look, t: 91.25, bpm: 93 };
+    if (sun === 'sunset') {
+      const perStripFns = new Map(strips.map(({ patternId }) => [patternId, compile(getPatternById(patternId).code).fn]));
+      assert.deepEqual(await renderIsolatedPixelFrame(options, renderer), renderPixelFrame({ ...options, perStripFns }));
+    } else {
+      assert.equal(renderer, isolated, 'a signature always stays in the sandbox');
+      let requests = 0;
+      isolated.render = ({ samples, descriptors, sources }) => {
+        requests++;
+        assert.equal(samples.length, 708);
+        assert.equal(samples.at(-1).args[3], options.t);
+        assert.equal(descriptors.at(-1)[0], sun);
+        assert.equal(sources.at(-1), getPatternById(sun).code);
+        return new Uint8Array(samples.length * 3);
+      };
+      await renderIsolatedPixelFrame(options, renderer);
+      assert.equal(requests, 1);
+      assert.equal(recovery.fresh(2, { ...late, delayed: false }), true);
+      recovery.painted(2, owner, look);
+      assert.equal(recovery.takeRetry(2, new Error('Pattern execution deadline exceeded.'), look, late), false);
+      for (let i = 0; i < 2; i++) assert.equal(recovery.fresh(2, late), false);
+      assert.throws(() => recovery.fresh(2, late), /keep up/);
+      assert.equal(retired, 1);
+    }
+  });
+}
+
+test('a delayed signature cannot bypass the shared retry limit, changed source or attachment checks', () => {
+  const id = 'lw2-raking-light';
+  for (const reason of ['retried', 'custom', 'edited', 'detached', 'owner', 'alias']) {
+    const recovery = createPreviewRecovery(), owner = {};
+    const look = { patternId: reason === 'alias' ? id + '--abcdef' : id,
+      strips: [{ patternId: reason === 'custom' ? 'custom-local' : 'meteor' }] };
+    recovery.painted(3, owner, look);
+    if (reason === 'retried') assert.equal(recovery.takeRetry(3, new Error('Pattern execution deadline exceeded.'), look), true);
+    const entry = getPatternById(id), original = Object.getOwnPropertyDescriptor(entry, 'code');
+    try {
+      if (reason === 'edited') Object.defineProperty(entry, 'code', { value: 'return [1,0,0]' });
+      const active = reason === 'owner' ? {} : owner;
+      const late = { owner: active, currentOwner: active, hidden: false, delayed: true, look,
+        retire: () => { assert.equal(reason, 'detached'); return false; } };
+      for (let i = 0; i < 2; i++) assert.equal(recovery.fresh(3, late), false);
+      assert.throws(() => recovery.fresh(3, late), /keep up/);
+      assert.equal(recovery.rendererFor(3, null), null);
+    } finally { Object.defineProperty(entry, 'code', original); }
+  }
 });
 
 test('three spaced Ripple delays retire the late worker despite healthy frames between them', async t => {
