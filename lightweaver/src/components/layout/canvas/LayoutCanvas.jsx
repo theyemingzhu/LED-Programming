@@ -46,6 +46,7 @@ import { applyStageLightToFrame, stageLightActive, stagePlaces } from '../../../
 import { PaintLiveTouch } from './PaintLiveTouch.jsx';
 import { PaintLiveBar } from './PaintLiveBar.jsx';
 import { AllCompsBoards } from '../comps/AllCompsBoards.jsx';
+import { BeforeHold } from '../../ui/BeforeHold.jsx';
 import { useCompStage } from '../comps/useCompStage.js';
 import { useCompsView } from '../comps/compsGridStore.js';
 import { pieceShape } from '../../../lib/pieceShape.js';
@@ -169,6 +170,8 @@ export function LayoutCanvas({
   chrome = null,
   // A card over the bottom of the artwork (layout/show/), or null.
   stageCard = null,
+  manySided = null, // (strips) => the number of sides a piece turns on, when Layers already says its repeats
+  quietWiring = false, // Arrange with the light on: the piece as it plays, its wire marks wait in Wiring
   showOnly = false, // a made show is being tried: the lights without the wiring marks
 }) {
   const stageRef = useRef(null);
@@ -380,7 +383,7 @@ export function LayoutCanvas({
   // Wall view steps aside while drawing, picking an LED or looking at every comp: those need the chips.
   const wallView = Boolean(chrome?.wallView) && mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor
     && !addStrip?.open && compsView !== 'all';
-  const showSvgWiring = mode === 'draw' && !showOnly && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
+  const showSvgWiring = mode === 'draw' && !showOnly && !(quietWiring && lightShown) && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
   const selectedSvgPort = svgWireGeometry?.ports.get(selStripId);
   const selectedHasSvgPorts = showSvgWiring && selectedSvgPort && [...svgWireGeometry.ports.values()].some(port =>
     port.stripId !== selStripId && port.layerId === selectedSvgPort.layerId && port.outputId === selectedSvgPort.outputId);
@@ -389,12 +392,12 @@ export function LayoutCanvas({
   const offerPossible = mode === 'draw' && !drawMode && !symmetry && !layoutSymmetryOfferDismissed
     && typeof setLayoutSymmetry === 'function' && hardware.length >= 2;
   const offer = useMemo(() => {
-    if (!offerPossible) return null;
+    if (!offerPossible || manySided?.(hardware) > 2) return null;
     const box = svgText ? parsedVb(viewBox) : null;
     const eligible = hardware.filter(strip => !reflectionEditorPoints(strip).length);
     const suggestion = suggestSymmetry(eligible, 2, box ? { centre: { x: box.x + box.w / 2, y: box.y + box.h / 2 } } : null);
     return worthOffering(suggestion, id => connectedFamilyForStrip(sectionFamilies, id)?.id || null) ? suggestion : null;
-  }, [offerPossible, hardware, svgText, viewBox, sectionFamilies]);
+  }, [offerPossible, hardware, svgText, viewBox, sectionFamilies, manySided]);
   const applyOffer = () => {
     if (!offer) return;
     pushLayoutHistory?.();
@@ -1842,6 +1845,7 @@ export function LayoutCanvas({
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg>
               </button>
             </>}
+            {lightShown && <BeforeHold className="la-fit-board"/>}
             <button
               type="button"
               className="la-fit-board"

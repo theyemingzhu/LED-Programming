@@ -5,7 +5,7 @@ import {
   clampDivider, clampFloating, closePanel, defaultDock, dockedOrder, dockPanel, fillerHost, floatPanel, floatRectOf, frameHeight, frameIds,
   groupOf, hostOf, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, leaveStack, migrateDock, moveDocked, neighbourBelow,
   SECOND_DEFAULT_W, SECOND_MAX_W, SECOND_MIN_W, columnOf, hasSecondColumn, iconicTop, isIconic, moveToSecond, secondOrder, setIconic, setSecondWidth, windowPanels,
-  normaliseDock, openPanel, resetDock, setActiveTab, setFolded, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
+  normaliseDock, openPanel, resetDock, setActiveTab, setFolded, letGoOnce, roomStyle, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
 } from './panelDock.js';
 
 // Five panels, none grouped: the dock as it was before Swatches and Overlays shared a frame.
@@ -719,4 +719,24 @@ test('the second column width is clamped and normalise drops what cannot be ther
   assert.deepEqual(normaliseDock({ groups: {}, columns: 'x' }).columns, { second: [], secondW: SECOND_DEFAULT_W });
   // A tab of a group is not a host, so it cannot lead the column.
   assert.deepEqual(normaliseDock({ columns: { second: ['overlays'] } }).columns.second, []);
+});
+
+test('Layers and Adjust make room for what is going on, and a height set by hand wins', () => {
+  const state = defaultDock();
+  assert.match(roomStyle(state, 'layers', 'none').flex, /^1000 1 /, 'nothing picked: Layers is tall');
+  assert.match(roomStyle(state, 'motion', 'none').flex, /^0 0 /);
+  assert.match(roomStyle(state, 'motion', 'part').flex, /^1000 1 /, 'a part picked: Adjust opens');
+  assert.equal(roomStyle(state, 'layers', 'off'), null);
+  assert.equal(roomStyle(state, 'layers', null), null);
+  assert.equal(roomStyle(setHeight(state, 'motion', 200), 'motion', 'part'), null, 'kept');
+});
+
+test('heights from before panels made room are let go of once, and later ones stay', () => {
+  const kept = new Map();
+  const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const old = setHeight(setHeight(defaultDock(), 'layers', 420), 'swatches', 210);
+  const first = letGoOnce(old, storage);
+  assert.equal(first.heights.layers, undefined);
+  assert.equal(first.heights.swatches, 210);
+  assert.equal(letGoOnce(old, storage).heights.layers, 420);
 });

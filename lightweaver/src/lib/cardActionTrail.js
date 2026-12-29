@@ -1,3 +1,5 @@
+import { getRunningStudioRelease } from './studioRelease.js';
+
 // Milestones only. No frames, polling, request bodies or arbitrary messages.
 // This is observation, never a source of authority for a card operation.
 const KEY = 'lw_card_action_trail_v1';
@@ -11,6 +13,10 @@ const outcomes = values('ok failed blocked cancelled');
 const saveReasons = {
   'timer-set': 'Save countdown started',
   'timer-restart': 'Save countdown restarted',
+  'preview-ready': 'First preview ready. Counting quiet time',
+  'frame-limit': 'Save countdown reset after more than 5 seconds without a confirmed frame',
+  'renderer-limit': 'Save countdown reset after Studio took more than 10 seconds to resume drawing',
+  'pause-limit': 'Save countdown reset after pauses totaled more than 30 seconds',
   'frame-wait': 'Save paused while waiting for a frame to reach the card',
   'frame-resume': 'Save countdown resumed after the frame arrived',
   'renderer-wait': 'Save paused while Studio drew the next picture',
@@ -27,6 +33,42 @@ const saveReasons = {
   'wiring-check': 'The wiring needs a check before saving',
 };
 export const saveReasonText = key => typeof key === 'string' && Object.hasOwn(saveReasons, key) ? saveReasons[key] : '';
+const timerResets = values('timer-restart new-stream stream-reset timer-ended hidden frame-unverified frame-limit renderer-limit pause-limit');
+// Only the bounded time excluded from this countdown. Never store the
+// delivery receipt or the timer scope in the log.
+const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInteger(ms) && ms > 0 && ms <= 30_000
+  ? { pausedMs: ms } : {};
+const counterKeys = ['accepted', 'missed', 'timeouts', 'httpErrors', 'gaps'];
+const gapKeys = ['slowSends', 'lateStarts'];
+function timerDetails(reason, ms, counts) {
+  const details = pauseDuration(reason, ms);
+  if (reason !== 'timer-due' || !counts || !counterKeys.every(key =>
+    Number.isSafeInteger(counts[key]) && counts[key] >= 0 && counts[key] <= 1_000_000)
+    || counts.timeouts + counts.httpErrors > counts.missed || counts.gaps > counts.accepted) return details;
+  // Older local receipts did not measure these two intervals.
+  const measured = gapKeys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
+    && counts.slowSends + counts.lateStarts <= counts.gaps;
+  const keys = measured ? [...counterKeys, ...gapKeys] : counterKeys;
+  return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
+}
+
+export function frameCountDelta(start, end) {
+  if (!start || !end) return undefined;
+  const keys = [...counterKeys, ...gapKeys].filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
+  return timerDetails('timer-due', 0, Object.fromEntries(keys.map(key => [key, end[key] - start[key]]))).counts;
+}
+
+export function frameCountText(counts) {
+  if (!counts) return '';
+  const { accepted, missed, timeouts, httpErrors, gaps, slowSends, lateStarts } = counts;
+  const measured = gaps > 0 && slowSends != null && lateStarts != null;
+  const other = gaps - slowSends - lateStarts;
+  return [accepted + (accepted === 1 ? ' frame accepted' : ' frames accepted'), missed + ' unconfirmed',
+    timeouts + ' timed out', httpErrors + (httpErrors === 1 ? ' HTTP error' : ' HTTP errors'),
+    gaps + (gaps === 1 ? ' long gap' : ' long gaps'),
+    measured && slowSends + ' during send', measured && lateStarts + ' before send',
+    measured && other > 0 && other + ' undetermined'].filter(Boolean).join(' · ');
+}
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',
   previous: 'reading the previous copy', prepare: 'preparing the copy', preflight: 'checking storage',
@@ -62,6 +104,9 @@ const fields = {
     readback-match readback-conflict`),
 };
 const number = value => Number.isSafeInteger(value) && value >= 0;
+const validBuild = n => number(n) && n > 0 && n <= 0xffffffff;
+const issue = event => event.step === 'failed' || event.step === 'blocked'
+  || (event.kind === 'save' && event.step === 'layout' && event.layoutResult !== 'verified');
 const validLabel = value => typeof value === 'string' && /^[A-F0-9]{8}$/.test(value);
 
 // Short labels let a worker spot a change of card, boot or project without
@@ -98,7 +143,9 @@ function restore(events) {
       || !number(event.click) || !kinds.has(event.kind)
       || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
-    return [{ click, kind, at, step, elapsed, ...allowed(event) }];
+    const pause = kind === 'pattern' && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts) : {};
+    const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
+    return [{ click, kind, at, step, elapsed, ...build, ...allowed(event), ...pause }];
   });
 }
 
@@ -115,7 +162,14 @@ function session() {
   } catch { return null; }
 }
 
-export function createCardActionTrail({ now = Date.now, storage = session() } = {}) {
+function runningBuild() {
+  try { return getRunningStudioRelease().buildNumber; } catch { return null; }
+}
+
+export function createCardActionTrail({ now = Date.now, storage = session(), studioBuild = runningBuild() } = {}) {
+  // An older page may have recorded an issue before this tab reloaded.
+  // Do not label a restored event with the build that reads it.
+  const build = validBuild(studioBuild) ? { studioBuild } : {};
   let saved;
   try {
     const raw = storage?.getItem(KEY);
@@ -125,13 +179,14 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     ? saved.windowId : Math.floor(Math.random() * 4294967296).toString(16).padStart(8, '0').toUpperCase();
   let recent = restore(saved?.recent);
   let frozen = restore(saved?.frozen);
+  let firstIssue = restore([saved?.firstIssue]).find(issue) || frozen.find(issue);
   let click = Math.max(0, ...recent.map(e => e.click), ...frozen.map(e => e.click));
   const pending = new Map();
   let pattern;
   const listeners = new Set();
   function publish() {
     try {
-      if (recent.length) storage?.setItem(KEY, JSON.stringify({ windowId, recent, frozen }));
+      if (recent.length) storage?.setItem(KEY, JSON.stringify({ windowId, recent, frozen, firstIssue }));
       else storage?.removeItem(KEY);
     } catch {
       try { storage.removeItem(KEY); } catch { /* keep the in-memory view */ }
@@ -142,10 +197,11 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     }
   }
   function append(action, step, details, at) {
-    const event = { at, click: action.click, kind: action.kind, step, elapsed: Math.max(0, at - action.start), ...details };
+    const event = { at, click: action.click, kind: action.kind, step, elapsed: Math.max(0, at - action.start), ...build, ...details };
     recent.push(event);
     if (recent.length > LIMIT) recent.shift();
-    if (step === 'failed' || step === 'blocked') {
+    if (issue(event)) {
+      firstIssue ||= event;
       frozen = recent.filter(e => e.at >= at - 30000 && e.at <= at);
     }
     publish();
@@ -166,15 +222,22 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
   }
   // The timer can outlive a successful frame receipt. Keep its notes on
   // that one press, never on a later action. Preserve the original receipt.
-  function timer(id, saveReason) {
+  function timer(id, saveReason, pausedMs, counts) {
     if (!pattern || pattern.id !== id || !saveReasonText(saveReason) || pattern.last === saveReason) return;
     if (pending.has(id)) { pattern.waiting = saveReason; return; }
     pattern.last = saveReason;
     if (pattern.count >= 12) {
-      const first = recent.findIndex(e => e.click === pattern.action.click && e.step === 'timer');
-      if (first >= 0) recent.splice(first, 1);
+      // Repeated short waits must not bury the reason a two-minute save
+      // took longer. Keep the first start, latest reset and next start.
+      const same = e => e.click === pattern.action.click && e.step === 'timer';
+      const start = e => same(e) && e.saveReason === 'timer-set';
+      const first = recent.findIndex(start);
+      const latest = recent.findLastIndex(start);
+      const reset = recent.findLastIndex(e => same(e) && timerResets.has(e.saveReason));
+      const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== latest && i !== reset);
+      if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
-    append(pattern.action, 'timer', { screen: 'pattern', saveReason }, now());
+    append(pattern.action, 'timer', { screen: 'pattern', saveReason, ...timerDetails(saveReason, pausedMs, counts) }, now());
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
@@ -216,12 +279,14 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
   function clear() {
     recent = [];
     frozen = [];
+    firstIssue = undefined;
     pending.clear();
     pattern = null;
     publish();
   }
   return { begin, note, timer, finish, clear,
-    read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })), persistent: !!storage }),
+    read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })),
+      firstIssue: firstIssue && { ...firstIssue }, persistent: !!storage }),
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
@@ -229,7 +294,7 @@ let shared;
 const trail = () => shared ||= createCardActionTrail();
 export const beginCardAction = (kind, context) => trail().begin(kind, context);
 export const noteCardAction = (id, step, context) => trail().note(id, step, context);
-export const noteCardTimer = (id, reason) => { if (id) trail().timer(id, reason); };
+export const noteCardTimer = (id, reason, pausedMs, counts) => { if (id) trail().timer(id, reason, pausedMs, counts); };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
@@ -238,15 +303,71 @@ export const clearCardActionTrail = () => trail().clear();
 function describe(event) {
   const { at, click, kind, step, elapsed, cardId, bootId, projectId, revision, patternId, transport, screen, code } = event;
   return [new Date(at).toISOString(), '#' + click, kind, step, '+' + elapsed + 'ms', screen, transport,
+    event.studioBuild && 'Studio ' + event.studioBuild,
     cardId && 'card ' + cardId, bootId && 'boot ' + bootId, projectId && 'project ' + projectId,
-    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason), layoutSummary(event)].filter(Boolean).join(' · ');
+    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason),
+    event.pausedMs && (event.pausedMs / 1000).toFixed(1) + ' s paused', layoutSummary(event)].filter(Boolean).join(' · ');
 }
+
+// Only combine adjacent receipts when the countdown led straight to the
+// automatic save of this exact edit. Missing history is not a measurement.
+// A verified save can have a new boot and revision. The layout receipt
+// must then refer to the new ones, never another installation.
+export function recentSaveTiming(snapshot) {
+  const events = restore(snapshot?.recent);
+  const last = events.at(-1);
+  if (last?.kind !== 'save' || !['ok', 'layout', 'failed', 'blocked'].includes(last.step)) return null;
+  const index = events.findLastIndex(e => e.click === last.click && e.kind === 'save' && e.step === 'start');
+  const save = events[index], due = events[index - 1];
+  if (save?.code !== 'quiet-save' || save.screen !== 'pattern' || due?.step !== 'timer'
+    || due.kind !== 'pattern' || due.saveReason !== 'timer-due' || due.click + 1 !== save.click
+    || save.at < due.at || save.at - due.at > 1000) return null;
+  const edit = events.slice(0, index).filter(e => e.click === due.click && e.kind === 'pattern');
+  const press = edit[0];
+  const accepted = edit.find(e => e.step === 'ok' && e.code === 'frame-accepted');
+  const target = ['cardId', 'bootId', 'projectId', 'revision', 'transport'];
+  if (press?.step !== 'start' || press.screen !== 'pattern' || !accepted ||
+    !target.every(key => press[key] != null && press[key] === accepted[key] && press[key] === save[key])
+    || accepted.at < press.at || due.at < accepted.at || last.at < save.at
+    || last.cardId !== press.cardId || last.projectId !== press.projectId) return null;
+  const stored = events.find(e => e.click === save.click && e.kind === 'save' && e.step === 'ok' && e.code === 'stored');
+  if (last.step === 'layout' || last.step === 'ok') {
+    if (!stored || stored.at < save.at || stored.at > last.at ||
+      !target.every(key => stored[key] != null && stored[key] === last[key])) return null;
+  }
+  const verified = last.step === 'layout' && last.layoutResult === 'verified';
+  const reset = edit.findLast(e => timerResets.has(e.saveReason) && (e.saveReason !== 'timer-restart' || e.elapsed > accepted.elapsed));
+  const result = layoutSummary(last) || (stored ? 'Playback saved. Offline layout unconfirmed.'
+    : last.step === 'blocked' ? 'Save blocked. Storage unconfirmed.' : 'Save failed. Storage unconfirmed.');
+  return {
+    cardId: press.cardId, patternId: press.patternId, verified, result,
+    totalMs: last.at - press.at, firstFrameMs: accepted.elapsed, untilWriteMs: save.at - press.at,
+    pausedMs: due.pausedMs, playbackMs: stored?.elapsed ?? null, completionMs: last.elapsed,
+    reset: reset && saveReasonText(reset.saveReason), resetAt: reset?.elapsed, counts: due.counts,
+  };
+}
+
+export function cardActionLabel(snapshot, id) {
+  return validLabel(snapshot?.windowId) ? alias(snapshot.windowId, id) : '';
+}
+
+const seconds = ms => (ms / 1000).toFixed(1) + ' s';
+export const timingHeading = timing => (timing.verified ? 'Selection to verification' : 'Selection to last report') + ' · ' + seconds(timing.totalMs);
 
 export function formatCardActionTrail(snapshot = readCardActionTrail()) {
   const recent = restore(snapshot.recent);
   const frozen = restore(snapshot.frozen);
   const lines = ['Lightweaver · Window ' + (validLabel(snapshot.windowId) ? snapshot.windowId : 'unknown')];
+  const timing = recentSaveTiming(snapshot);
+  if (timing) lines.push(timingHeading(timing),
+    ['First frame ' + timing.firstFrameMs + ' ms', 'Save began after ' + seconds(timing.untilWriteMs),
+      timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
+  if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
   const failure = frozen.at(-1);
+  const first = restore([snapshot.firstIssue])[0];
+  if (first && first.click !== failure?.click && issue(first)) {
+    lines.push('First issue in this tab · ' + describe(first));
+  }
   if (failure) lines.push('Last issue · preceding 30 seconds', ...frozen.map(describe));
   const later = failure ? recent.slice(recent.findLastIndex(e => e.click === failure.click && e.step === failure.step) + 1) : recent;
   if (later.length) lines.push(failure ? 'Since then' : 'Recent actions', ...later.map(describe));

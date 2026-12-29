@@ -11,6 +11,13 @@ test('numbered identities avoid custom names and preserve source ids', () => {
   assert.equal(isGeneratedStripName('North arch', 'Mandala'), false);
 });
 
+test('an artwork name stays meaningful when the SVG also supplied the project title', () => {
+  assert.equal(isGeneratedStripName('Ribbon', 'Ribbon', true), false);
+  assert.equal(isGeneratedStripName('Ribbon', 'Ribbon'), true);
+  assert.equal(isGeneratedStripName('Strip 3', 'Ribbon', true), true);
+  assert.equal(isGeneratedStripName('Untitled Project', 'Ribbon', true), true);
+});
+
 test('crowded labels occupy separate lanes without changing strip geometry', () => {
   const strips = Array.from({ length: 4 }, (_, i) => ({ id: `strip-${i}`, pixels: [{ x: 200 + i, y: 200 }] }));
   const labels = placeStripLabels(strips, 1, { x: 0, y: 0, w: 500, h: 500 });

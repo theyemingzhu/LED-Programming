@@ -34,7 +34,7 @@ test('Recent check distinguishes a frame delay, a new stream, a renderer wait an
   function step(now, state, delivery, due = true) {
     const before = clock;
     clock = nextKeepQuietTime(clock, { scope, who: 'patterns', now, state, delivery, due, quietMs: KEEP_QUIET_MS });
-    return quietTimerReason(before, clock, state, due);
+    return quietTimerReason(before, clock, state, due, delivery);
   }
   assert.equal(step(0, 'follows', receipt(stream, 0)), 'timer-set');
   assert.equal(step(100, 'follows', receipt(stream, 100)), '');
@@ -49,7 +49,17 @@ test('Recent check distinguishes a frame delay, a new stream, a renderer wait an
   assert.equal(step(9100, 'reconnecting', null), 'no-deadline');
   assert.equal(step(10300, 'follows', receipt(stream, 10300)), 'timer-set');
   assert.equal(step(12300, 'reconnecting', receipt(stream, 10300, 2000)), 'frame-wait');
-  assert.equal(step(16800, 'follows', receipt(stream, 16800)), 'timer-restart');
+  assert.equal(step(16800, 'follows', receipt(stream, 16800)), 'frame-limit');
+  assert.equal(step(23000, 'reconnecting', receipt(stream, 16800, 6200)), 'frame-limit');
+  assert.equal(step(24000, 'starting', null), 'timer-set');
+  assert.equal(step(24500, 'follows', receipt(stream, 24500)), 'preview-ready');
+  assert.equal(step(25500, 'preview-waiting', null, false), 'renderer-wait');
+  assert.equal(step(35501, 'follows', receipt(stream, 35501)), 'renderer-limit');
+  for (let i = 0; i <= 6; i++) {
+    const now = 37000 + 6000 * i;
+    assert.equal(step(now + 2000, 'reconnecting', receipt(stream, now, 2000)), 'frame-wait');
+    assert.equal(step(now + 5000, 'follows', receipt(stream, now + 5000)), i < 6 ? 'frame-resume' : 'pause-limit');
+  }
 });
 test('a brief gap in the same accepted Patterns stream pauses the quiet save from the last frame', () => {
   const check = clock(), stream = {};

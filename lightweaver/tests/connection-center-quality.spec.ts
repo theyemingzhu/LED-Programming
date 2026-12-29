@@ -1071,6 +1071,12 @@ test('Bridge return does not call a successful POST independent restoration proo
     card: { id: 'lw-441bf681feb0', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40) },
     readiness: finalStationStatus('lw-441bf681feb0', { firmwareVersion: '1.2.3' }),
   });
+  // Reload automatically checks the recorded attempt. Let its inconclusive
+  // read finish before making proof available to the explicit second check.
+  // Otherwise the automatic read can win the race and remove the button.
+  await expect(page.getByRole('alert')).toContainText(/previous restore may already have reached this card/i);
+  await expect(page.getByRole('button', { name: 'Restore saved project' })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__commissioningPushes.length)).toBe(0);
   await page.evaluate(() => {
     (window as any).__LW_READ_COMMISSIONING_EVIDENCE_FOR_TEST__ = async () => {
       const registry = JSON.parse(localStorage.getItem('lw_card_commissioning_registry_v2') || '{"flows":{}}');

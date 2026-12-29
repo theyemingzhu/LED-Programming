@@ -145,6 +145,7 @@ import {
   writeTestStrip,
   TEST_STRIP_CHANGED_EVENT,
 } from '../lib/testStrip.js';
+import { FindButton } from '../components/find/FindButton.jsx';
 import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
 import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
@@ -674,6 +675,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{quietOnline ? <span className="sr-only">{onlineStatus.label}</span> : onlineStatus.label}</span>
       )}</nav>
+      {!customerHome && <FindButton/>}
       {/* The Layout screen puts its preview controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {/* The card: its name, then Live and Save to card, which Layout and Patterns each put in the slot. */}
@@ -1420,6 +1422,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const fileInputRef = useRef(null);
   const projectFileOpeningRef = useRef(false);
   const [projectFileOpening, setProjectFileOpening] = useState(false);
+  // A file can share its project ID with a browser copy or another backup.
+  // Remember the successful open, without marking any edits as saved.
+  const [openedFileGeneration, setOpenedFileGeneration] = useState(null);
   const showWorkspaceEvent = useCallback((message, options = {}) => {
     workspaceEventIdRef.current += 1;
     setWorkspaceEvent({ id: workspaceEventIdRef.current, message, kind: options.kind || 'success', persistent: options.persistent === true, review: options.review === true, source: options.source || '' });
@@ -3547,6 +3552,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       const result = await importProjectFromPickedFile(file, { replaceProject, ...projectImportCleanup });
       outcome = result;
       if (result.ok) {
+        setOpenedFileGeneration(result.marker?.generation ?? null);
         closeHomeInPlace();
         if (handle) {
           const opened = result.project;
@@ -4215,6 +4221,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onOpenCardHome={openCardHomeFromHome}
           onLibraryMutated={refreshBrowserAssociationSnapshot}
           openingFile={projectFileOpening}
+          openedFromFile={openedFileGeneration === projectLifecycle.generation}
           googleOutcome={googleOutcome}
         />
       )}

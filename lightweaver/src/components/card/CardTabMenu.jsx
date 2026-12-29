@@ -125,7 +125,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   });
   const editAnyway = () => task('edit', async () => {
     const saved = await saveOpenWork();
-    if (!saved) return { ok: false, message: 'Studio could not save the open layout first, so nothing changed.' };
+    if (!saved.ok) return saved;
     const result = await openSaved(tab.saved.item);
     return result?.ok ? { ok: true } : { ok: false, message: 'That layout did not open. Nothing was changed.' };
   });

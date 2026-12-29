@@ -32,7 +32,7 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
       {/* Ending the search must not slide Create under a pointer aimed at Open. */}
       {cards.map(card => card.usb ? <UsbCard key={card.id} card={card} find={find} wifiScanPending={wifiScanPending(find, card)} /> : (
         <fieldset className="find-card-result" key={card.id} disabled={usbLocked || working} style={{ display: 'contents' }}>
-          <FoundCard card={card} find={find} onUpdate={onOptions} />
+          <FoundCard key={card.missed || card.changed ? 'recheck' : 'found'} card={card} find={find} onUpdate={onOptions} />
         </fieldset>
       ))}
       <CardLoadingStatus className="lw-setup-progress">

@@ -14,10 +14,11 @@ const LIGHTS_ICON = <svg viewBox="0 0 16 16" aria-hidden="true">{[0, 1, 2, 3, 4,
 
 // Under the large picture: what is playing, the pattern before and after it, and
 // whether the piece is shown in wood or as its single lights.
-export function PieceCaption({ name, text, view, onView, onStep }) {
+export function PieceCaption({ name, text, view, onView, onStep, before = null }) {
   const lights = view === 'lights';
   return <div className="pl-caption" data-testid="pattern-caption">
     <div className="pl-caption-words" aria-live="polite"><h2>{name}</h2>{text && <p title={text}>{text}</p>}</div>
+    {before}
     <button type="button" className={`pl-icon-btn${lights ? ' on' : ''}`} aria-pressed={lights} title="Show single lights" aria-label="Show single lights"
       data-testid="pattern-stage-lights" onClick={() => onView(lights ? 'wood' : 'lights')}>{LIGHTS_ICON}</button>
     {onStep && <>

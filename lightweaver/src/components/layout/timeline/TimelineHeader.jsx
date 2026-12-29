@@ -39,7 +39,7 @@ function MiniStrip({ moments, arrangements, onOpen, nowId, share }) {
 // `compact` is a touch screen without room for all of it: the play controls stay
 // and the rest is in the More menu (TimelineMore.jsx).
 export function TimelineHeader({
-  open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
+  open, onToggle, engaged, onLeave, playing, onPlay, glancing = false, onGlance = null, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
   onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, cardWaits = 0, onCardMenu, hasMoments, onOpen,
   perform = null, nowId = null, compact = false, onMore = null, moreOpen = false,
 }) {
@@ -55,6 +55,10 @@ export function TimelineHeader({
       {button({ 'aria-label': 'Previous Moment', title: 'Previous Moment', 'data-testid': 'timeline-prev', onClick: onPrev, disabled: !hasMoments }, icon('prevMoment'))}
       {button({ 'aria-label': playing ? 'Pause' : 'Play', title: playing ? 'Pause (Space)' : 'Play (Space)', 'data-testid': 'timeline-play', 'aria-pressed': playing, className: 'tl-btn tl-play', onClick: onPlay, disabled: !hasMoments }, icon(playing ? 'pause' : 'playFill', 14))}
       {button({ 'aria-label': 'Next Moment', title: 'Next Moment', 'data-testid': 'timeline-next', onClick: onNext, disabled: !hasMoments }, icon('nextMoment'))}
+      {onGlance && !compact && <button type="button" className={`tl-fade-chip tl-glance${glancing ? ' is-on' : ''}`} data-testid="timeline-glance" onClick={onGlance} disabled={recording} aria-pressed={glancing}
+                aria-label={glancing ? 'Stop here' : 'Play the whole show in 20 seconds'} title={glancing ? 'Stop here, on this Moment' : 'The whole show in 20 seconds. Stop where it feels wrong.'}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor">{glancing ? <rect x="4" y="4" width="8" height="8" rx="1"/> : <path d="M2.500 4v8l5-4zM8.500 4v8l5-4z"/>}</svg><span>20 s</span>
+      </button>}
       </span>
       <span className="tl-time" data-testid="timeline-time" aria-label="Playhead time"><b>{formatClock(displayMs)}</b><i> / {formatClock(totalMs)}</i></span>
       {perform && <span className="tl-group">

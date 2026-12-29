@@ -186,7 +186,8 @@ async function renderProjectSwitchCardHarness(page, mode: 'offline' | 'duplicate
     sharedCardLink.dispatch(exactStatus);
     const cardLink = sharedCardLink.getState();
     const cloudRecord = {
-      id: 'remote-installed', revision: 23, embeddedProjectId: installed.id,
+      id: scenario === 'cloud-late' ? '72b362bf-34d6-4605-8c09-d16c323e54dd' : 'remote-installed',
+      revision: 23, embeddedProjectId: installed.id,
       title: installed.name, document: installed,
     };
     const cardProps = {
@@ -1631,7 +1632,17 @@ test('Card project discovery reads a browser match created outside the rendered 
 
 test('Card project discovery retries when a matching cloud candidate arrives late', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'cloud-late');
-  await expect(region.getByRole('button', { name: /^Open Cloud installed project · saved online · version 23 · ID / })).toBeVisible();
+  const open = region.getByRole('button', { name: /^Open Cloud installed project · saved online · version 23 · ID / });
+  await expect(open).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => open.evaluate(button => {
+      const panel = button.closest('section')!.getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      return bounds.right <= Math.min(panel.right, window.innerWidth) + 1
+        && button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1;
+    }), { timeout: 3000 }).toBe(true);
+  }
 });
 
 test('Card project switch hands off persistence association before post-replacement card read', async ({ page }) => {

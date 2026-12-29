@@ -23,7 +23,7 @@ function render(overrides = {}) {
     TakeBackButton: () => React.createElement('button', null, 'Take back'),
     SaveToCardButton: ({ disabled }) => React.createElement('button', { disabled }, 'Save to Spirit'),
     cardLink: link, projectId: 'mandala', comp: true, connected: true, pieceHasLook: false, pieceIsOurs: false,
-    cardSave: { status: 'idle' }, keepsItself: false, previewCue: false, holdPreviewSave: false,
+    cardSave: { status: 'idle' }, keeping: {}, keepsItself: false, previewCue: false, holdPreviewSave: false,
     colorOrderOpen: false, switchingCard: false, compPreviewError: null, storing: false, following: null,
     hasUnsavedLookChanges: true, cardBlackedOut: false, editingProjectOnly: false, handoffInvalid: false,
     stackInstallBlockerIds: null, installGate: { allowed: true }, installPreparing: false,
@@ -50,6 +50,15 @@ test('ordinary storage and native playback keep their existing labels', () => {
   for (const override of [{ comp: false }, { projectId: 'another' }, { cardSave: { status: 'failed' } }]) {
     assert.match(render(override), /The piece follows your screen/);
   }
+});
+
+test('a pending frame cannot hide a disconnect, light test or save in progress', () => {
+  const late = { keepsItself: true, pieceIsOurs: true, useFollow: () => ({ state: 'reconnecting' }), keeping: { frameDelayed: true } };
+  assert.match(render(late), /Waiting for the card/);
+  assert.match(render({ ...late, keeping: {} }), /Reconnecting/);
+  assert.match(render({ ...late, connected: false }), /Reconnecting/);
+  assert.match(render({ ...late, lightCheckState: () => 'light-test' }), /Checking the lights/);
+  assert.match(render({ ...late, storing: true }), /Keeping it on the piece/);
 });
 
 test('a separate comp never replaces a safety notice or unlocks a blocked save', () => {
@@ -96,6 +105,16 @@ test('the installed chip identifies strip-only playback without hiding a pending
   assert.equal(chipText('matches', partial), 'On the card · Partial copy');
   assert.equal(chipText('matches', { ...partial, keeping: { waiting: true } }), 'Save pending');
   assert.equal(chipText('matches', { ...partial, cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
+});
+
+test('a delay names what this save is waiting for only while the same project has control', () => {
+  const keeping = { waiting: true, waitingFor: 'card' };
+  assert.equal(chipText('matches', { keeping }), 'Save waits for card');
+  assert.equal(chipText('differs', { keeping: { waitingFor: 'preview' } }), 'Save waits for preview');
+  assert.equal(chipText('matches', { keeping, storing: true }), 'Saving changes…');
+  assert.equal(chipText('differs', { keeping, switchingCard: true }), 'Draft kept separately');
+  assert.equal(chipText('differs', { keeping, pieceIsOurs: false }), 'Draft kept separately');
+  assert.equal(chipText('differs', { keeping, cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
 });
 
 test('both whole-piece and section previews show the pending save instead of a separate draft or an installed look', () => {

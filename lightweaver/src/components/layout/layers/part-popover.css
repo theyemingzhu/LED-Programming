@@ -1,0 +1,22 @@
+/* One part's pattern, beside the part (PartPopover.jsx). */
+.part-pop { position: fixed; z-index: 40; display: grid; gap: var(--space-2); width: calc(var(--space-12) * 5 + var(--space-4)); max-width: calc(100vw - var(--space-4)); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); box-shadow: var(--shadow-pop, none); --adj-label-w: calc(var(--space-12) + var(--space-4)); --adj-value-w: calc(var(--space-12) + var(--space-1)); }
+.part-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.part-pop-name { min-width: 0; overflow: hidden; color: var(--text-hi); font-size: var(--text-control); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.part-pop-now { flex: none; color: var(--text-mid); font-size: var(--text-caption); }
+.part-pop-scope { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); overflow: hidden; }
+.part-pop-scope button { min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--text-mid); font-size: var(--text-caption); white-space: nowrap; }
+.part-pop-scope button:hover { color: var(--text-hi); }
+.part-pop-scope button[aria-pressed="true"] { background: var(--control-selected); color: var(--control-selected-ink); }
+.part-pop-swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); }
+.part-pop-swatches button { min-width: 0; height: var(--space-8); padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.part-pop-swatches button:hover { border-color: var(--text-mid); }
+.part-pop-swatches button[aria-pressed="true"] { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi); }
+.part-pop-uncover { height: var(--control-h-sm); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font-size: var(--text-caption); }
+.part-pop button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+@media (pointer: coarse) {
+  .part-pop-scope button, .part-pop-swatches button, .part-pop-uncover { height: calc(var(--space-8) + var(--space-3)); }
+}
+/* On a phone it takes the drawer's width, under the thumb. */
+@media (max-width: 600px) {
+  .part-pop { inset-inline: var(--space-2) !important; width: auto; max-width: none; }
+}

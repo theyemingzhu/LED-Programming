@@ -8,6 +8,7 @@ import { cardHoldsDesign } from './keepOnPiece.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { cardNameFromStatus } from './cardNameRules.js';
+import { createCardStatusSamples } from './cardStatusSamples.js';
 import { beginCardAction, finishCardAction } from './cardActionTrail.js';
 import { actionTarget } from './editorTrail.js';
 
@@ -315,13 +316,24 @@ export function createCardController({
       : { generation: previous?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
     report(entry, info);
   }
-  function record(target, wire = target.status.controller) {
+  function record(target, commandReply) {
+    const wire = commandReply ?? target.status.controller;
     const prior = seen.get(target.id);
     if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
     const status = target.status;
+    // Only the random portion of the firmware boot ID is useful for a
+    // comparison after reopening. Never put its hardware suffix in the UI.
+    const bootLabel = typeof target.bootId === 'string'
+      ? /^boot-([0-9a-f]{8})-[0-9a-f]{12}$/i.exec(target.bootId)?.[1].toUpperCase() : undefined;
+    const build = status.buildNumber ?? status.firmwareBuild;
+    const at = now();
+    const samples = prior?.samples || createCardStatusSamples();
+    if (!commandReply) samples.record(status, at);
     seen.set(target.id, { id: target.id, key: target.key, host: target.host, bootId: target.bootId, localOnly: target.localOnly,
+      samples,
+      bootLabel, buildNumber: Number.isSafeInteger(build) && build > 0 ? build : undefined,
       confirmedConfig: target.localOnly && confirmedConfig(target),
-      at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
+      at, revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
       project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
         ? caption(status.projectName || status.piece?.name) : '',
       name: short(cardNameFromStatus(status) || prior?.name),
@@ -329,10 +341,17 @@ export function createCardController({
       transport: target.transport === 'bridge' ? 'Card page' : 'Wi-Fi' });
     notify();
   }
+  function noteConnection(link) {
+    const row = seen.get(link?.card?.id);
+    if (row && row.host === link.host && row.samples.connection(link)) notify();
+  }
   function sight(piece) {
     const prior = seen.get(piece?.cardId);
     if (piece?.reachable !== true) {
-      if (prior && !prior.missed) { prior.missed = true; notify(); }
+      if (prior && (prior.samples.missed(piece) || !prior.missed)) {
+        prior.missed = true;
+        notify();
+      }
       return;
     }
     const target = targetOf({ host: piece.host, cardId: piece.cardId, readiness: piece });
@@ -371,6 +390,8 @@ export function createCardController({
       const rejoin = same && entry.parked && entry.snapshot.rejoinable && !wire?.active && !own;
       const wireGeneration = rejoin && (item.localOnly ? localRecord(entry.target) : wire)?.generation;
       return { id: item.id, name: item.name, revision: item.revision, project: item.project,
+        bootLabel: item.bootLabel, buildNumber: item.buildNumber,
+        readings: item.samples.summary(),
         transport: item.transport, localOnly: item.localOnly, ageMs, stale, busy,
         ...(Number.isSafeInteger(wireGeneration) && { rejoin: { id: item.id, generation: entry.snapshot.generation, wireGeneration } }),
         label: short(owner.label), source: caption(owner.source), screen: short(owner.screen),
@@ -635,6 +656,9 @@ export function createCardController({
         storage.setItem(RETIRED + cardId, JSON.stringify({ owner: tabId, bootId, generation: entry.wire.generation }));
       } catch { /* The original grant will expire. */ }
       stop(entry, 'lost', 'Another Studio window took the lights. Take control to play here.');
+      // This tab gets no storage event for its own retirement. Observe it now
+      // so the next Take compares against that loss, still rejecting a new owner.
+      if (!readLocal(entry.target)) syncLocal(entry);
     };
   }
   function resumeActivation(entry) {
@@ -1197,7 +1221,7 @@ export function createCardController({
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
   return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
-    sight, rows, watchRejoinRoute, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
+    sight, rows, noteConnection, watchRejoinRoute, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
 }
@@ -1209,6 +1233,7 @@ export const selectCardController = link => registry().select(link);
 export const getCardController = id => registry().get(id);
 export const subscribeCardControllers = listener => registry().subscribe(listener);
 export const noteSeenCard = piece => registry().sight(piece);
+export const noteCardConnection = link => registry().noteConnection(link);
 export const watchGroupRejoinRoute = link => registry().watchRejoinRoute(link);
 export const controllerRows = () => registry().rows();
 export const controllerListVersion = () => registry().version();

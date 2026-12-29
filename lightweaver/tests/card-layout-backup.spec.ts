@@ -445,6 +445,9 @@ for (const [mode, name] of [
       const copy = receipts.filter(line => number && line.includes(number) && line.includes(' · save · layout · '));
       expect(copy).toHaveLength(1);
       expect(copy[0]).toContain('Playback saved. Offline layout · request refused · reading the copy back');
+      expect(copy[0]).toMatch(/Studio [1-9]\d*/);
+      expect(receipts).toContain('Last issue · preceding 30 seconds');
+      await expect(page.getByTestId('card-action-summary')).toContainText('Playback saved. Offline layout · request refused · reading the copy back');
       for (const secret of [MATRIX_CARD_ID, MATRIX_PROJECT_ID, firstBoot, committedHead]) expect(copy[0]).not.toContain(secret);
       expect(commits() - beforeCommits).toBe(1);
       expect(writes()).toBe(before + 1);

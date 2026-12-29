@@ -7,6 +7,7 @@
 //   compFrame({ view, strips, colours, t }) -> Map(stripId -> { leds: [{ r, g, b }] })
 //     view     a comp as columnView gives it (layers, stripLooks, overlays)
 //     colours  swatchId -> ['#rrggbb', ...] (the look's palette)
+//     level    swatchId -> 0..1 (the look's brightness; a faint part looks faint)
 
 import { playedGrouping } from './groupings.js';
 import { lookForStrip } from './canvasChrome.js';
@@ -43,13 +44,14 @@ function layerOffFor(view, stripId) {
   return off;
 }
 
-export function compFrame({ view: stored, strips = [], colours = () => [], t = 0 } = {}) {
+export function compFrame({ view: stored, strips = [], colours = () => [], level = () => 1, t = 0 } = {}) {
   const view = playedGrouping(stored, strips.map(strip => strip.id));
   const base = new Map();
   for (const strip of strips) {
     const count = strip.pixels?.length || 0;
     const look = lookForStrip(view, strip.id);
     const palette = look?.swatchId && !layerOffFor(view, strip.id) ? (colours(look.swatchId) || []).map(hexRgb).filter(Boolean) : [];
+    const lit = 0.9 * Math.min(1, Math.max(0.05, Number(look?.swatchId ? level(look.swatchId) : 1) || 0));
     const leds = [];
     for (let i = 0; i < count; i += 1) {
       if (!palette.length) { leds.push(DARK); continue; }
@@ -57,7 +59,7 @@ export function compFrame({ view: stored, strips = [], colours = () => [], t = 0
       const phase = ((count > 1 ? i / (count - 1) : 0) * 0.9 + t * 0.06) % 1;
       const tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2;
       const c = paletteAt(palette, tri);
-      leds.push({ r: c.r * 0.9, g: c.g * 0.9, b: c.b * 0.9 });
+      leds.push({ r: c.r * lit, g: c.g * lit, b: c.b * lit });
     }
     base.set(strip.id, { leds });
   }

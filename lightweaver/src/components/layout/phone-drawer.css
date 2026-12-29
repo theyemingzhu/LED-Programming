@@ -1,0 +1,37 @@
+/* A phone's Layout: the piece on top, one drawer under the thumb (PhoneDrawer.jsx).
+   Only .la--drawer, so the installer's sheet and every wider screen are untouched. */
+.la.la--drawer.la--drawer {
+  --drawer-tabs: var(--lw-tap, 44px);
+  --drawer-h: clamp(210px, 34dvh, 330px);
+  grid-template-rows: auto minmax(0, 1fr) var(--drawer-tabs) var(--drawer-h);
+  grid-template-areas: "tool" "body" "tabs" "drawer";
+  padding-bottom: 0;
+}
+.la.la--drawer.la--drawer[data-drawer=""] { --drawer-h: 0px !important; }
+.la-drawer-tabs { grid-area: tabs; position: relative; z-index: 2; display: flex; align-items: stretch; border-block-start: 1px solid var(--border); background: var(--bg-elev); touch-action: none; user-select: none; }
+.la-drawer-grip { position: absolute; inset-block-start: var(--space-1); inset-inline-start: calc(50% - var(--space-4)); inline-size: calc(var(--space-4) * 2); block-size: calc(var(--space-1) * 0.75); border-radius: var(--r-md); background: var(--border-strong, var(--text-faint)); }
+.la-drawer-tab { flex: 1 1 0; min-width: 0; padding: var(--space-2) var(--space-1) 0; border: 0; border-block-end: 2px solid transparent; background: none; color: var(--text-mid); font: 500 var(--text-body)/1 var(--font-ui); }
+.la-drawer-tab[aria-selected="true"] { border-block-end-color: var(--accent); color: var(--text-hi); }
+.la-drawer-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.la--drawer > :is(.la-bottom, .side) { grid-area: drawer; min-height: 0; overflow: hidden; isolation: isolate; }
+.la.la--drawer .side { position: relative; inset: auto; height: auto; border: 0; box-shadow: none; resize: none; }
+.la--drawer .la-sheet-handle, .la--drawer .tl-resize, .la--drawer .tl .tl-disclose { display: none; }
+
+/* One thing in the drawer at a time. */
+.la--drawer:not([data-drawer="layers"]) > .side { display: none; }
+.la--drawer:is([data-drawer="layers"], [data-drawer=""]) > .la-bottom { display: none; }
+.la--drawer[data-drawer="looks"] > .la-bottom > .tl { display: none; }
+.la--drawer[data-drawer="timeline"] > .la-bottom > .cg { display: none; }
+.la--drawer > .la-bottom > .cg { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.la--drawer > .la-bottom .cg-scroll { flex: 1 1 auto; max-height: none; }
+.la.la--drawer > .la-bottom > .tl.is-open { flex: 1 1 auto; height: auto; max-height: none; min-height: 0; }
+
+/* What just arrived is answered where the thumb is, not over the piece. */
+.la-drawer-card { grid-row: tabs-start / drawer-end; grid-column: 1; z-index: 3; display: grid; place-items: center; background: var(--bg-panel); border-block-start: 1px solid var(--border); }
+.la-drawer-card > .shw-card { position: static; transform: none; box-shadow: none; }
+.la-drawer-end { flex: none; display: flex; align-items: center; padding-inline-end: var(--space-1); }
+.la-drawer-end .btn { min-width: 0; min-height: 0; height: var(--control-h); padding-inline: var(--space-2); white-space: nowrap; }
+/* The dot says it; the words are read out, and the press says more. */
+.la-drawer-end .lw-piece-words:is(.is-off, .is-ok) > b { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+/* At the window's edge, for a finger: no hover note hanging off it. */
+.la-drawer-end [data-tooltip]::before, .la-drawer-end [data-tooltip]::after { content: none !important; }

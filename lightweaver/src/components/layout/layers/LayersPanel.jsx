@@ -1,3 +1,5 @@
+import { PartPopover } from './PartPopover.jsx';
+import { usePaintLive } from '../canvas/paintLiveStore.js';
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
 import { releaseTimeline } from '../timeline/timelineEngagement.js';
 import { physicalStrips, shownTwins, twinsOfStrip } from '../../../lib/stripTwins.js';
@@ -5,7 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCal
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
-  activeGrouping, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, allLayers, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
+  activeGrouping, groupingsAreEmpty, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, allLayers, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
   kaleidoscopeReflects, kaleidoscopeSidesOf, layerCanFlow, layerRef, removeKaleidoscope, setKaleidoscope,
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, stripIdsIn,
@@ -35,6 +37,7 @@ import { normalizePlacedLook } from '../../../lib/placedLook.js';
 import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../../lib/overlayPresets.js';
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
 import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayPanel.js';
+import { repeatCount, repeatMark } from '../../../lib/repeats.js';
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
@@ -114,9 +117,11 @@ const Icon = {
 const FLOW_MARK_NAMES = { straight: 'Straight', centre: 'From the centre', around: 'Around', path: 'Drawn path' };
 
 const closedKey = (projectId, groupingId) => `lw_layout_layers_closed:${String(projectId || 'default')}:${groupingId}`;
-function readClosed(key) {
+function readClosed(key, before = () => new Set()) {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) || '[]');
+    const stored = window.localStorage.getItem(key);
+    if (stored == null) return before();
+    const parsed = JSON.parse(stored || '[]');
     return new Set(Array.isArray(parsed) ? parsed : []);
   } catch { return new Set(); }
 }
@@ -217,8 +222,23 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // the one selected is what the swatches, Edit and Off work on.
   const selectedOverlay = selectedOverlayIn(grouping, useSelectedOverlay());
   const key = closedKey(projectId, grouping.id);
-  const [closedStore, setClosedStore] = useState(() => ({ key, set: readClosed(key) }));
-  const closed = closedStore.key === key ? closedStore.set : readClosed(key);
+  // Shapes that repeat are one row, "Petals × 8" (lib/repeats.js). Until a layer has been opened or
+  // closed by hand, those that all play one thing start closed.
+  const repeats = useMemo(() => {
+    const byId = new Map(strips.map(strip => [strip.id, strip]));
+    const counts = new Map(); const shut = [];
+    const walk = layer => {
+      const own = layer.children.filter(child => child.stripId);
+      const count = own.length === layer.children.length ? repeatCount(own.map(child => byId.get(child.stripId))) : 0;
+      if (count) { counts.set(layer.id, count); if (own.every(child => !child.look)) shut.push(layer.id); }
+      layer.children.forEach(child => { if (!child.stripId) walk(child); });
+    };
+    grouping.layers.forEach(walk);
+    return { counts, shut };
+  }, [grouping, strips]);
+  const [ownerLayout] = useState(() => { try { return !legacyInspectorDefault(import.meta.env, window.localStorage); } catch { return true; } });
+  const [closedStore, setClosedStore] = useState({ key: null, set: null });
+  const closed = closedStore.key === key ? closedStore.set : readClosed(key, () => new Set(ownerLayout ? repeats.shut : []));
   const setClosedIds = change => {
     const next = change(closed);
     writeClosed(key, next);
@@ -436,7 +456,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // source lines included, when the wiring compiles; the layer count otherwise.
   const cardTables = useCardTableLimits();
   const PARTS_AT_ONCE = cardTables.limits.zones;
-  const cardFit = useMemo(() => arrangementCardFit({ groupings: savedGroupings, groupingId: grouping.id, compiled: compiledWiring, capabilities: cardWiringCapabilities(cardTables.limits) }), [savedGroupings, grouping.id, compiledWiring, cardTables.limits]);
+  const cardFit = useMemo(() => arrangementCardFit({ groupings: groupingsAreEmpty(savedGroupings) && compiledWiring?.groupings || savedGroupings, groupingId: grouping.id, compiled: compiledWiring, capabilities: cardWiringCapabilities(cardTables.limits) }), [savedGroupings, grouping.id, compiledWiring, cardTables.limits]);
   const partsPlaying = grouping.patternsCleared ? 0 : compiledWiring?.ok ? cardFit.parts : partsMap.players.length + partsMap.stripPlayers.length
     + partsMap.kaleidoscopes.reduce((sum, entry) => sum + entry.parts.length, 0)
     + partsMap.unsorted.filter(id => !partsMap.stripPlayers.some(entry => entry.stripId === id)).length;
@@ -559,6 +579,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
     return () => window.cancelAnimationFrame(frame);
   }, [selStripId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Layers gives room to Adjust when something is picked (dock/panelDock.js): keep the picked row in sight as it shrinks.
+  const pickedAny = liveLayerSel.length > 0 || selectedIds.size > 0;
+  useEffect(() => {
+    if (!pickedAny || !ownerLayout) return undefined;
+    const timer = window.setTimeout(() => panelRef.current?.querySelector('.lyr-row[aria-selected="true"], .lyr-row.is-selected')?.scrollIntoView?.({ block: 'nearest' }), 190);
+    return () => window.clearTimeout(timer);
+  }, [pickedAny]); // eslint-disable-line react-hooks/exhaustive-deps
   // A swipe down the eye or lock column never outlives the panel.
   useEffect(() => {
     const swipe = swipeRef;
@@ -1991,7 +2018,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             ? <NameField value={layer.name} label={`New name for ${layer.name}`}
                          onCommit={name => update(current => renameLayer(current, grouping.id, layer.id, name))} onDone={() => setRenaming(null)}/>
             : <span className="lyr-name lyr-layer-name"
-                    onDoubleClick={event => { event.stopPropagation(); startRename(ref); }}>{layer.name}</span>}
+                    onDoubleClick={event => { event.stopPropagation(); startRename(ref); }}>{layer.name}{repeatMark(layer.name, repeats.counts.get(layer.id)) && <span className="lyr-times" data-testid={`layer-times-${layer.id}`}>{` ${repeatMark(layer.name, repeats.counts.get(layer.id))}`}</span>}</span>}
           {kal && <button type="button" className="lyr-kaltag" data-no-drag data-testid={`layer-kaleidoscope-${layer.id}`}
                           aria-haspopup="menu" aria-expanded={menu === 'kal' && kalMenu?.layerId === layer.id}
                           title="Kaleidoscope: each group inside plays as one strip, cut into N equal parts. Part 1 plays the pattern, the others reflect it."
@@ -2107,6 +2134,52 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     lookOf: stripId => (sectionTargets || []).find(item => item.kind === 'section' && item.stripId === stripId)?.look || null,
     onSelect: ref => (ref === layerRef(WHOLE_PIECE) ? selectLayer(WHOLE_PIECE, false) : applySelection([ref])), onEditSwatch: setEditingSwatch,
   };
+  // A click on a strip on the artwork opens its pattern, speed and brightness beside it
+  // (PartPopover.jsx, the same one Patterns opens). Not in Wiring, not while another
+  // tool holds the pointer, and never at the end of a drag.
+  const [touchedStrip, setTouchedStrip] = useState(null);
+  const closeTouched = useCallback(() => setTouchedStrip(null), []);
+  const paintLive = usePaintLive();
+  const touchReady = mode === 'arrange' && state.tool === 'select' && !paintLive.active && !explore && !editingSwatch && !build?.open;
+  const touchNow = useRef(null);
+  touchNow.current = { ready: touchReady, has: id => strips.some(strip => strip.id === id) && !isLocked(stripRef(id)), select: id => applySelection([stripRef(id)]) };
+  useEffect(() => { if (!touchReady) setTouchedStrip(null); }, [touchReady, grouping.id]);
+  useEffect(() => {
+    // The press and the release decide, not the click: a strip that was not selected is
+    // drawn again on top as it is pressed, and the browser then sends it no click.
+    const stripUnder = event => event.target?.closest?.('[data-strip-hit]')?.getAttribute('data-strip-hit') || null;
+    let pressed = null;
+    let last = null;
+    const down = event => {
+      const plain = event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+      const under = stripUnder(event);
+      const again = last && last.under === under && event.timeStamp - last.at < 350; // the second press of a double-click has its own menu
+      last = { under, at: event.timeStamp };
+      const stripId = plain && !again ? under : null;
+      pressed = stripId && touchNow.current.ready && touchNow.current.has(stripId) ? { stripId, x: event.clientX, y: event.clientY } : null;
+    };
+    const up = event => {
+      const press = pressed;
+      pressed = null;
+      if (!press || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) return;
+      touchNow.current.select(press.stripId);
+      setTouchedStrip(press.stripId);
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up, true); };
+  }, []);
+  const artworkBox = () => document.querySelector('.lw-viewport')?.getBoundingClientRect();
+  const touchedPopover = touchedStrip && touchReady && pickedRefs.length > 0 && (
+    <PartPopover key={touchedStrip} stripId={touchedStrip} rectOf={id => {
+                   const part = document.querySelector(`[data-strip-hit="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+                   const art = window.innerWidth < 700 && artworkBox(); // on a phone it goes under the artwork
+                   return part && { left: part.left, right: part.right, top: part.top, bottom: art ? art.bottom : part.bottom };
+                 }}
+                 boundsOf={() => (window.innerWidth < 700 ? null : artworkBox()) || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }}
+                 groupings={groupings} groupingId={grouping.id} refs={pickedRefs} nameOf={rowName} stripIds={adjust.stripIds} playlist={playlistEntries} update={update}
+                 lookOf={adjust.lookOf} onSelect={refs => applySelection(refs)} onClose={closeTouched}/>
+  );
   // Flow is offered for one selected layer that plays; the canvas draws its arrow or centre.
   // The swatch clicked while nothing is selected; Swatches sets it and Adjust edits it.
   const [swatchFocusId, setSwatchFocusId] = useState(null);
@@ -2511,7 +2584,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     <section ref={panelRef} className={`lyr${drag || swatchDrag ? ' is-dragging' : ''}`} data-testid="layers-panel" aria-label="Layers"
              onContextMenu={event => { if (!event.defaultPrevented && !event.target.closest?.('input, textarea, [contenteditable="true"]')) event.preventDefault(); }}>
       {modeRow}
-      <PanelDock>
+      <PanelDock room={!ownerLayout ? null : mode !== 'arrange' ? 'off' : !pickedRefs.length ? 'none' : pickedRefs.length === 1 && !isLayerRef(pickedRefs[0]) ? 'strip' : 'part'}>
       <DockPanel id="swatches" title="Swatches">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} playingId={playingId} update={update}
                     focusId={swatchFocusId} onFocusId={setSwatchFocusId}
@@ -2749,6 +2822,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           </div>
         );
       })()}
+
+      {touchedPopover}
 
       {drag && (
         <RowDragGhost drag={drag} slot={dropSlot}>

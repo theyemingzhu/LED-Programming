@@ -48,6 +48,10 @@ export const BENCH_READY_POLL_INTERVAL_MS = 750;
 // a busy real card answers in ~3.4 s, so 2 s reads never saw a slow card come
 // back (interruption test D7, todo/plans/practice-card-interruptions.md).
 export const BENCH_READY_STATUS_TIMEOUT_MS = 6_000;
+// A card can be back on Wi-Fi and still take 9.7 s to report playback
+// while it settles. Let that reply finish within the existing overall
+// deadline. This changes only the read after a counting setup.
+const COUNT_PLAYBACK_READ_MS = 12_000;
 // The exact-card check before the one blank-card write. Its own default
 // (1.5 s) ran out on a slow card, and the fallback then blamed a card page a
 // local Studio never has.
@@ -208,7 +212,7 @@ export async function waitForBenchPlayback({
       status = await statusImpl({
         host,
         transport,
-        timeoutMs: BENCH_READY_STATUS_TIMEOUT_MS,
+        timeoutMs: Math.min(COUNT_PLAYBACK_READ_MS, Math.max(1, deadline - now())),
         fetchImpl,
       });
       readiness = classifyCardReadiness(status || {}, { expectedCard: expected });

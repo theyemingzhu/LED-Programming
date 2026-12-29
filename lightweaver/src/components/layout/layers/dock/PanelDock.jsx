@@ -5,7 +5,7 @@ import './panel-dock.css';
 import {
   DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, DOCK_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W, SECOND_MAX_W, SECOND_MIN_W,
   clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameBasis, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
-  neighbourBelow, readDock, resetDock, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, writeDock } from './panelDock.js';
+  letGoOnce, neighbourBelow, readDock, resetDock, ROOM_PANELS, roomStyle, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, writeDock } from './panelDock.js';
 import { ICONS } from './SideRail.jsx';
 import { quietMs } from '../../../../lib/quietMotion.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
@@ -113,9 +113,9 @@ function useSlide(dockRef, state) {
   }, [dockRef]);
 }
 
-export function PanelDock({ children }) {
+export function PanelDock({ children, room = null }) {
   const dockRef = useRef(null);
-  const [state, setState] = useState(() => clampFloating(readDock(), viewport()));
+  const [state, setState] = useState(() => clampFloating(room ? letGoOnce(readDock(), window.localStorage) : readDock(), viewport()));
   const stateRef = useRef(state);
   const narrow = useNarrow();
   const wide = useWide();
@@ -172,7 +172,7 @@ export function PanelDock({ children }) {
   }, [narrow, wide, state]);
   // An icon strip's panel that is no longer in an icon window is not pulled out.
   const flyoutNow = flyout && iconicTop(shown, flyout.id) != null && hostOf(shown, flyout.id) === flyout.host ? flyout : null;
-  const value = useMemo(() => ({ state: shown, stateRef, commit, dockRef, secondRef, overlay, narrow, compact: narrow || !wide, titles, focusTab, flyout: flyoutNow, setFlyout }), [shown, commit, overlay, narrow, wide, titles, flyoutNow]);
+  const value = useMemo(() => ({ state: shown, stateRef, commit, dockRef, secondRef, overlay, narrow, compact: narrow || !wide, titles, focusTab, flyout: flyoutNow, setFlyout, room: narrow ? null : room }), [room, shown, commit, overlay, narrow, wide, titles, flyoutNow]);
 
   // A pulled-out panel closes on a press outside it and its strip, or Escape.
   useEffect(() => {
@@ -516,10 +516,11 @@ export function DockPanel({ id, title, resize = true, children }) {
   const flyStyle = pulledOut && floatRect
     ? { left: flyout.left, top: flyout.top, width: floatRect.w, height: floating ? (rect.h ?? undefined) : undefined, maxHeight: Math.max(FLOAT_MIN_H, window.innerHeight - flyout.top - 8) }
     : null;
-  const style = flyStyle || (floating
+  const roomy = !floating && !stacked && !isFiller && !folded ? roomStyle(state, id, dock.room) : null;
+  const style = flyStyle || roomy || (floating
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
     : (isFiller
-      ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : DOCKED_MIN_H }
+      ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : id === 'advanced' && dock.room === 'part' ? '26px' : DOCKED_MIN_H }
       : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}`, '--dock-full-h': narrow || state.heights[host] != null ? undefined : `${height}px` } : undefined)));
 
   // The panel's slot among the docked ones, for the insertion line and release.
@@ -907,7 +908,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     <PanelContext.Provider value={panelValue}>
       <div ref={wrapRef} className="dock-panel" data-dock-panel={id} data-testid={`dock-panel-${id}`}
            data-floating={floating ? 'true' : undefined} data-stacked={stacked ? 'true' : undefined} data-stack-top={isTop ? 'true' : undefined} data-tab-hidden={hidden ? 'true' : undefined}
-           data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined}
+           data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined} data-room={roomy ? dock.room : undefined}
            data-frame={host} data-folded={folded ? 'true' : undefined} data-filler={isFiller ? 'true' : undefined}
            data-iconic={iconic ? 'true' : undefined} data-flyout={pulledOut ? 'true' : undefined} data-column={column === 'second' ? 'second' : undefined}
            style={style} onPointerDown={onPointerDown} onMouseDownCapture={notePress} onClickCapture={swallowClick}
@@ -983,6 +984,12 @@ export function DockBarTools({ extra = null }) {
     items.push({ key: 'iconize', label: iconic ? 'Expand' : 'Shrink to icons', run: () => commit(current => setIconic(current, id, !iconic)) });
   }
   if (extra?.length) items.push(...extra);
+  if (dock.room && dock.room !== 'off' && !floating && !stacked && ROOM_PANELS.includes(id)) {
+    const kept = state.heights[hostOf(state, id)] != null;
+    items.push(kept
+      ? { key: 'give', label: 'Let it make room', run: () => commit(current => setHeight(current, id, null)) }
+      : { key: 'keep', label: 'Keep this height', run: () => { const h = wrapRef.current.getBoundingClientRect().height; commit(current => setHeight(current, id, h)); } });
+  }
   items.push({ key: 'close', label: 'Close panel', run: () => commit(current => closePanel(current, id)) });
   items.push({ key: 'reset', label: 'Reset all panels', run: () => commit(resetDock()) });
 

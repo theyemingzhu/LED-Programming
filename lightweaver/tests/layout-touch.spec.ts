@@ -33,6 +33,8 @@ async function openLayout(page: Page) {
   }, project);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-strip-hit]').first()).toBeAttached();
+  // A phone has one drawer under the piece; its Timeline tab opens the Timeline.
+  if (page.viewportSize()!.width <= 600) await page.getByTestId('drawer-timeline').tap();
   await expect(page.getByTestId('timeline-bar')).toBeVisible();
 }
 
@@ -81,7 +83,7 @@ for (const { name, width, height } of SCREENS) {
       }
 
       // Open, the Timeline still leaves a canvas to look at.
-      await page.getByRole('button', { name: 'Open the Timeline', exact: true }).first().tap();
+      if (width > 600) await page.getByRole('button', { name: 'Open the Timeline', exact: true }).first().tap();
       await expect(page.locator('.tl.is-open')).toBeVisible();
       expect(await cutOff(page, '[data-testid="timeline-bar"]')).toEqual([]);
       const canvas = (await page.locator('.lw-viewport').boundingBox())!;
@@ -162,7 +164,6 @@ test.describe('Timeline on a phone', () => {
 
   test('a tapped Moment shows its length and fade, and the steps change them', async ({ page }) => {
     await openLayout(page);
-    await page.getByRole('button', { name: 'Open the Timeline', exact: true }).first().tap();
     const row = page.locator('[data-moment-row]').first();
     await row.tap();
     const length = page.getByTestId('timeline-row-length');

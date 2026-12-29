@@ -12,7 +12,7 @@
 import { ASK_THE_MAKER, CLIENT_PROJECT_LOAD, NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import { prepareCardDeployment, waitForCardDeploymentVerification, CARD_RESTART_WAIT_MS } from '../lib/cardDeployment.js';
 import { cardSaveProjectFromSnapshot } from '../lib/cardSaveProject.js';
-import { compileWiring } from '../lib/wiringCompiler.js';
+import { compileProjectWiring } from '../lib/projectWiring.js';
 import { cardConfigLimitBytes, prepareCardStoragePayload, CardConfigCapacityError } from '../lib/cardStoragePayload.js';
 import { resolveShapeMapForProject, runtimeConfigUsesShape } from '../lib/shapePatternNative.js';
 import { assertCardOutputCapacity } from '../lib/cardHardwareContract.js';
@@ -55,7 +55,8 @@ export async function prepareClientLoad({ project, status, current, fromStudio =
   }
   const layout = project.layout || {};
   const strips = layout.strips || [];
-  const compiledWiring = compileWiring({
+  const compiledWiring = compileProjectWiring({
+    layerNames: layout.layers || null, patchBoard: layout.patchBoard || null, savedLooks: project.devices?.standaloneController?.looks,
     wiring: layout.wiring, strips, groups: layout.layerGroups || [], symmetry: layout.symmetry || null, groupings: layout.groupings || null,
   });
   const shapeMap = await resolveShapeMapForProject({ standaloneController: project.devices?.standaloneController, strips, compiledWiring, capabilities: status.capabilities });

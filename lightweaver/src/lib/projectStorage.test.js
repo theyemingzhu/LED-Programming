@@ -120,6 +120,35 @@ test('duplicates and deletes saved project records', () => {
   assert.deepEqual(listProjectLibraryRecords({ storage }).map(record => record.id), ['b']);
 });
 
+test('a card copy cannot evict the oldest saved project at the browser limit', async () => {
+  const storage = memoryStorage();
+  const lockManager = controlledLockManager();
+  for (let i = 0; i < projectStorageApi.PROJECT_LIBRARY_LIMIT; i++) {
+    const original = { ...createDefaultProject(), id: 'project-' + i, name: 'Original ' + i };
+    saveProjectLibraryRecord(createProjectLibraryRecord(original, { id: 'record-' + i, now: i + 1 }), { storage });
+  }
+  writeActiveProjectLibraryRecordId('record-0', { storage });
+  const before = listProjectLibraryRecords({ storage });
+  const backup = storage.getItem(PROJECT_LIBRARY_BACKUP_STORAGE_KEY);
+  const copy = { ...createDefaultProject(), id: 'from-card', name: 'Partial copy',
+    origin: { kind: 'card-partial', cardId: 'lw-123456abcdef', at: 90 } };
+  const pending = projectStorageApi.saveCurrentProjectToLibraryGuarded(copy, {
+    storage, lockManager, id: 'card-record', now: 100,
+  });
+  await lockManager.runNext();
+  assert.deepEqual(await pending, { ok: false, reason: 'library-full' });
+  assert.throws(() => saveProjectLibraryRecord(createProjectLibraryRecord(copy), { storage }), /library is full/i);
+  assert.deepEqual(listProjectLibraryRecords({ storage }), before);
+  assert.equal(storage.getItem(PROJECT_LIBRARY_BACKUP_STORAGE_KEY), backup);
+  assert.equal(readActiveProjectLibraryRecordId({ storage }), 'record-0');
+  // Updating the saved original in place does not need a new slot.
+  const original = before.find(record => record.id === 'record-0');
+  saveProjectLibraryRecord(original, { storage, now: 101 });
+  const after = listProjectLibraryRecords({ storage });
+  assert.equal(after[0].id, 'record-0');
+  assert.equal(after.length, before.length);
+});
+
 test('guarded duplication preserves every record when the last slot fills while waiting', async () => {
   const storage = memoryStorage();
   const lockManager = controlledLockManager();

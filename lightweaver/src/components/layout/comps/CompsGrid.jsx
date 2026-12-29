@@ -28,6 +28,8 @@ import { openPaintLive } from '../canvas/PaintLiveBar.jsx';
 import {
   setAudition, setCompsGridOpen, setCompsView, useAudition, useCompsGridOpen, useCompsView, useGridMark,
 } from './compsGridStore.js';
+import { PieceCanvas } from './PieceCanvas.jsx';
+import { frameOfColumn } from './useCompFrames.js';
 import { playComp } from './playComp.js';
 import { recordEvent, usePerform } from '../timeline/performStore.js';
 import { makeCompPlaylistItem } from '../../../lib/cardPlaylist.js';
@@ -60,6 +62,11 @@ export const spineColours = (groupings, view, rows) => {
 const Spine = ({ colours }) => (
   <span className="cg-spine" aria-hidden="true">{colours.map((colour, index) => <i key={index} style={colour ? { background: colour } : undefined} className={colour ? undefined : 'is-quiet'}/>)}</span>
 );
+// A chip's mark: the piece itself, small, playing that comp (its spine until there are lights).
+const ChipMark = ({ state, groupingId, columnId, strips, colours }) => {
+  const frame = useMemo(() => (strips.length ? frameOfColumn(state, groupingId, columnId, strips, 4) : null), [state, groupingId, columnId, strips]);
+  return frame ? <span className="cg-chip-pic" aria-hidden="true"><PieceCanvas strips={strips} frame={frame} tight/></span> : <Spine colours={colours}/>;
+};
 const FIT_ROOMY = 8;
 const FIT_MID = 15;
 
@@ -84,7 +91,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
   const auditioned = useAudition();
   const { projectId, projectLifecycle, setStandaloneController } = useProject();
   const strips = useMemo(() => physicalStrips(state.strips || []), [state.strips]);
-  const [groupings, update, saved] = useGroupings(projectId, strips, showTarget ? null : state);
+  const [groupings, update, saved] = useGroupings(projectId, strips, showTarget && !state.offered ? null : state.offered || state);
   const suggested = groupings !== saved;
   const onPiece = !suggested && follow.state === 'follows' && follow.who === (showTarget ? 'patterns' : 'arrange')
     && (showTarget || !timeline.engaged);
@@ -402,7 +409,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
       <div key={`${groupingId}-${column.id}`} role="columnheader" className="cg-chip-box is-other" tabIndex={0} data-testid={`comp-other-${groupingId}-${column.id}`}
            data-locked={column.locked ? 'true' : undefined} title={`${column.name}${solo ? '' : `, in ${other.name}`}. Click to play it.`} onClick={play}
            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); play(); } }}>
-        <Spine colours={spineColours(groupings, view, gridLayerRows(other))}/>
+        <ChipMark state={groupings} groupingId={groupingId} columnId={column.id} strips={strips} colours={spineColours(groupings, view, gridLayerRows(other))}/>
         <span className="cg-chip-name">{column.name}</span>
         {column.locked && <i className="cg-lock" aria-hidden="true">{LOCK}</i>}
       </div>
@@ -429,7 +436,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
            onDoubleClick={() => setRenaming(column.id)}
            onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'column', x: event.clientX, y: event.clientY, column }); }}
            onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); playHeader(column.id); } }}>
-        <Spine colours={spineColours(groupings, view, layerRows)}/>
+        <ChipMark state={groupings} groupingId={gid} columnId={column.id} strips={strips} colours={spineColours(groupings, view, layerRows)}/>
         {renaming === column.id
           ? <NameField value={column.name} label={`New name for ${column.name}`} onCommit={name => renameComp(column.id, name)} onDone={() => setRenaming(null)}/>
           : <span className="cg-chip-name" data-testid={`comp-name-${column.id}`}>{column.name}</span>}

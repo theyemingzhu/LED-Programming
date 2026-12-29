@@ -7,7 +7,7 @@ import { isCardLinkConnected } from '../lib/cardConnectionFlow.js';
 import { cardForProject, lastPieceForCard } from '../lib/cardMemory.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
-import { cardSearchMessage, mergeFoundCard, whereItLooked, wifiScanPending } from '../lib/cardSearchStatus.js';
+import { cardSearchMessage, mergeFoundCard, searchRowStatus, whereItLooked, wifiScanPending } from '../lib/cardSearchStatus.js';
 
 const sky = 'lw-010203040501', spirit = 'lw-010203040502';
 const project = { id: 'mandala', name: 'Tree', cardBinding: { cardId: sky } };
@@ -17,7 +17,7 @@ const status = { app: 'Lightweaver', provisioningContractVersion: 1, cardId: spi
   runtimePhase: 'ready', commandReady: true, knownGoodProject: true, outputReady: true, playbackReady: true };
 
 // Render just the search hook. No effect runs and no transport is available.
-const bindings = { ...React, isCardLinkConnected, cardForProject, lastPieceForCard, cardSearchMessage,
+const bindings = { ...React, isCardLinkConnected, cardForProject, lastPieceForCard, cardSearchMessage, searchRowStatus,
   wifiJoinPending, isBenchProjectEvidence, readPersistedCardIdentity: () => paired,
   useFoundCard: () => ({ project, memory: { accountCards: [] } }) };
 const source = readFileSync(new URL('./useFindCard.js', import.meta.url), 'utf8')

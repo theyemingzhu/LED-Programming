@@ -795,7 +795,7 @@ function CardHomePanels({
           for a card this browser has never held. Keep the idle Load only when
           the card names a production job — that click is the digest check. */}
       {ready && !suppressMatchingProject && !benchProject && !cardHoldsOpenProject && matchingProjectOffer && (
-        <section className="card-support-panel" aria-label="Open a project that matches this card">
+        <section className="card-support-panel card-matching-project" aria-label="Open a project that matches this card">
           <h2>Open a project that matches this card</h2>
           <p>Opening a copy in Studio leaves the project on the card unchanged.</p>
           {matchingProjectState.status !== 'ambiguous' && (

@@ -54,6 +54,20 @@ export function keepComp(state, groupingId) {
 // Everything a comp plays: all of a column but its id, name and marks.
 const playsOf = ({ id: _id, name: _name, locked: _locked, lookId: _lookId, ...plays }) => plays;
 
+// Harvesting the open column puts "whole" after "cells". Saving puts it
+// before. Compare the playback data by key, keeping array order significant.
+function samePlayback(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, i) => samePlayback(item, b[i]));
+  }
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(key => Object.hasOwn(b, key) && samePlayback(a[key], b[key]));
+}
+
 const swatchIdsOf = column => new Set([...Object.values(column.looks || {}), ...Object.values(column.stripLooks || {}), column.whole?.look]
   .map(look => look?.swatchId).filter(Boolean));
 
@@ -111,7 +125,7 @@ export function guardLockedComps(before, after) {
     const wasColumn = id => { const column = was.columns.find(item => item.id === id); return column ? pruneColumn(column, layerIds) : null; };
     const changed = now.columns.filter(column => {
       const kept = wasColumn(column.id);
-      return isLocked(kept) && isLocked(column) && !same(playsOf(kept), playsOf(column));
+      return isLocked(kept) && isLocked(column) && !samePlayback(playsOf(kept), playsOf(column));
     });
     // One write that touches several locked comps is about the strips or layers (a strip cut in two), not about one comp.
     const structural = changed.length > 1;

@@ -339,6 +339,43 @@ test('a card that never comes back fails with a bounded, plain-language error', 
   assert.equal(polls, 4, '3000ms / 750ms of polling, then a bounded failure');
 });
 
+test('counting accepts a slow status after restart without extending its 40 second budget', async () => {
+  // The real timing profile has a 14.2 s restart and replies as slow as
+  // 9.7 s for the following 45 s. The card is ready before our deadline.
+  for (const transport of ['direct', 'bridge']) {
+    const clock = fakeClock();
+    const reads = [];
+    const readiness = await waitForBenchPlayback({
+      host: HOST, transport, expectedCard: { id: 'lw-bench-1' },
+      statusImpl: async ({ timeoutMs }) => {
+        reads.push(timeoutMs);
+        const delay = Math.max(0, 14_200 - clock.now()) + 9_700;
+        await clock.wait(Math.min(timeoutMs, delay));
+        if (delay >= timeoutMs) throw new Error('timed out');
+        return readyStatus();
+      },
+      waitImpl: clock.wait, now: clock.now,
+    });
+    assert.equal(readiness.cardId, 'lw-bench-1');
+    assert.equal(readiness.playbackAccess, 'ready');
+    assert.ok(clock.now() < 40_000);
+    assert.ok(reads.length >= 2);
+  }
+});
+
+test('a silent counting setup spends only the remaining budget on the last status read', async () => {
+  const clock = fakeClock();
+  await assert.rejects(waitForBenchPlayback({
+    host: HOST, transport: 'direct', expectedCard: { id: 'lw-bench-1' },
+    statusImpl: async ({ timeoutMs }) => {
+      await clock.wait(timeoutMs);
+      throw new Error('timed out');
+    },
+    waitImpl: clock.wait, now: clock.now,
+  }), error => error.reason === 'not-ready');
+  assert.equal(clock.now(), 40_000);
+});
+
 test('the wait stops immediately when a different card answers', async () => {
   const clock = fakeClock();
   await assert.rejects(

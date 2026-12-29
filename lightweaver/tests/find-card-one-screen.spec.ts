@@ -9,6 +9,7 @@ import { ControllerGuard } from './harness/controllerGuard';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
+import { browserRecordIds } from './harness/projectActions';
 
 const TREE_CARD = 'lw-40402bad4f7c';
 const MANDALA_CARD = 'lw-283e4e8fee68';
@@ -164,6 +165,21 @@ test('a project name reported by a card is not a saved copy during a swap', asyn
   expect(writes(card)).toEqual([]);
 });
 
+test('a full library blocks a swap without offering to discard the only card copy', async ({ page, baseURL }) => {
+  const { card } = await studio(page, baseURL!, { withoutTreeCopy: true });
+  const originals = await browserRecordIds(page, { fill: true });
+  await page.getByTestId('setup-connect-card').click();
+  const found = page.getByTestId('found-card');
+  await found.getByTestId('found-card-another').click({ timeout: 40_000 });
+  await page.getByTestId('piece-picker').getByRole('button', { name: 'Mandala' }).click();
+  await found.getByTestId('found-card-put').click();
+  await expect(found.getByRole('alert')).toContainText(/browser library is full.*On this device/i, { timeout: 10_000 });
+  await expect(found.getByText('Go on without a copy')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/task=install-project/);
+  expect(await browserRecordIds(page)).toEqual(originals);
+  expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
+});
+
 test('another saved piece goes on the found card with one press that names both', async ({ page, baseURL }) => {
   const { card } = await studio(page, baseURL!);
   await page.getByTestId('setup-connect-card').click();
@@ -175,11 +191,28 @@ test('another saved piece goes on the found card with one press that names both'
   await picker.getByRole('button', { name: 'Mandala' }).click();
   const put = page.getByRole('button', { name: 'Replace Tree with Mandala on this card' });
   await expect(put).toBeVisible();
+  await expect(found.getByTestId('found-card-destination')).toContainText(TREE_CARD);
+  await expect(found.getByTestId('found-card-destination')).not.toContainText(MANDALA_CARD);
   await shot(page, 'replace');
   expect(writes(card)).toEqual([]);
   await put.click();
   await expect(page).toHaveURL(/task=install-project/, { timeout: 20_000 });
   await expect(page.locator('body')).toContainText('Mandala');
+});
+
+test('a Wi-Fi card restart before confirming a replacement cancels the choice', async ({ page, baseURL }) => {
+  const { card } = await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  const found = page.getByTestId('found-card');
+  await found.getByTestId('found-card-another').click({ timeout: 40_000 });
+  await page.getByTestId('piece-picker').getByRole('button', { name: 'Mandala' }).click();
+  const put = found.getByTestId('found-card-put');
+  await expect(put).toBeVisible();
+  card.state.bootId = 'restart-before-confirm';
+  await put.click();
+  await expect(found.getByRole('alert')).toContainText(/card changed|project on this card changed/i, { timeout: 10_000 });
+  await expect(page).not.toHaveURL(/task=install-project/);
+  expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
 });
 
 test('a card restart while Choose another piece reads Mandala cancels the replacement', async ({ page, baseURL }) => {
@@ -636,6 +669,100 @@ test('a card on the USB cable is listed beside the one on Wi-Fi, and joins the W
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('lightsinwood');
   expect([...writes(card), ...writes(usb)].filter((request: any) => request.path !== '/api/wifi/handoff-ack')).toEqual([]);
   expect(await opened(page)).toEqual([]);
+});
+
+test('a fresh tab reply after Find missed the station retires the USB setup offer without changing either card', async ({ page, baseURL }) => {
+  test.setTimeout(70_000);
+  const usb = await cable(page);
+  const { card } = await studio(page, baseURL!, connectedTree);
+  const tab = page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]');
+  await expect(page.getByTestId('playback-find-another')).toBeVisible({ timeout: 25_000 });
+  await page.evaluate(() => {
+    (window as any).__cable.reportedWifi = {
+      transition: 'station', transitionPending: false, stationIp: '192.168.18.22', handoffGeneration: 3,
+    };
+  });
+  await page.getByTestId('playback-find-another').click();
+  const panel = page.getByTestId('find-another-card');
+  await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByTestId('usb-card')).toContainText('Mandala');
+  await expect.soft(panel.getByRole('button', { name: 'Check Wi-Fi again' })).toBeVisible({ timeout: 2000 });
+  await expect.soft(panel.getByRole('button', { name: 'Put Mandala on the Wi-Fi' })).toHaveCount(0, { timeout: 1000 });
+  // The next ordinary tab poll sees a station that was unreachable during Find.
+  // Neither the cable nor the active Tree changes.
+  usb.state.stationIp = '192.168.18.22';
+  await usb.install(page, ['192.168.18.22', 'lightweaver-ee68.local']);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(tab).toHaveAttribute('data-dot', 'on', { timeout: 10_000 });
+  await expect(panel.getByRole('button', { name: 'Open Mandala' })).toBeVisible({ timeout: 2500 });
+  await expect(panel.getByTestId('usb-card-wifi-start')).toHaveCount(0);
+  await expect(panel.getByTestId('find-card-where')).toContainText('2 cards on Wi-Fi');
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Tree');
+  await shot(page, 'found-again-on-wifi');
+  // A subsequent failed poll must not leave a fresh-looking badge or
+  // a replacement prompt beside a tab that has lost contact.
+  const hosts = ['192.168.18.22', 'lightweaver-ee68.local'];
+  const miss = (url: URL) => hosts.includes(url.hostname);
+  await page.route(miss, route => route.abort('connectionrefused'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(tab).toHaveAttribute('data-dot', 'off', { timeout: 10_000 });
+  await expect(panel.getByTestId('found-card')).toContainText('Last seen on Wi-Fi', { timeout: 2000 });
+  await expect(panel.getByTestId('found-card-another')).toHaveCount(0);
+  await expect(panel.getByTestId('find-card-where')).not.toContainText('2 cards on Wi-Fi');
+  await page.unroute(miss);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(panel.getByTestId('found-card-another')).toBeVisible({ timeout: 10_000 });
+  usb.state.projectId = 'now-different';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(panel.getByTestId('found-card')).toContainText('The card or its project changed', { timeout: 3000 });
+  await expect(panel.getByTestId('found-card-another')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+  expect([...changes(card), ...changes(usb)]).toEqual([]);
+});
+
+test('a returning station leaves a manual network draft alone until Back', async ({ page, baseURL }) => {
+  const usb = await cable(page, { granted: false });
+  const { card } = await studio(page, baseURL!, connectedTree);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 25_000 });
+  await page.evaluate(() => {
+    (window as any).__cable.reportedWifi = {
+      transition: 'station', transitionPending: false, stationIp: '192.168.18.22', handoffGeneration: 3,
+    };
+  });
+  await page.getByRole('button', { name: 'It is on a USB cable' }).click();
+  const plugged = page.getByTestId('usb-card');
+  await plugged.getByRole('button', { name: 'Change Wi-Fi' }).click();
+  await plugged.getByRole('combobox', { name: 'Wi-Fi' }).selectOption({ label: 'Another network…' }, { timeout: 6000 });
+  await plugged.getByLabel('Network name').fill('Manual draft');
+  usb.state.stationIp = '192.168.18.22';
+  await usb.install(page, ['192.168.18.22', 'lightweaver-ee68.local']);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]')).toHaveAttribute('data-dot', 'on');
+  await expect(plugged.getByLabel('Network name')).toHaveValue('Manual draft');
+  await plugged.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByTestId('found-card').getByRole('button', { name: 'Open Mandala' })).toBeVisible({ timeout: 2500 });
+  expect(await page.evaluate(() => (window as any).__cable.sent.some((s: any) => s.command === 'provision'))).toBe(false);
+  expect([...changes(card), ...changes(usb)]).toEqual([]);
+});
+
+test('a station check from a cable offer uses Wi-Fi only and leaves the active design alone', async ({ page, baseURL }) => {
+  const usb = await cable(page, { granted: false });
+  const { card } = await studio(page, baseURL!, connectedTree);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 25_000 });
+  await page.evaluate(() => {
+    (window as any).__cable.reportedWifi = {
+      transition: 'station', transitionPending: false, stationIp: '192.168.18.201', handoffGeneration: 3,
+    };
+  });
+  await page.getByRole('button', { name: 'It is on a USB cable' }).click();
+  const again = page.getByTestId('usb-card').getByRole('button', { name: 'Check Wi-Fi again' });
+  await expect(again).toBeVisible({ timeout: 6000 });
+  await usb.install(page, ['192.168.18.201']);
+  await again.click();
+  await expect(page.getByTestId('found-card').getByRole('button', { name: 'Open Mandala' })).toBeVisible();
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Tree');
+  expect(await page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+  expect([...changes(card), ...changes(usb)]).toEqual([]);
 });
 
 test('a new search after reload cannot call a pending USB join connected or silently approve it', async ({ page, baseURL }) => {

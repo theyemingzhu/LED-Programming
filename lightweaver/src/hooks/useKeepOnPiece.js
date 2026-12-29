@@ -9,7 +9,7 @@ import { getCardLinkState } from '../lib/cardLink.js';
 import { subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { getLightsDirector } from '../lib/lightsDirector.js';
 import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent, quietTimerReason } from '../lib/keepQuietTime.js';
-import { noteCardTimer } from '../lib/cardActionTrail.js';
+import { frameCountDelta, noteCardTimer } from '../lib/cardActionTrail.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
 // Shared by Layout and Patterns in this window, never by another window or
@@ -101,9 +101,15 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const scope = useMemo(() => target ? { screen } : null,
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
   saveRef.current = due ? { scope, save } : null;
+  const deliveryFor = status => {
+    if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
+    const link = getCardLinkState();
+    return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
+      bootId: link.validatedBootId, controllerGeneration: control.generation });
+  };
   useEffect(() => {
-    const note = reason => {
-      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason);
+    const note = (reason, pausedMs, counts) => {
+      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason, pausedMs, counts);
     };
     if (!scope) {
       note(quietTimerReason(clock.current, null, follow.state, due));
@@ -115,12 +121,6 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const link = getCardLinkState();
       return route === globalThis.location?.hash && target === keepQuietTarget(link, cardId, projectId)
         && !editorPaused(cardId, projectId) && editorMaySend(cardId, projectId, screen, control.generation, link);
-    };
-    const deliveryFor = status => {
-      if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
-      const link = getCardLinkState();
-      return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
-        bootId: link.validatedBootId, controllerGeneration: control.generation });
     };
     const schedule = () => {
       clearTimeout(timer);
@@ -134,9 +134,15 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const status = getFollow();
       const { who, state } = status;
       const now = performance.now();
-      const next = nextKeepQuietTime(clock.current, { scope, who, state, delivery: deliveryFor(status), waiting: rendererWaiting,
+      const delivery = deliveryFor(status);
+      const next = nextKeepQuietTime(clock.current, { scope, who, state, delivery, waiting: rendererWaiting,
         due: !rendererWaiting && eligible(getCardController(cardId), status), now, quietMs: quietMs() });
-      note(quietTimerReason(clock.current, next, state, due));
+      const receipt = observed.current;
+      if (receipt && receipt.marker === marker && next?.stream && delivery?.delivered && delivery.counts
+        && (receipt.scope !== scope || receipt.stream !== next.stream)) {
+        Object.assign(receipt, { scope, stream: next.stream, startCounts: delivery.counts });
+      }
+      note(quietTimerReason(clock.current, next, state, due, delivery));
       clock.current = next;
       if (next?.deadline == null) return;
       timer = setTimeout(() => {
@@ -148,8 +154,11 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
           return;
         }
         clock.current = null;
-        if (!quietDeliveryCurrent(next, deliveryFor(latest))) { note('frame-unverified'); schedule(); return; }
-        note('timer-due');
+        const finalDelivery = deliveryFor(latest);
+        if (!quietDeliveryCurrent(next, finalDelivery)) { note('frame-unverified'); schedule(); return; }
+        const sameStream = receipt && receipt === observed.current && receipt.scope === scope && next.stream
+          && receipt.stream === next.stream && next.stream === finalDelivery?.stream;
+        note('timer-due', Math.round(next.spent), sameStream ? frameCountDelta(receipt.startCounts, finalDelivery.counts) : undefined);
         setTries(count => count + 1);
         saveRef.current.save();
       }, Math.ceil(next.deadline - now));
@@ -177,5 +186,13 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     }
     if (!saving && (pending || stored)) savingEdit.current = null;
   }, [active, key, stored, pending, owed, projectId, screen, control.generation, saving, marker]);
-  return { waiting: Boolean(due), failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
+  // The pending edit survives a delivery gap, but its clock cannot write.
+  // Describe that gap only for the current edit and its own preview.
+  const waitingFor = scope && screen === 'pattern' && follow.who === 'patterns'
+    ? rendererWaiting || follow.state === 'preview-waiting' ? 'preview' : follow.state === 'reconnecting' ? 'card' : ''
+    : '';
+  // The director distinguishes a still-open stream awaiting a reply
+  // from a connection that is really being re-established.
+  const frameDelayed = waitingFor === 'card' && deliveryFor(follow)?.delivered === false;
+  return { waiting: Boolean(due), waitingFor, frameDelayed, failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
 }

@@ -65,6 +65,7 @@ import {
 import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import { createDefaultProject } from './projectModel.js';
 import { cardPartialOrigin } from './projectCopyLabel.js';
+import { PROJECT_LIBRARY_FULL } from './projectStorage.js';
 import { colorJourneyLayoutKey, normalizeStoredNativeColorJourney, patternLabRecipeFromNativeColorJourney } from './colorJourneyNative.js';
 import { applyLookToPatchBoard, deriveSectionTargets } from './sectionLookModel.js';
 import { compileWiring } from './wiringCompiler.js';
@@ -77,6 +78,7 @@ import { noteCardLooksReadWhole, noteCardLooksUnreadable } from './cardLookReadS
 export const LOOKS_UNREADABLE_MESSAGE = 'Studio could not read every look on this card, so nothing was opened. Your project is unchanged. Check the card’s power and Wi-Fi, then try again.';
 
 export const SAVE_FAILURE_MESSAGES = Object.freeze({
+  'library-full': PROJECT_LIBRARY_FULL.message,
   'browser-recovery-failed': 'Studio couldn’t back up your open project in this browser. Free up browser storage and try again.',
   'browser-library-failed': 'Studio couldn’t save the open project in this browser. Check browser storage and try again.',
   'browser-library-mismatch': 'Studio couldn’t confirm which project was saved in this browser. Your project is still open. Check Projects before switching.',

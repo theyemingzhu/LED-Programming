@@ -153,7 +153,11 @@ export function UsbCard({ card, find, wifiScanPending = false }) {
       <>
         <p>{usb.onWifi ? WIFI_UNCONFIRMED : 'It is not on your Wi-Fi yet.'}{empty ? '' : ' Its lights and patterns stay as they are.'}</p>
         <div className="found-card-actions">
-          <button type="button" className="btn primary" data-testid="usb-card-wifi-start" disabled={find.usbWorking || find.usbBusy || find.chosen?.busy} onClick={scan}>{`Put ${it} on the Wi-Fi`}</button>
+          {usb.onWifi && <button type="button" className="btn primary" disabled={find.usbWorking || find.usbBusy || find.chosen?.busy}
+            onClick={() => find.checkStation(card)}>Check Wi-Fi again</button>}
+          <button type="button" className={usb.onWifi ? 'btn' : 'btn primary'} data-testid="usb-card-wifi-start" disabled={find.usbWorking || find.usbBusy || find.chosen?.busy} onClick={scan}>
+            {usb.onWifi ? 'Change Wi-Fi' : `Put ${it} on the Wi-Fi`}
+          </button>
         </div>
       </>
     );

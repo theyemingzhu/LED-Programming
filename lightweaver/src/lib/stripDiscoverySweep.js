@@ -5,6 +5,9 @@ import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { discoveryCardId } from './stripDiscoveryStore.js';
 import { BENCH_PROJECT_ID, isBenchProjectEvidence } from './benchConfig.js';
+import { isCountRestartCandidate, recordStatusRead } from './cardConnection.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+import { activeCardUpdateState } from './cardLifecycle.js';
 
 export const COUNT_ORDER_UNSUPPORTED = 'Update the card software, then reopen the local card page to count lights in wiring order.';
 export function countBridgeBlocker(transport, version) {
@@ -119,12 +122,51 @@ export function sameCountSetup(link, expected, layout) {
   if (expected.projectRevision != null && status.projectRevision !== expected.projectRevision) return false;
   if (expected.projectFingerprint && status.projectFingerprint !== expected.projectFingerprint) return false;
   if (expected.projectHead && status.projectHead !== expected.projectHead) return false;
+  return sameCountOutputs(status.outputs, layout, expected.projectFingerprint);
+}
+
+function sameCountOutputs(outputs, layout, fingerprint) {
   // Earlier software reports only the project fingerprint; if outputs
   // are present they must also agree, in order, with the frame builder.
-  const outputs = status.outputs;
-  if (!Array.isArray(outputs) || !outputs.length) return Boolean(expected.projectFingerprint);
+  if (!Array.isArray(outputs) || !outputs.length) return Boolean(fingerprint);
   return outputs.length === layout?.length && outputs.every((out, index) =>
-    (out.pin ?? out.gpio) === layout[index].pin && out.pixels === layout[index].count);
+    out && layout[index] && (out.pin ?? out.gpio) === layout[index].pin && out.pixels === layout[index].count);
+}
+
+// The installer already polls the selected station. Share each eligible GET
+// once with the normal two-read boot check, never a POST result or a cached
+// snapshot. A slow background ping need not hold up the first counting frames.
+export async function readCountInstallStatus(options, {
+  source, bench, readLink, selected, read, report,
+}) {
+  const before = readLink();
+  const started = performance.now();
+  const status = await read(options);
+  if (options.transport !== 'direct' || source.transport !== 'direct' || options.host !== source.host
+    || before !== readLink() || !selected() || before.disconnectGeneration !== source.disconnectGeneration
+    || !source.expectedCard?.id || source.expectedCard.id !== source.readiness.cardId
+    || before.expectedCard?.id !== source.expectedCard.id
+    || before.expectedCard.pickerSelectionId !== source.expectedCard.pickerSelectionId) return status;
+
+  const prior = source.readiness;
+  if (!status?.bootId || status.bootId === source.validatedBootId || status.ok !== true || status.app !== 'Lightweaver'
+    || status.cardId !== prior.cardId || !prior.buildId || status.buildId !== prior.buildId
+    || status.buildNumber !== prior.buildNumber || !prior.firmwareVersion || status.firmwareVersion !== prior.firmwareVersion
+    || (supportsExactCardWrites(prior) && !supportsExactCardWrites(status))
+    || (prior.capabilities?.controllerLease && !status.capabilities?.controllerLease)
+    || wifiJoinPending(status.wifi) || activeCardUpdateState(status.firmwareUpdate) || status.safeMode
+    || status.runtimePhase !== 'ready' || status.knownGoodProject !== true || status.provisionalSetup !== true) return status;
+
+  const { config, layout } = bench;
+  if (status.projectId !== BENCH_PROJECT_ID || status.projectRevision !== config.projectRevision
+    || !config.projectFingerprint || status.projectFingerprint !== config.projectFingerprint
+    || !Array.isArray(status.outputs) || !status.outputs.length || !sameCountOutputs(status.outputs, layout)) return status;
+  const target = discoveryTarget(source);
+  const first = target && discoveryTarget(before) === target;
+  if (!first && !(isCountRestartCandidate(before, source, status.bootId)
+    && status.commandReady === true && status.outputReady === true && status.playbackReady === true)) return status;
+  report({ host: source.host, transport: 'direct', status: recordStatusRead(status, started) });
+  return status;
 }
 
 // A page can reload while its last light test is still protected. Only a

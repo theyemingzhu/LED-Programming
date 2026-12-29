@@ -1704,3 +1704,45 @@ was there; a click keeps it. Nothing is written: the try is a view laid over the
 - **A try on touch.** A phone has no pointing without pressing; a tap chooses, as before.
 
 **Open:** not seen on a real card.
+
+## 2026-12-29 - The piece itself is the control, and it stays lit
+
+**Topic:** Adrian asked for ten ways to make Studio much better, saw them drawn on his mandala and
+said to do all of them. These are the first two: one lit piece on every page, and touching it.
+
+**Decision:** A click on a strip, on Layout or on Patterns, selects it and opens its pattern, speed
+and brightness beside it (`PartPopover.jsx`). It starts at "Just this one"; "All 8" is one press
+away. The Adjust panel stays and edits the same record. Coming from Patterns, Layout is lit and in
+Arrange; the choice of mode a person made in Layout itself is not rewritten. The older Patterns page
+no longer opens for a piece with strips. In lit Arrange the IN and OUT labels are left out; Wiring
+shows them.
+
+**Rejected, with reasons:**
+- **Starting at "all of them".** A click that changes seven petals nobody touched is a surprise.
+- **Hiding "18 zones" when no card is connected.** The warning was often wrong instead: strips that
+  play the same look need no zone each. They are now joined layer by layer (`projectWiring.js`), and
+  the sentence shows only when the piece truly does not fit.
+- **Editing `PatternPreview.jsx` for the touch.** The layer lies over it (`PieceTouch.jsx`), so the
+  drawing of the lights is untouched.
+
+**Open:** the two pages do not yet draw the piece at exactly the same size and place.
+
+## 2026-12-29 - The other eight: a finished start, one box, and one drawer on the phone
+
+**Topic:** Adrian said to do all ten. These are ideas 3 to 10.
+
+**Decision:** A dropped drawing lands lit in a show, named after its file, and the person steps through
+the six moods or says "No show". Repeated shapes are one closed row ("Petals × 8"). A problem is one
+quiet line whose button does the fix and says what changed, with Undo; it is silent when no card is
+connected. Comps are shown as small living pieces, and press and hold shows the piece before the last
+change. One box finds patterns, comps, parts and tools. "20 s" plays the whole Timeline in 20 seconds.
+On a phone the piece has the top half and one drawer (Comps, Timeline, Layers) has the rest.
+
+**Rejected, with reasons:**
+- **A keyboard shortcut for the find box.** He does not want many, and the good ones are the browser's.
+- **"Fix it" that rewires.** It only gives one layer one pattern again, the smallest change that fits.
+- **All panels stacked on the phone, only smaller.** The piece was 170 px tall under four of them.
+- **Answering what arrived on top of the piece on a phone.** It covered half of what it asks about.
+
+**Open:** the find box must not wait for idle time (`useDeferredValue`): the pictures never leave any on a
+slow machine. Not seen on a real phone or card.

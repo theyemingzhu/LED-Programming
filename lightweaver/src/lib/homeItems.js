@@ -2,6 +2,7 @@
 // browser, and remembered files on this computer all become the same item.
 import { projectSummary, readProjectSummary } from './projectSummary.js';
 import { onlineProjectLabels } from './onlineProjectLabels.js';
+import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 
 function toMs(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -79,19 +80,28 @@ const FILTER_SOURCE = { online: 'online', device: 'device', browser: 'device', f
 // page: which Home page. filter: 'all' | 'online' | 'device' | 'files'.
 // hasArtwork and onCard narrow further when true.
 export function filterHomeItems(items, {
-  page = 'recent', query = '', filter = 'all', connectedCardId = '', hasArtwork = false, onCard = false,
+  page = 'recent', query = '', filter = 'all', connectedCardId = '', readiness, hasArtwork = false, onCard = false,
 } = {}) {
   const needle = String(query || '').trim().toLowerCase();
   const source = PAGE_SOURCE[page] || FILTER_SOURCE[String(filter || '').toLowerCase()] || '';
   const card = String(connectedCardId || '').toLowerCase();
+  // The library remembers every project once saved to this card. Only the
+  // connected card can identify which one is installed now. Resolve this
+  // before search, so narrowing the list cannot turn a guess into a match.
+  const projectId = card && card === String(readiness?.cardId || '').toLowerCase()
+    ? installedProjectIdFromCardStatus(readiness) : '';
+  const matches = projectId ? items.filter(item => item.source === 'online'
+    && String(item.boundCardId || '').toLowerCase() === card
+    && item.raw?.embeddedProjectId === projectId) : [];
+  const installed = matches.length === 1 ? matches[0] : null;
   return items.filter(item => {
     if (page === 'archived' ? !item.archived : item.archived) return false;
     if (source && item.source !== source) return false;
     if (needle && !(item.label || item.title).toLowerCase().includes(needle)) return false;
     if (hasArtwork && !item.hasArtwork) return false;
-    if (onCard && !(card && String(item.boundCardId || '').toLowerCase() === card)) return false;
+    if (onCard && item !== installed) return false;
     return true;
-  });
+  }).map(item => ({ ...item, onCard: item === installed }));
 }
 
 export function sortHomeItems(items, sort = 'recent') {

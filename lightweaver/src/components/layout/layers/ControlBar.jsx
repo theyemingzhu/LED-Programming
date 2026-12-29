@@ -24,7 +24,7 @@ function lookFace(look) {
   if (!look) return null;
   const pattern = REAL_PATTERN_BY_ID.get(look.patternId);
   return {
-    name: pattern?.name || look.name || look.patternId || 'Pattern',
+    name: pattern?.label || pattern?.name || look.name || look.patternId || 'Pattern',
     gradient: patternGradient(pattern, look),
   };
 }

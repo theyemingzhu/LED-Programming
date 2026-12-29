@@ -1,3 +1,4 @@
+import { takeLitPiece } from '../lib/litPiece.js';
 import { BackChevron } from './ui/BackChevron.jsx';
 import { readWallView, writeWallView } from '../lib/wallView.js';
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
@@ -38,7 +39,9 @@ import { BuildPanel } from './layout/build/BuildPanel.jsx';
 import { resolveStack } from '../lib/woodStack.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
 import { MakeShow } from './layout/show/MakeShow.jsx';
-import { ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
+import { readArtwork } from '../lib/artworkReading.js';
+import { nameFromFile, UNNAMED_PROJECT } from '../lib/nameFromFile.js';
+import { ShowArrived, ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
 import { useMakeShow } from './layout/show/useMakeShow.js';
 import './layout/show/show.css';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
@@ -88,6 +91,8 @@ import './layout/layout-polish.css';
 import './layout/layout-type.css';
 import './layout/canvas/tools-place.css';
 import './layout/layout-touch.css';
+import './layout/phone-drawer.css';
+import { PhoneDrawerTabs } from './layout/PhoneDrawer.jsx';
 import { MenuBar } from './layout/menus/MenuBar.jsx';
 import { setLayoutMenusActive } from './layout/menus/appMenus.js';
 import { LW } from './icons/lwIcons.jsx';
@@ -183,6 +188,9 @@ function SelectedStripSpecs({ strip, sectionFamilies, wiring, ledType }) {
 // The full useLayoutState() bundle is passed straight through to DrawModePanel
 // as a single `state` prop (that panel references nearly the entire bundle).
 
+// Eight petals are eight sides, not "two matching sides".
+const sidesOf = strips => readArtwork(strips)?.fold || 0;
+
 export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false, keepFailed = false }) {
   useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
@@ -198,7 +206,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
-  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle, layoutHasLights } = useProject();
+  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle, layoutHasLights, projectName, setProjectName } = useProject();
   // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
   const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
@@ -521,7 +529,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     svgWireGeometry, svgWireSource, svgWireMessage, activateSvgWirePort, cancelSvgWire,
     chopStripAtEvent,
     // canvas + preview
-    showLight, toggleShowLight, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
+    showLight, toggleShowLight, enableLightPreview, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
@@ -581,6 +589,15 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     writeLocked(projectId, nextLocked);
     setModeStore({ key: projectKey(projectId), mode: nextMode, locked: nextLocked });
   };
+
+  // Coming from Patterns, the piece stays lit with the same rows selected, so Layout
+  // opens on Arrange. The mode it was left in is not rewritten, and a link that asks
+  // for a mode (Fix wiring) still gets it.
+  useEffect(() => {
+    if (!takeLitPiece(projectId, projectLifecycle.generation) || installerSetup || setupRoute.get('mode') || !strips.length) return;
+    enableLightPreview();
+    if (layersMode !== 'arrange') setModeStore({ key: projectKey(projectId), mode: 'arrange', locked: wiringLocked });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const beginFirstLedPicker = stripId => {
     selectStrip(stripId);
@@ -826,25 +843,27 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const makeShow = useMakeShow({ onShown: () => { state.clearLayoutSelection?.(); chooseLayersMode('arrange'); } });
   const showCard = installerSetup || !makeShow.stage ? null
     : makeShow.stage === 'offer' && makeShow.reading ? <ShowOffer reading={makeShow.reading} onOpen={makeShow.choose} onDismiss={makeShow.dismiss}/>
+      : makeShow.trying?.first && makeShow.stage === 'trying' ? <ShowArrived moodId={makeShow.trying.choice.moodId} onStep={makeShow.step}
+          onAll={makeShow.choose} onNone={makeShow.putBack} onKeep={makeShow.keep}/>
       : makeShow.trying && makeShow.stage === 'trying' ? <ShowTrying name={makeShow.trying.name} comps={makeShow.trying.comps} moments={makeShow.trying.moments}
           onAnother={makeShow.another} onMoods={makeShow.choose} onPutBack={makeShow.putBack} onKeep={makeShow.keep}/>
         : null;
-  const armAutoWire = () => {
+  const armAutoWire = fileName => {
     // An import always starts the piece over (it asks first when there is one),
     // so every successful import ends with new layers and no strips.
     if (installerSetup) return;
-    autoWireRef.current = { layers };
+    autoWireRef.current = { layers, fileName };
   };
-  const runImport = async importFn => {
-    armAutoWire();
+  const runImport = async (importFn, fileName) => {
+    armAutoWire(fileName);
     try { await importFn(); } finally {
       const armed = autoWireRef.current;
       // Failed, cancelled or empty imports leave the layers untouched: stand down.
       if (armed) setTimeout(() => { if (autoWireRef.current === armed) autoWireRef.current = null; }, 1000);
     }
   };
-  const handleFile = e => runImport(() => importFromPicker(e));
-  const handleDrop = e => runImport(() => importFromDrop(e));
+  const handleFile = e => runImport(() => importFromPicker(e), e.target?.files?.[0]?.name);
+  const handleDrop = e => runImport(() => importFromDrop(e), e.dataTransfer?.files?.[0]?.name);
   useEffect(() => {
     const armed = autoWireRef.current;
     if (!armed || layers === armed.layers) return;
@@ -852,8 +871,14 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     if (installerSetup || strips.length > 0) return;
     if (!layers.some(layer => layer.pathData)) return;
     state.addAllStrips({ history: false });
-    chooseLayersMode('wiring');
-    makeShow.offer();
+    // The piece takes the name of its file, until someone names it.
+    const pieceName = nameFromFile(armed.fileName);
+    if (pieceName && (!projectName || projectName === UNNAMED_PROJECT)) setProjectName(pieceName);
+    if (legacyDefault) { chooseLayersMode('wiring'); makeShow.offer(); return; }
+    // A drawing ends in light: it plays at once, and Wiring is one tab away.
+    enableLightPreview();
+    chooseLayersMode('arrange');
+    makeShow.arrive();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   // Colour on the artwork follows the panel that is showing: layer colours in
   // Arrange, alternating GPIO tones in Wiring. Nothing else shows tints.
@@ -1208,7 +1233,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
         </button>
-        {renderSave(iconOnly ? 'icon' : 'text')}
+        {!drawerOn && renderSave(iconOnly ? 'icon' : 'text')}
         {changeSentence && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
@@ -1402,8 +1427,21 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   // The Timeline needs the height more than the inspector does: on a phone opening
   // one folds the other, and closing it brings the inspector back.
   const foldedForTimeline = useRef(false);
+  const [drawer, setDrawer] = useState('looks'); // 'looks' | 'timeline' | 'layers' | null: PhoneDrawer.jsx
+  const [drawerHeight, setDrawerHeight] = useState(0);
+  const drawerOn = phone && !legacyDefault && !installerSetup && !stageOpen && !specsOpen && showLayers;
+  const drawerOnRef = useRef(drawerOn);
+  drawerOnRef.current = drawerOn;
+  const openDrawer = id => {
+    if (id === 'looks' && layersMode !== 'arrange') chooseLayersMode('arrange');
+    setDrawer(id);
+  };
   const onTimelineOpen = useCallback(open => {
     if (!phone) return;
+    if (drawerOnRef.current) {
+      setDrawer(current => (open ? 'timeline' : current === 'timeline' ? 'looks' : current));
+      return;
+    }
     if (open) setInspectorCollapsed(collapsed => { foldedForTimeline.current = !collapsed; return true; });
     else if (foldedForTimeline.current) { foldedForTimeline.current = false; setInspectorCollapsed(false); }
   }, [phone]);
@@ -1471,9 +1509,9 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
 
   return (
     <div className="screen">
-      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
-           data-fly={sideRail.flyId || undefined}
-           style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
+      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed && !drawerOn ? ' inspector-collapsed' : ''}${drawerOn ? ' la--drawer' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+           data-fly={sideRail.flyId || undefined} data-drawer={drawerOn ? drawer || '' : undefined}
+           style={drawerOn && drawerHeight ? { '--drawer-h': `${drawerHeight}px` } : !phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
@@ -1572,16 +1610,18 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         </div>}
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
-        <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
+        <LayoutCanvas {...canvasProps} stageCard={drawerOn ? null : showCard} manySided={legacyDefault ? null : sidesOf} quietWiring={!legacyDefault && layersMode === 'arrange'} showOnly={makeShow.stage === 'trying'}/>
         {makeShow.stage === 'choose' && makeShow.reading && (
           <MakeShow reading={makeShow.reading} strips={makeShow.strips} art={makeShow.art} start={makeShow.trying?.choice} existing={makeShow.existing}
                     onUse={makeShow.use} onClose={makeShow.closeChooser}/>
         )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
-        <div className="la-bottom" data-testid="layout-bottom">
+        {drawerOn && <PhoneDrawerTabs open={drawer} height={drawerHeight} onOpen={openDrawer} onHeight={setDrawerHeight}>{renderSave('text')}</PhoneDrawerTabs>}
+        {drawerOn && showCard && <div className="la-drawer-card">{showCard}</div>}
+        <div className="la-bottom" data-testid="layout-bottom" data-drawer-room={drawerOn && drawer && drawer !== 'layers' ? '' : undefined}>
           <div className="ovm-place" ref={setDrawerSlot}/>
-          {layersMode === 'arrange' && <CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={state}/>}
-          <TimelineBar state={state} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
+          {layersMode === 'arrange' && <CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={state} pinOpen={drawerOn}/>}
+          <TimelineBar state={state} shown={drawerOn ? drawer === 'timeline' : null} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
         </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
@@ -1592,7 +1632,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
              aria-valuemin={280} aria-valuemax={sideWidthLimit()} aria-valuenow={sideWidth || 320}
              onPointerDown={startSideResize} onKeyDown={onSideResizeKey}
              onMouseDown={event => event.stopPropagation()} onDoubleClick={() => saveSideWidth(0)}/>}
-      <aside className={`side${inspectorCollapsed ? ' is-collapsed' : ''}`}>
+      <aside data-drawer-room={drawerOn && drawer === 'layers' ? '' : undefined} className={`side${inspectorCollapsed && !drawerOn ? ' is-collapsed' : ''}`}>
         {!phone && sideRail.rail}
         {!phone && sideSwitch}
         {!phone && layersAvailable && detailsPressed && (
