@@ -92,6 +92,27 @@ for (const role of ['owner', 'worker'] as const) test('unpublished assigned artw
   expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
 });
 
+for (const surface of ['panel', 'wall'] as const) {
+  test('a group refresh shows status, keeps the playing look and sends nothing in the ' + surface, async ({ page }) => {
+    const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+    const view = surface === 'panel' ? await openPanel(page) : await openWall(page, place.id, 2);
+    const summary = view.getByTestId('place-control-summary');
+    const requests = () => cards.map(card => controls(card).map(r => r.body.patternId));
+    const ocean = view.getByTestId('wall-looks').getByRole('button', { name: 'Ocean', exact: true });
+    const checked = '2 discovered · 2 available · Status only';
+    await expect(summary).toHaveText(checked);
+    expect(requests()).toEqual([[], []]);
+    await ocean.click();
+    await expect(summary).toContainText('2 accepted · 2 verified');
+    expect(requests()).toEqual([['ocean'], ['ocean']]);
+    await view.getByRole('button', { name: 'Look again' }).click();
+    await expect(summary).toHaveText(checked);
+    await expect(ocean).toHaveAttribute('aria-pressed', 'true');
+    expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
+    expect(requests()).toEqual([['ocean'], ['ocean']]);
+  });
+}
+
 test('All respects a second computer and never silently sends to an incomplete group', async ({ page }, info) => {
   const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
   const guards = cards.map(card => card.state.controllerGuard = new ControllerGuard());

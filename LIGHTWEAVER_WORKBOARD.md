@@ -9,6 +9,25 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Returning to a linked pair · 28 Dec, 22:30 PST · active
+
+On Studio 3526, firmware 1.9.1 build 3500, regular Chrome found both
+controllers on the first open. Tree on Oxygen reported Plasma. Mandala
+Test on Neon reported Aurora. All Fire, Tree Ocean, Mandala Aurora and
+All Fire returned the right results on all four first presses. After
+310 seconds a new Wi-Fi check still read Fire on both. After closing
+the tab for about two minutes, both reported Fire and neither displayed
+the old window as controller. The scope shown was “This browser only”.
+The full wall showed both pieces. The small panel made Mandala very hard
+to see. These are card replies, without an observer in the room.
+
+Refresh cleared an earlier successful command and displayed a misleading
+zero count. The new panel and wall checks catch it. Use “Status only”
+for a check with no command. Preserve actual refusals and incomplete
+replies. Both checks confirm a refresh sends no second pattern. Fourteen
+focused browser checks passed with the change. This is separate from
+the real USB, Guest and automatic save retests after #904.
+
 ### Switching and linked playback · 28 Dec, 22:03 PST · active
 
 Shipped — Studio build 3526, firmware build 3500. In the integrated browser
