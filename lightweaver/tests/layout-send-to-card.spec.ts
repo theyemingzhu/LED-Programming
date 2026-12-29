@@ -70,6 +70,7 @@ async function mockLocalCard(page: any, options: any = {}) {
           productionJobDigest: runtimeConfig?.productionJobDigest,
         } : {}),
         projectId: runtimeConfig?.piece?.id || '',
+        ...(options.reportProjectName && { projectName: runtimeConfig?.piece?.name || '' }),
         projectRevision: runtimeConfig?.projectRevision ?? 0,
         projectFingerprint: runtimeConfig?.projectFingerprint ?? '',
         led: runtimeConfig?.led || {
@@ -258,7 +259,11 @@ async function gotoWire(page: any, { cardId = TEST_CARD_ID, verified = false, tr
   fs.writeFileSync(ready, JSON.stringify(project));
   await page.addInitScript(value => localStorage.setItem('lw_autosave_v3', value), JSON.stringify(project));
   if (seedUrl === url) await page.reload({ waitUntil: 'domcontentloaded' });
-  else await page.goto(url, { waitUntil: 'domcontentloaded' });
+  else {
+    // A hash-only change never runs the init script with the verified project.
+    await page.goto('about:blank');
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+  }
   await expect(page.getByTestId('commissioning-step')).toBeVisible();
   // The seeded project is fully verified, so the primary flow area settles on
   // the install control. Wait for the enabled state instead of sampling early.
@@ -489,7 +494,7 @@ test('a replacement save keeps one set of instructions through the automatic res
   const outputs = compileWiring({ wiring, strips, groups }).outputs;
   const reply = Promise.withResolvers<void>();
   const card = await mockLocalCard(page, {
-    cardId: EXACT_CARD_ID, currentOutputs: outputs, untilConfigReply: reply.promise, restartAfterConfig: true,
+    cardId: EXACT_CARD_ID, currentOutputs: outputs, untilConfigReply: reply.promise, restartAfterConfig: true, reportProjectName: true,
     savedConfig: {
       piece: { id: 'previous-project', name: 'Previous project' },
       projectRevision: 3, projectFingerprint: 'a'.repeat(64),
@@ -497,12 +502,22 @@ test('a replacement save keeps one set of instructions through the automatic res
     },
   });
   await gotoWire(page, { cardId: EXACT_CARD_ID, verified: true,
+    transformProject: project => { project.name = 'New project copy'; },
     url: '/#screen=card&section=setup&task=install-project&next=patterns' });
+  // What the browser remembered before this replacement is not evidence
+  // of what is on the restarting card.
+  await page.evaluate(id => {
+    localStorage.setItem('lw_card_picker_card_v1:' + id, JSON.stringify({
+      id, host: 'lightweaver.local', address: 'lightweaver.local', exactWrites: true,
+      projectId: 'previous-project', projectTitle: 'Previous project',
+    }));
+  }, EXACT_CARD_ID);
   await page.getByTestId('replace-card-project').click();
   const todo = page.getByTestId('setup-todo');
   const action = page.getByTestId('layout-send-to-card');
   try {
     await expect.poll(() => card.attemptedConfigs.length).toBe(1);
+    expect(card.attemptedConfigs[0].piece.name).toBe('New project copy');
     await expect(action).toBeDisabled();
     await expect.soft(action).toHaveText('Saving…', { timeout: 1000 });
     await expect.soft(todo).not.toContainText(/Connect to your card|Finish the earlier steps first/, { timeout: 1000 });
@@ -511,12 +526,16 @@ test('a replacement save keeps one set of instructions through the automatic res
   }
   await expect(page.getByTestId('card-install-restarting')).toBeVisible();
   await expect(todo).toContainText('Checking the save');
+  const savingTab = page.getByTestId('card-tabs').locator(`[data-card="${EXACT_CARD_ID}"]`);
+  await expect.soft(savingTab.locator('.ct-piece')).toHaveText('Restarting…', { timeout: 1000 });
+  await expect.soft(savingTab.locator('.ct-main')).not.toHaveAccessibleName(/Previous project/, { timeout: 1000 });
   await expect.soft(todo).not.toContainText(/Connect first|Finish the earlier steps first/, { timeout: 1000 });
   await expect.soft(todo.locator('[aria-current="step"]')).toHaveCount(1, { timeout: 1000 });
   await expect.soft(todo).not.toContainText('Find and verify the lights', { timeout: 1000 });
   await expect(action).toBeDisabled();
   card.bootId = 'after-save';
   await expect(page).toHaveURL(/#screen=pattern$/, { timeout: 30000 });
+  await expect(savingTab.locator('.ct-piece')).toHaveText('New project copy');
   expect(card.attemptedConfigs).toHaveLength(1);
 });
 

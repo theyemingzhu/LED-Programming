@@ -175,6 +175,10 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const verifiedCard = Boolean(connected && link.card?.id === liveId && readiness?.bootId
     && readiness.bootId === link.validatedBootId);
   const verified = verifiedCard && (!readiness.piece?.id || readiness.piece.id === heldId);
+  const restarting = Boolean(!connected && liveId && link?.card?.id === liveId
+    && (!link.expectedCard?.id || link.expectedCard.id === liveId)
+    && link.state === 'revalidating' && ['card-restarting', 'card-restarted'].includes(link.reason)
+    && link.plannedRestartUntil > Date.now());
   const { ownName: liveName = '', cardNameCleared: liveNameCleared = false } = verifiedCard ? deriveCardHomeName({ link }) : {};
 
   const tabs = useMemo(() => {
@@ -187,11 +191,11 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     return deriveCardTabs({
       records, answers, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
-      live: liveId ? { id: liveId, dot, wifiPending, verified, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
+      live: liveId ? { id: liveId, dot, wifiPending, verified, restarting, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
+  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, restarting, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

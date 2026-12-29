@@ -111,18 +111,23 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
     const answer = isLive ? null : answers[known.id];
     const record = answer?.joined || known;
     const wifiPending = isLive ? live.wifiPending === true : answer?.reason === 'wifi-pending';
+    const restarting = isLive && live.restarting === true && !live.verified;
     const said = isLive && live.projectId !== undefined ? live : answer?.reachable ? answer.piece : null;
     const projectId = (said ? said.projectId : record.projectId) || '';
     const saved = savedPiece(projectId, memory);
     const last = !said && !projectId ? lastPieceForCard(record.id, memory) : null;
     const reported = named(said?.projectName);
-    const empty = said ? !projectId && !reported : record.noProject === true;
+    const empty = !restarting && (said ? !projectId && !reported : record.noProject === true);
     const firstCheck = Boolean(checking && !isLive && !answer && projectId && !empty && !record.incompatible
       && cardTabHosts(record).length);
     // A saved copy can have a different title from the one installed on
     // this card. Its name and the card's nickname remain independent.
     const verified = isLive ? live.verified : said?.cardId === record.id && said?.bootId;
     const installed = projectId && !wifiPending && verified ? reported : '';
+    // A remembered title belongs to the earlier project. A new boot may
+    // announce a replacement ID before it supplies the replacement name.
+    const remembered = said && record.projectId !== projectId ? '' : named(record.projectTitle);
+    const hideProject = empty || firstCheck || restarting;
     const legacy = !wifiPending && (isLive ? live.verified !== false : !said?.cardId || said.cardId === record.id);
     // A press still has to verify this address before switching. Give it
     // the route that just answered, without changing the remembered one
@@ -137,14 +142,15 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
       isLive,
       firstCheck,
       wifiPending,
-      dot: wifiPending ? 'busy' : isLive ? live.dot : answer?.reachable ? 'on' : 'off',
-      status: firstCheck ? 'Checking' : wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
+      restarting,
+      dot: restarting || wifiPending ? 'busy' : isLive ? live.dot : answer?.reachable ? 'on' : 'off',
+      status: restarting ? 'Restarting card' : firstCheck ? 'Checking' : wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
       projectId,
-      linkedOnly: Boolean(!empty && !named(record.projectTitle) && last?.linkedOnly),
+      linkedOnly: Boolean(!hideProject && !remembered && last?.linkedOnly),
       // Two cards can share a project ID. Keep it for the queued press,
       // but don't borrow the other copy's title or preview while checking.
-      piece: empty || firstCheck ? '' : installed || saved?.name || named(record.projectTitle) || last?.name || (legacy ? reported : ''),
-      saved: empty || firstCheck ? null : saved || (last?.item ? last : null),
+      piece: hideProject ? '' : installed || saved?.name || remembered || last?.name || (legacy ? reported : ''),
+      saved: hideProject ? null : saved || (last?.item ? last : null),
       empty,
       answer: answer?.reachable ? answer.piece : null,
       ...(answer?.poll && !answer.cached && { poll: answer.poll }),
