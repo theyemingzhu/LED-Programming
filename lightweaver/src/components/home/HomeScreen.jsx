@@ -222,7 +222,14 @@ export function HomeScreen({
     : null;
   const fileEntry = currentFileKey && files.find(entry => entry.key === currentFileKey && entry.projectId === project.id);
   const savedInBrowser = browserRecord && !projectHasUnsavedChanges && projectLifecycleLabel === 'Saved in browser';
-  const lifecycleStatus = openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
+  // A clean, opened file can return through recovery without a remembered
+  // destination. The startup notice describes the whole session, so apply
+  // it only to the original restored document, never the next New project.
+  const recovered = projectLifecycleLabel === 'New project' && projectLifecycle.generation === 0
+    && !openedFromFile && (partialCardCopy || project?.layout?.starterPending === false)
+    && ['autosave', 'backup'].includes(autosaveStatus?.restoredFrom);
+  const lifecycleStatus = recovered ? 'Recovered in this browser'
+    : openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -551,6 +558,7 @@ export function HomeScreen({
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,
                 openedFromFile,
+                recovered,
                 persistedDestination: projectLifecycle.persistence?.revision === projectLifecycle.editedRevision
                   ? projectLifecycle.persistence?.destination : null,
               })}
