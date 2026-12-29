@@ -63,4 +63,4 @@
   .choice-card:hover { transform: none; }
 }
 /* The small arrow beside the row's name sits in the gap before the icons, so the row keeps its width. */
-.ptn-row-open { width: calc(var(--space-8) + var(--space-3)); margin-right: calc(var(--space-2) * -1); }
+.ptn-flow-row .ptn-row-open { width: calc(var(--space-8) + var(--space-3)); margin-right: calc(var(--space-2) * -1); font-size: var(--text-caption); white-space: nowrap; }
