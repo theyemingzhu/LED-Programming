@@ -187,7 +187,7 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
   const live = useSyncExternalStore(
     subscribeToLights,
     () => {
-      const status = getLightsDirector().statusFor(id.current);
+      const status = getLightsDirector().statusFor(id.current, { awaitingTest: test && armed && eligible && !testGrant });
       // A new run never inherits the last run's ending.
       return running && status?.released ? null : status;
     },

@@ -1286,6 +1286,10 @@ test('a claim whose validate says false is dropped on the next pump tick with pr
   assert.equal(status.state, 'error');
   assert.equal(status.error.message, 'preview-context-changed');
   assert.equal(status.error.reason, 'preview-context-changed');
+  // A new press waits for its own grant. The previous release must not
+  // turn the switch off while that permission is being checked.
+  assert.equal(director.statusFor('cal', { awaitingTest: true }), null);
+  assert.equal(director.statusFor('cal'), status);
   assert.equal(director.getState().driver, null);
   const after = sessions[0].pushed.length;
   await clock.advance(100);

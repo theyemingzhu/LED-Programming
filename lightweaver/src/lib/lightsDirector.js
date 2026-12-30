@@ -708,11 +708,14 @@ export function createLightsDirector({
     });
   }
 
-  function statusFor(id) {
+  function statusFor(id, { awaitingTest = false } = {}) {
     const entry = claims.get(id);
     if (!entry && !tails.has(id) && !dropped.has(id)) { statusCache.delete(id); return null; }
     let next;
     if (!entry && dropped.has(id)) {
+      // The previous claim lost its target. Its error remains available
+      // until a fresh claim, but cannot cancel a new press awaiting control.
+      if (awaitingTest) return null;
       next = { state: 'error', active: false, released: true, delivered: false, deliveredAt: null, error: dropped.get(id), restored: false };
     } else if (!entry) {
       next = endingStatus();
@@ -863,7 +866,7 @@ export const lightsDirector = {
   prewarm: options => getLightsDirector().prewarm(options),
   getState: () => getLightsDirector().getState(),
   subscribe: listener => getLightsDirector().subscribe(listener),
-  statusFor: id => getLightsDirector().statusFor(id),
+  statusFor: (id, options) => getLightsDirector().statusFor(id, options),
   forget: id => getLightsDirector().forget(id),
   whenSettled: () => getLightsDirector().whenSettled(),
 };
