@@ -1,5 +1,5 @@
 import { createCardFrameStream } from './cardFrameStream.js';
-import { frameTimeoutDetails } from './previewRequestTiming.js';
+import { frameTimeoutDetails, interruptedFrameReply } from './previewRequestTiming.js';
 import { watchEditorStream } from './cardController.js';
 import { getActiveCardTransportAuthority } from './cardTransport.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
@@ -63,7 +63,7 @@ export function createLeanLightsSession({
   let acceptedFrames = 0;
   let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
   let slowSends = 0, lateStarts = 0;
-  let timeoutGaps = 0, timeoutSinceDelivery = false, sequenceRecoveries = 0;
+  let timeoutGaps = 0, timeoutSinceDelivery = false, interruptedReplies = 0, sequenceRecoveries = 0;
   let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0, newerFrameTimeouts = 0;
   let recentGaps = Object.freeze([]);
   let lastError = null;
@@ -202,7 +202,8 @@ export function createLeanLightsSession({
         if (detail.withStatus) withStatus++;
         if (detail.withPermission) withPermission++;
       }
-    } else if (lastError.reason === 'http-frame-failed') httpErrors++;
+    } else if (interruptedFrameReply(lastError)) interruptedReplies++;
+    else if (lastError.reason === 'http-frame-failed') httpErrors++;
     // A refused frame may mean another window holds the lease: ask the card.
     if (failing > 0 && lastError.reason === 'http-frame-failed') {
       // The transport already asked the card and was told another window holds it.
@@ -296,7 +297,7 @@ export function createLeanLightsSession({
     // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
       return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
-        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, sequenceRecoveries };
+        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, interruptedReplies, sequenceRecoveries };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

@@ -3,6 +3,24 @@
 const pending = new Set();
 const timeouts = new WeakMap();
 const advanced = new WeakSet();
+const interrupted = new WeakSet();
+
+// A connection can break after HTTP 200 while Chromium is still reading
+// the JSON. Keep that exact error distinct from a timeout, cancellation,
+// malformed JSON, or a failure before any reply. Only the card can later
+// confirm whether this picture advanced its sequence.
+export async function readFrameReply(response, signal) {
+  const fresh = response.status === 200 && response.redirected === false
+    && response.bodyUsed === false && response.body?.locked === false;
+  try {
+    return await response.json();
+  } catch (error) {
+    if (fresh && response.bodyUsed && signal?.aborted === false && error instanceof TypeError) interrupted.add(error);
+    throw error;
+  }
+}
+
+export const interruptedFrameReply = error => interrupted.has(error);
 
 // An unanswered request normally owns the single send slot for 2.2s.
 // Give a newer live picture room to arrive before the 1.5s stall warning.

@@ -42,6 +42,7 @@ import {
   createProjectLibraryRecord,
   deferAutosaveForSavedLibraryRestore,
   listProjectLibraryRecords,
+  readActiveProjectLibraryRecordId,
   saveProjectLibraryRecord,
   quarantineAutosavePayload,
   readAutosaveQuarantine,
@@ -1504,7 +1505,18 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     const original = pickup?.source && !pickup.pending && pickup.generation === marker.generation
       && pickup.revision === marker.revision && pickup.firstView === JSON.stringify(project);
     if (fresh && (!original || pickup.firstView !== projectFingerprintRef.current)) return false;
-    return matchingPickupRecords(original ? pickup.source : project, listProjectLibraryRecords()).length === 1;
+    const records = listProjectLibraryRecords();
+    const matches = matchingPickupRecords(original ? pickup.source : project, records, { leaving: !fresh });
+    if (matches.length || fresh) return matches.length === 1;
+    // Opening an older partial directly can add its first verified binding.
+    // After a reload this receipt alone must not fork the active document.
+    // It never makes the unbound record a destination for future edits.
+    const installed = currentInstallation(projectLifecycleRef.current);
+    const { cardBinding: binding, ...unbound } = project;
+    if (!installed?.verified || !binding || binding.cardId !== project.origin.cardId
+      || binding.cardId !== installed.cardId || binding.projectRevision !== installed.projectRevision) return false;
+    const prior = matchingPickupRecords(unbound, records, { leaving: true });
+    return prior.length === 1 && !prior[0].project.cardBinding && prior[0].id === readActiveProjectLibraryRecordId();
   }, [isProjectLifecycleMarkerCurrent]);
   // Reads the live lifecycle (not the render snapshot), so a caller that has
   // just replaced the project can record the installation against the

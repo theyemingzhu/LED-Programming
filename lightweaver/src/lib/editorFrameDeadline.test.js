@@ -3,12 +3,13 @@ import test from 'node:test';
 import { createTransportAuthority } from './cardTransport.js';
 import { createCardFrameStream } from './cardFrameStream.js';
 import { createLightsDirector } from './lightsDirector.js';
+import { interruptedFrameReply, readFrameReply } from './previewRequestTiming.js';
 import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.js';
 
 // Run the actual director, pump, lease and exact-write path against a local
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
-  at = 9, body = false, moving = true, priority = true, editorFollow = true,
+  at = 9, body = false, interruption = '', moving = true, priority = true, editorFollow = true,
   conflict = 'sequence is not nextSequence', refusal = null, takeAfterStatus = '', repeatRefusal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
@@ -75,6 +76,22 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
       return Response.json({ error: refusal.error }, { status: 409 });
     }
     const result = applied ? success() : null;
+    if (interruption) {
+      // A cut after HTTP 200 rejects the body with TypeError. This is not
+      // a deadline. The stored frame may have advanced the sequence.
+      if (interruption === 'before') {
+        return new Promise((_, reject) => { waiting = { signal, cut: () => reject(new TypeError('Failed to fetch')) }; });
+      }
+      return new Response(new ReadableStream({
+        start(reader) {
+          reader.enqueue(new TextEncoder().encode('{"ok":'));
+          waiting = { signal, cut: () => {
+            if (interruption === 'invalid') reader.close();
+            else reader.error(interruption === 'cancel' ? new DOMException('Cancelled', 'AbortError') : new TypeError('Failed to fetch'));
+          } };
+        },
+      }), { status: interruption === 'refused' ? 503 : 200 });
+    }
     const hold = () => new Promise((resolve, reject) => {
       waiting = { signal, finish: () => {
         const response = result || success();
@@ -102,6 +119,111 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
   return { tick, frames, calls, states, waiting, status, claim, session, director,
     tookAt: () => tookAt, invalidate: () => { ready = false; }, leases: () => leases };
+}
+
+for (const applied of [false, true]) {
+  test('interrupted HTTP 200 frame body keeps the verified preview, applied=' + applied, async t => {
+    const { tick, frames, leases, waiting, director, states, session } = await preview(t, {
+      interruption: 'body', applied, screen: applied ? 'pattern' : 'layout', count: applied ? 12 : 553,
+    });
+    await tick(170);
+    waiting.cut();
+    await tick(1000);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(director.getState().state, 'live');
+    assert.equal(leases(), 1);
+    assert.deepEqual(frames.slice(8, 11).map(f => f.seq), [9, 9, 10]);
+    assert.ok(frames[9].value > frames[8].value);
+    assert.ok(states.every(s => !s.stalledMs));
+    const stats = session.deliveryStats();
+    assert.equal(stats.interruptedReplies, 1);
+    assert.equal(stats.sequenceRecoveries, applied ? 1 : 0);
+    assert.equal(stats.missed, 1);
+    assert.equal(stats.timeouts, 0);
+    assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
+  });
+}
+
+test('frame interruption excludes a cancelled, redirected, locked or consumed reply', async () => {
+  for (const kind of ['cancelled', 'redirected', 'locked', 'consumed']) {
+    const controller = new AbortController();
+    const response = new Response('{"ok":true}');
+    const failure = new TypeError('Failed to fetch');
+    if (kind === 'locked') response.body.getReader();
+    if (kind === 'consumed') await response.json();
+    if (kind === 'redirected') Object.defineProperty(response, 'redirected', { value: true });
+    if (kind === 'cancelled' || kind === 'redirected') {
+      response.json = async () => {
+        await response.text();
+        if (kind === 'cancelled') controller.abort();
+        throw failure;
+      };
+    }
+    await assert.rejects(readFrameReply(response, controller.signal), error => {
+      assert.ok(error instanceof TypeError);
+      if (kind === 'cancelled' || kind === 'redirected') assert.equal(error, failure);
+      assert.equal(interruptedFrameReply(error), false, kind);
+      return true;
+    });
+  }
+});
+
+test('an interrupted reply can resolve just one frame number on the same lease', async t => {
+  const { tick, frames, leases, waiting, calls, director, session } = await preview(t, {
+    interruption: 'body', applied: true, repeatRefusal: true,
+  });
+  waiting.cut();
+  await tick(5000);
+  assert.equal(leases(), 1);
+  assert.equal(director.getState().state, 'stood-down');
+  assert.deepEqual(frames.slice(8).map(f => f.seq), [9, 9, 10]);
+  assert.equal(session.deliveryStats().sequenceRecoveries, 0);
+  assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+});
+
+for (const [kind, options] of [
+  ['before a reply', { interruption: 'before' }],
+  ['in malformed JSON', { interruption: 'invalid' }],
+  ['on cancellation', { interruption: 'cancel' }],
+  ['in a refused response', { interruption: 'refused' }],
+]) {
+  test('a failure ' + kind + ' cannot advance the last confirmed frame number', async t => {
+    const { tick, frames, leases, waiting, director, session } = await preview(t, { ...options, applied: true });
+    waiting.cut();
+    await tick(5000);
+    assert.equal(leases(), 1);
+    assert.equal(director.getState().state, 'stood-down');
+    assert.deepEqual(frames.slice(8).map(f => f.seq), [9, 9, 9]);
+    assert.equal(session.deliveryStats().sequenceRecoveries, 0);
+    assert.equal(session.deliveryStats().interruptedReplies, 0);
+  });
+}
+
+for (const [label, options] of [
+  ['new boot', { bootId: 'restarted' }],
+  ['different card', { cardId: 'other' }],
+  ['other editor', { streamWindow: 'other' }],
+  ['different screen', { streamScreen: 'layout' }],
+  ['unknown owner', { streamWindow: '', streamScreen: '', studioStream: false }],
+  ['unlabelled active stream', { streamWindow: '', streamScreen: '', studioStream: true }],
+  ['replacement on identical labels', null],
+]) {
+  test('a cut frame body cannot replace a preview on ' + label, async t => {
+    const { tick, frames, leases, waiting, director, session, status, calls } = await preview(t, {
+      interruption: 'body', applied: true, ...(options ? {} : { takeAfterStatus: 'same' }),
+    });
+    Object.assign(status, options);
+    waiting.cut();
+    await tick(5000);
+    assert.equal(leases(), 1);
+    assert.equal(director.getState().state, 'stood-down');
+    assert.equal(frames.length, 10);
+    if (!options?.streamWindow && options?.studioStream != null) {
+      assert.equal(director.getState().error.streamOwner?.bindingChanged === true, options.studioStream);
+    }
+    assert.equal(session.deliveryStats().sequenceRecoveries, 0);
+    assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+  });
 }
 
 for (const takeAfterStatus of ['same', 'different']) {
@@ -271,6 +393,8 @@ for (const [cause, patch] of [
   ['unconfirmed window', { streamWindow: '' }], ['different card', { cardId: 'lw-000000000002' }],
   ['different boot', { bootId: 'restarted' }],
   ['same window ID but different screen', { streamScreen: 'layout' }],
+  ['another active stream without labels', { studioStream: true, streamWindow: '', streamScreen: '' }],
+  ['no reported active stream', { studioStream: false, streamWindow: '', streamScreen: '' }],
 ]) {
   test('no new lease after a lost editor reply and ' + cause, async t => {
     const { tick, frames, leases, status, calls, director } = await preview(t, { applied: true });
@@ -279,6 +403,8 @@ for (const [cause, patch] of [
     assert.equal(leases(), 1);
     assert.equal(frames.length, 10, 'the refused frame must be the last write');
     assert.equal(director.getState().state, 'stood-down');
+    const changed = director.getState().error.streamOwner?.bindingChanged === true;
+    assert.equal(changed, patch.studioStream === true || patch.streamScreen === 'layout', 'retire only on positive evidence');
     assert.match(director.getState().error.message, /verify the preview/);
     assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
   });
@@ -297,6 +423,7 @@ for (const [label, error, change, resume, priority = true] of [
   ['missing current status', 'stream lease is missing', { capabilities: {} }, false],
   ['no owner labels on an older card', 'stream lease binding changed', {}, false, false],
   ['same sequence holder', 'sequence is not nextSequence', {}, true],
+  ['active source without an HTTP window after a sequence refusal', 'sequence is not nextSequence', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['active WebSocket at expiry', 'stream lease expired', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['active WebSocket with no lease', 'stream lease is missing', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['expired lease', 'stream lease expired', { studioStream: false, streamWindow: '', streamScreen: '' }, true],

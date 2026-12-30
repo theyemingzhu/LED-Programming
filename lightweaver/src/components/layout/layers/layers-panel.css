@@ -994,13 +994,15 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 @media (pointer: coarse), (max-width: 600px) { .lyr-wire-pop-pin { width: 40px; height: var(--control-h); } }
 
 /* One Test lights switch, directly under the tab row. */
-.lyr-wire-testbar { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--control-h-sm); padding: 0 var(--space-2); border-bottom: 1px solid var(--border-hair); background: var(--bg-panel); color: var(--text-mid); font-size: var(--text-caption); }
+.lyr-wire-testbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--control-h-sm); padding: calc(var(--space-1) / 2) var(--space-2); border-bottom: 1px solid var(--border-hair); background: var(--bg-panel); color: var(--text-mid); font-size: var(--text-caption); }
 .lyr-wire-testbtn { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; height: calc(var(--control-h-sm) - var(--space-1)); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-elev); color: var(--text-hi); font-size: var(--text-small); white-space: nowrap; }
 .lyr-wire-testbtn svg { width: 13px; aspect-ratio: 1; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .lyr-wire-testbtn:hover:not(:disabled) { border-color: var(--text-lo); }
 .lyr-wire-testbtn.is-on { border-color: var(--accent-hi); background: var(--accent-hi); color: var(--bg-canvas); font-weight: 600; }
 .lyr-wire-testbtn:disabled { opacity: 0.4; }
 .lyr-wire-testbtn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+/* Keep the target and both end markers together below the controls in a narrow dock. */
+.lyr-wire-markers { display: flex; flex: 1 1 20em; min-width: 0; align-items: center; gap: var(--space-2); }
 .lyr-wire-scope { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .lyr-wire-legend { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; color: var(--text-lo); white-space: nowrap; }
 .lyr-wire-legend i { display: inline-block; width: 7px; aspect-ratio: 1; border-radius: 50%; }
@@ -1023,7 +1025,7 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-wire-colors-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .lyr-wire-colors-row .btn { display: inline-flex; align-items: center; gap: var(--space-1); }
 .lyr-wire-colors-error { margin: var(--space-2) 0 0 !important; color: var(--warn); }
-@media (pointer: coarse) { .lyr-wire-testbar { height: var(--control-h); } .lyr-wire-testbtn { height: calc(var(--control-h) - var(--space-2)); } }
+@media (pointer: coarse) { .lyr-wire-testbar { min-height: var(--control-h); } .lyr-wire-testbtn { height: calc(var(--control-h) - var(--space-2)); } }
 
 /* One short line that says what a lights control is doing: only while it is on or was just refused. */
 .lyr-lights-state { flex: none; margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-mid); font-size: var(--text-caption); }

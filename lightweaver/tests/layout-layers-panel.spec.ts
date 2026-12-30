@@ -170,6 +170,12 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   const chips = page.locator(`[data-strip-chips="${stripId}"] > g[data-marker]`);
   await expect(chips.first()).toHaveAttribute('data-marker', 'blue');
   await expect(chips.last()).toHaveAttribute('data-marker', 'red');
+  // The legend sits beside Check colors. Its first marker must be the
+  // same blue as the reference dot, even when the theme changes.
+  const bar = page.getByTestId('wire-testbar');
+  const blue = await bar.locator('.lyr-wire-testbtn .is-b').evaluate(dot => getComputedStyle(dot).backgroundColor);
+  const firstDot = await bar.locator('.lyr-wire-legend .is-first').evaluate(dot => getComputedStyle(dot).backgroundColor);
+  expect(firstDot).toBe(blue);
   const count = await chips.count();
   expect(count).toBeGreaterThan(2);
   await expect(chips.nth(Math.floor(count / 2))).toHaveAttribute('data-marker', 'white');
@@ -1105,6 +1111,32 @@ test('a strip dragged onto an empty new GPIO moves there, and an unused new GPIO
   await expect(page.getByTestId(`wire-pin-total-${first}`)).toBeVisible();
 });
 
+// A text match alone passes even if the selected target has zero width.
+async function expectTestTargetInView(bar: Locator) {
+  const fit = await bar.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const children = el.querySelectorAll<HTMLElement>('.lyr-wire-testbtn, .lyr-wire-scope, .lyr-wire-legend');
+    return Array.from(children, node => {
+      const box = node.getBoundingClientRect();
+      const inside = box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+        && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+      return inside && box.width > 0 && box.height > 0 && node.scrollWidth <= node.clientWidth + 1
+        ? 'visible' : { name: node.className, width: box.width, content: node.scrollWidth, right: box.right - bounds.right };
+    });
+  });
+  expect(fit).toEqual(['visible', 'visible', 'visible', 'visible']);
+}
+
+test('Test lights shows the whole target and both end markers at the narrowest dock width', async ({ page }) => {
+  await openArrange(page, 280);
+  await page.getByTestId('mode-wiring').click();
+  await page.locator('body').press('Escape');
+  const bar = page.getByTestId('wire-testbar');
+  await expect(bar.getByTestId('wire-test-scope')).toHaveText('whole piece');
+  await expect(bar.locator('.lyr-wire-legend')).toHaveText(/blue first\s*red last/);
+  await expectTestTargetInView(bar);
+});
+
 test('Test lights: the scope follows the selection, and Up and Down walk the wire without turning it off', async ({ page }) => {
   await arrangeFourLayers(page);
   await page.getByTestId('mode-wiring').click();
@@ -1116,6 +1148,7 @@ test('Test lights: the scope follows the selection, and Up and Down walk the wir
   // The first strip starts picked; Escape on the page clears the selection.
   await page.locator('body').press('Escape');
   await expect(scope).toHaveText('whole piece');
+  await expectTestTargetInView(bar);
   await expect(check).toHaveAttribute('aria-pressed', 'false');
 
   // Nothing selected: the whole piece. (No card here, so it only marks the artwork.)
@@ -1130,6 +1163,7 @@ test('Test lights: the scope follows the selection, and Up and Down walk the wir
   const onPin = await group.locator('.lyr-wire-row').count();
   await heads.first().click();
   await expect(scope).toHaveText(`GPIO ${pin}`);
+  await expectTestTargetInView(bar);
   await expect(group.locator('.lyr-wire-row.is-testing')).toHaveCount(onPin);
   await expect(check).toHaveAttribute('aria-pressed', 'true');
 
@@ -1138,6 +1172,7 @@ test('Test lights: the scope follows the selection, and Up and Down walk the wir
   const firstName = String(await rows.first().locator('.lyr-name').textContent());
   await rows.first().locator('.lyr-name').click();
   await expect(scope).toHaveText(firstName);
+  await expectTestTargetInView(bar);
   await expect(page.locator('.lyr-wire-row.is-testing')).toHaveCount(1);
   await expect(rows.first()).toHaveClass(/is-testing/);
 

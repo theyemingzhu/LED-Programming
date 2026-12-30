@@ -945,10 +945,12 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                 onClick={toggleColors}>
           <i className="is-r" aria-hidden="true"/><i className="is-g" aria-hidden="true"/><i className="is-b" aria-hidden="true"/><span>Check colors</span>
         </button>
-        {!colorCheck && <><span className="lyr-wire-scope" data-testid="wire-test-scope" title="What Test lights shows. Select a GPIO or a strip to narrow it.">{scopeLabel}</span>
-        <span className="lyr-wire-legend" title="Blue is the first LED of a strip, red is the last.">
-          <i className="is-first" aria-hidden="true"/>blue first<i className="is-last" aria-hidden="true"/>red last
-        </span></>}
+        {!colorCheck && <span className="lyr-wire-markers">
+          <span className="lyr-wire-scope" data-testid="wire-test-scope" title={`Test lights shows ${scopeLabel}. Select a GPIO or a strip to narrow it.`}>{scopeLabel}</span>
+          <span className="lyr-wire-legend" title="Blue is the first LED of a strip, red is the last.">
+            <i className="is-first" aria-hidden="true"/>blue first<i className="is-last" aria-hidden="true"/>red last
+          </span>
+        </span>}
       </div>
       {colorCheck && (
         <WireColorCheck key={JSON.stringify([cardId, projectId, wholePiece, scopeLabel, scopeIds])}

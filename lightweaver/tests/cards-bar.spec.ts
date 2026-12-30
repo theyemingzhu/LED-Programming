@@ -3,7 +3,7 @@
 // names it. Contract: docs/cards-bar.md.
 import { expect, test, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
-import { createDefaultProject } from '../src/lib/projectModel.js';
+import { createDefaultProject, migrateProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
@@ -391,6 +391,57 @@ test('a card tab opens the verified installed layout when the online drawing and
   expect(library.projects.get('c-mandala')).toEqual(original);
   expect(cards.mandala.state.projectStore).toEqual(previous);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+});
+
+test('the installed partial survives a reload and return when an old binding left a second copy', async ({ page, baseURL }) => {
+  const online = createDefaultProject();
+  online.id = mandala.id;
+  online.name = mandala.name;
+  online.layout.starterPending = false;
+  online.devices.standaloneController.defaultLook.patternId = 'aurora';
+  online.devices.standaloneController.led.brightnessLimit = 0.45;
+  const installed = structuredClone(online);
+  installed.origin = { kind: 'card-partial', cardId: MANDALA_CARD, at: 1 };
+  installed.devices.standaloneController.defaultLook.patternId = 'plasma';
+  installed.devices.standaloneController.led.brightnessLimit = 0.53;
+  const receipt = { cardId: MANDALA_CARD, projectRevision: cardState('installed-different').projectRevision, at: 2 };
+  const records = [installed, { ...installed, cardBinding: receipt }].map((project, index) => ({
+    id: 'partial-' + index, name: project.name, createdAt: 1, updatedAt: 1,
+    projectVersion: project.version, project: migrateProject(project),
+  }));
+  await page.addInitScript(rows => {
+    if (window.top !== window || localStorage.getItem('lw_project_library_v1')) return;
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records: rows }));
+  }, records);
+  const { cards, library } = await studio(page, baseURL!, {
+    installedMandala: cardProjectFingerprint(installed), mandalaDocument: online, mandalaBackup: installed, durablePair: true,
+    realTiming: defaultTimingName() === 'real',
+  });
+  const original = structuredClone(library.projects.get('c-mandala'));
+  const readCopies = () => page.evaluate(id => JSON.parse(localStorage.getItem('lw_project_library_v1')!).records
+    .filter((row: any) => row.project.id === id).sort((a: any, b: any) => a.id.localeCompare(b.id)), installed.id);
+  const before = await readCopies();
+  expect(before).toHaveLength(2);
+  const openInstalled = async () => {
+    await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+    await press(page, MANDALA_CARD);
+    await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
+    await expect.poll(() => openId(page)).toBe(installed.id);
+    const opened = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3')!));
+    const hw = opened.devices.standaloneController;
+    expect([opened.origin?.kind, opened.origin?.cardId, hw.defaultLook.patternId, hw.led.brightnessLimit])
+      .toEqual(['card-partial', MANDALA_CARD, 'plasma', 0.53]);
+    expect(await readCopies()).toEqual(before);
+  };
+  await openInstalled();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await press(page, TREE_CARD);
+  await expect.poll(() => openId(page)).toBe(tree.id);
+  await openInstalled();
+  expect(library.projects.get('c-mandala')).toEqual(original);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(cards.tree.frames.length + cards.mandala.frames.length).toBe(0);
 });
 
 test('a pending Wi-Fi join cannot take live controls from Sky after a reload', async ({ page, baseURL }) => {

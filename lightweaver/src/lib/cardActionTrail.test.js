@@ -321,6 +321,28 @@ test('only count confirmed frame number recoveries inside the measured timeout i
   assert.doesNotMatch(formatCardActionTrail(quietSave({ counts: { ...counts, accepted: 1 } })), /mismatch/);
 });
 
+test('interrupted frame replies stay distinct from timeouts on the same preview and after reopening', () => {
+  const start = { accepted: 3, missed: 2, timeouts: 1, httpErrors: 0, gaps: 0,
+    interruptedReplies: 1, sequenceRecoveries: 2 };
+  const end = { ...start, accepted: 4, missed: 3, interruptedReplies: 2, sequenceRecoveries: 3 };
+  const counts = frameCountDelta(start, end);
+  const log = quietSave({ counts });
+  assert.equal(recentSaveTiming(log).counts.interruptedReplies, 1);
+  const report = formatCardActionTrail(log);
+  assert.match(report, /1 interrupted frame reply/);
+  assert.match(report, /1 frame number mismatch resolved/);
+  assert.match(report, /0 timed out/);
+  assert.doesNotMatch(report, /after headers|frame timeout/);
+  for (const invalid of [-1, 0, 2, 0.5, 'private', undefined]) {
+    const changed = quietSave({ counts: { ...counts, interruptedReplies: invalid } });
+    assert.doesNotMatch(formatCardActionTrail(changed), /mismatch|interrupted frame|private/);
+  }
+  for (const conflict of [{ httpErrors: 1 }, { timeouts: 1 }]) {
+    const changed = quietSave({ counts: { ...counts, ...conflict } });
+    assert.doesNotMatch(formatCardActionTrail(changed), /mismatch|interrupted frame/);
+  }
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });

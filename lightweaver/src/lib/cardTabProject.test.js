@@ -125,6 +125,57 @@ test('the card store is not a substitute for unsaved work, an ambiguous library 
   }
 });
 
+function twoReceipts() {
+  const fixture = withLayout();
+  const bound = structuredClone(fixture.copy.project);
+  delete bound.backup;
+  const original = structuredClone(bound);
+  delete original.cardBinding;
+  fixture.records.splice(0, 1, { id: 'bound', project: bound }, { id: 'original', project: original });
+  return fixture;
+}
+
+test('two partial copies differing only by the verified binding use the independent card layout, never either record', async () => {
+  for (const reverse of [false, true]) {
+    const { records, calls, copy, options } = twoReceipts();
+    if (reverse) records.reverse();
+    const originals = structuredClone(records);
+    assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+    assert.deepEqual(calls, [copy]);
+    assert.deepEqual(records, originals);
+  }
+});
+
+test('two receipts never disambiguate different artwork, another revision or a changed browser record', async () => {
+  for (const change of [
+    rows => { rows[1].project.layout.svgText = '<svg/>'; },
+    rows => { rows[1].project.origin = null; },
+    rows => { rows[1].project.origin.cardId = 'other'; },
+    rows => { rows[0].project.cardBinding.projectRevision++; },
+    rows => { rows[0].project.cardBinding.cardId = 'other'; },
+    rows => { rows[1].id = rows[0].id; },
+    rows => { rows.push({ id: 'third', project: rows[1].project }); },
+  ]) {
+    const { options, records, calls } = twoReceipts();
+    change(records);
+    assert.equal(await openVerifiedTabCopy(options), null, String(change));
+    assert.deepEqual(calls, []);
+  }
+  // A rename changes the runtime fingerprint, leaving one exact local record.
+  {
+    const { options, records, calls } = twoReceipts();
+    records[1].project.name = 'Different name';
+    assert.equal((await openVerifiedTabCopy(options)).source, 'browser');
+    assert.equal(calls[0].raw.id, 'bound');
+  }
+  for (const change of [rows => rows.pop(), rows => { rows[0].updatedAt = 123; }]) {
+    const { options, records, calls, copy } = twoReceipts();
+    options.readLayout = async () => { change(records); return copy; };
+    assert.equal((await openVerifiedTabCopy(options))?.reason, 'card-project-mismatch');
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('a pending edit of the installed design never opens its older card copy', async () => {
   const { options, calls } = withLayout();
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
