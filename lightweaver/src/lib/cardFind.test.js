@@ -81,6 +81,43 @@ test('one settled Guest lookup offers ID entry only for silence at the default n
   assert.deepEqual(hosts, ['lightweaver.local', '192.168.4.1', 'lightweaver.local', '192.168.4.1']);
 });
 
+test('a setup page offered without permission information cannot follow a cancelled or changed selection', async t => {
+  const previous = globalThis.window;
+  const storage = new Map();
+  let openings = 0;
+  globalThis.window = {
+    location: { protocol: 'https:' }, localStorage: { getItem: key => storage.get(key) ?? null },
+    addEventListener() {}, removeEventListener() {},
+    open() { openings++; return null; },
+  };
+  t.after(() => { globalThis.window = previous; });
+  const methods = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    methods.push(options.method || 'GET');
+    throw new TypeError('No route');
+  });
+  for (const cause of ['cancel', 'change']) {
+    const stop = new AbortController();
+    let open;
+    const pending = findAndConnectCard({
+      preferredHost: '192.168.4.1', exactHost: true, bridgeFirst: true, signal: stop.signal,
+      onProgress: (_, action) => { open = action; },
+    });
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(typeof open, 'function');
+      if (cause === 'cancel') stop.abort();
+      else storage.set('lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-aabbccddeeff', address: '192.168.77.20' }));
+      open();
+      assert.equal(openings, 0);
+    } finally {
+      stop.abort();
+      assert.equal((await pending).reason, 'cancelled');
+    }
+  }
+  assert.ok(methods.length && methods.every(method => method === 'GET'));
+});
+
 test('one explicit find retries an initially unavailable card without pairing the first answer', async () => {
   const priorWindow = globalThis.window;
   const priorFetch = globalThis.fetch;
