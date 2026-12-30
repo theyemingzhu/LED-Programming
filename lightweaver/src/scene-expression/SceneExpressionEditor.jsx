@@ -72,6 +72,8 @@ export default function SceneExpressionEditor({
   const recordingSaveStartedRef = useRef(false);
   const pendingSourceCommitRef = useRef(null);
   const saveProjectRef = useRef(onSaveProject);
+  const sceneSaveRef = useRef(null);
+  const generation = project.projectLifecycle?.generation;
   const installSceneRef = useRef(onInstallScene);
   sceneRef.current = scene;
   projectRef.current = project;
@@ -373,6 +375,7 @@ export default function SceneExpressionEditor({
     setSaveState('idle');
   }
   function save() {
+    sceneSaveRef.current = { scene, projectId: project.projectId, generation };
     writeCanonicalSource(scene);
     setSaveState('saving');
   }
@@ -466,15 +469,23 @@ export default function SceneExpressionEditor({
   }
 
   useEffect(() => {
-    if (saveState !== 'saving') return undefined;
-    const persistedSource = project.expressionScenes?.scenes?.find(item => item.id === scene.id);
-    if (!persistedSource || JSON.stringify(persistedSource) !== JSON.stringify(scene)) return undefined;
+    if (saveState === 'idle') return undefined;
+    const request = sceneSaveRef.current;
+    if (!request || request.scene !== scene || request.projectId !== project.projectId || request.generation !== generation) {
+      setSaveState('idle');
+      return undefined;
+    }
+    if (saveState !== 'saving' || activeStoredSource !== JSON.stringify(scene)) return undefined;
+    // Saving can itself refresh the project and the callback. One click owns one
+    // promise, even if React reattaches this effect while storage is pending.
+    request.work ??= (async () => saveProjectRef.current?.())();
     let active = true;
-    Promise.resolve(onSaveProject?.()).then(result => {
-      if (active) setSaveState(result?.ok === true ? 'saved' : 'error');
-    });
+    const finish = result => {
+      if (active && sceneSaveRef.current === request) setSaveState(result?.ok === true ? 'saved' : 'error');
+    };
+    request.work.then(finish, () => finish(null));
     return () => { active = false; };
-  }, [onSaveProject, project.expressionScenes, saveState, scene]);
+  }, [activeStoredSource, generation, project.projectId, saveState, scene]);
 
   if (!storeInspection.editable) return <main className="screen sexp sexp-unsupported" data-testid="scene-expression-editor">
     <section>

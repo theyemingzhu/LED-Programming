@@ -37,7 +37,7 @@ test('edits independent fields, areas, and ordered steps without card traffic', 
   await page.getByLabel('Scene title').fill('Saved tide');
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save scene' }).click();
-  await expect(page.getByText('Project saved')).toBeVisible();
+  await expect(page.getByTestId('scene-expression-editor').getByText('Project saved', { exact: true })).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('pattern-lab-build-scene').click();
   await expect(page.getByLabel('Scene title')).toHaveValue('Saved tide');
@@ -151,7 +151,7 @@ test('creates and switches between multiple stable scene sources', async ({ page
   await picker.selectOption(secondId);
   await expect(page.getByLabel('Scene title')).toHaveValue('Second scene');
   await page.getByRole('button', { name: 'Save scene' }).click();
-  await expect(page.getByText('Project saved')).toBeVisible();
+  await expect(page.getByTestId('scene-expression-editor').getByText('Project saved', { exact: true })).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('pattern-lab-build-scene').click();
   await expect(page.getByLabel('Scene', { exact: true })).toHaveValue(secondId);
