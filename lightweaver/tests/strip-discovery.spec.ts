@@ -28,9 +28,10 @@ const CARD_ID = 'lw-d15c0ae00001';
 const BUILD_ID = 'd'.repeat(40);
 const HOST = 'lightweaver.local';
 
-// LightweaverWeb.cpp:1239 — the ordinary applied answer. The config is saved,
-// runtimeApplySavedConfig() runs, and runtimeMarkRestartPending() sets a pending
-// transition. The card does NOT restart itself: somebody has to POST /api/reboot.
+// LightweaverWeb.cpp arms the fallback in LightweaverRestartPolicy.h only
+// after applying a config. A reboot request normally gets there first.
+const CONFIG_RESTART_FALLBACK_MS = 5000;
+
 function appliedConfigResponse() {
   return { ok: true, message: 'configuration saved', requiresReboot: true };
 }
@@ -111,6 +112,8 @@ interface FakeCard {
   configs: any[];
   applied: any;
   reboots: number;
+  restartSources: ('request' | 'fallback')[];
+  beforeNextAppliedReply?: (status: ReturnType<typeof readyStatus>) => Promise<void>;
   booted: boolean;
   restartPending: boolean;
   statusReads: number;
@@ -140,9 +143,19 @@ const BEACON_PORTS = [15, 16, 17, 18, 21, 38, 40, 41, 42, 47, 48];
  */
 async function mockBlankCard(page: any, { firmware = 'blank-applies' as CardFirmware, reportedMaxMilliamps = 100 as number | null, availableBeaconPorts = BEACON_PORTS } = {}) {
   const card: FakeCard = {
-    configs: [], applied: null, reboots: 0, booted: false, restartPending: false, statusReads: 0,
+    configs: [], applied: null, reboots: 0, restartSources: [], booted: false, restartPending: false, statusReads: 0,
     beaconPinned: null, beaconPins: [], beaconRefused: [], availableBeaconPorts, frames: [], pieces: [],
   };
+  let fallbackAt = 0;
+  function restart(source: 'request' | 'fallback') {
+    fallbackAt = 0;
+    card.restartSources.push(source);
+    card.reboots += 1;
+    if (card.applied) {
+      card.booted = true;
+      card.restartPending = false;
+    }
+  }
   await page.routeWebSocket(`ws://${HOST}:81/ws`, socket => {
     // The board caps one WebSocket message at 4096 bytes. Long pictures
     // arrive in several ordered writes using the segment's start offset.
@@ -179,19 +192,21 @@ async function mockBlankCard(page: any, { firmware = 'blank-applies' as CardFirm
       }
       card.applied = config;
       card.restartPending = true;
+      fallbackAt ||= Date.now() + CONFIG_RESTART_FALLBACK_MS;
+      const observe = card.beforeNextAppliedReply;
+      card.beforeNextAppliedReply = undefined;
+      if (observe) await observe(readyStatus(config, card.reboots));
       await route.fulfill({ json: appliedConfigResponse() });
       return;
     }
     if (pathname === '/api/reboot' && request.method() === 'POST') {
-      card.reboots += 1;
-      if (card.applied) {
-        card.booted = true;
-        card.restartPending = false;
-      }
+      restart('request');
       await route.fulfill({ json: { ok: true } });
       return;
     }
     if (pathname === '/api/status' || pathname === '/api/firmware-info') {
+      // Expose the new boot on its first read, with no timer left after teardown.
+      if (fallbackAt && Date.now() >= fallbackAt) restart('fallback');
       card.statusReads += 1;
       await route.fulfill({ json: card.booted ? readyStatus(card.applied, card.reboots) : blankStatus({ maxMilliamps: reportedMaxMilliamps }) });
       return;
@@ -864,6 +879,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
     expect(card.applied.led.outputs.length).toBeGreaterThanOrEqual(1);
     expect(card.applied.looks.length).toBeGreaterThanOrEqual(1);
     expect(card.reboots).toBe(1);
+    expect(card.restartSources).toEqual(['request']);
     expect(card.booted).toBe(true);
     expect(card.restartPending).toBe(false);
   });
@@ -986,9 +1002,18 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await countTo(page, 47);
     // Keep this strip and count another (simpler-journeys C8).
     await page.getByTestId('discovery-end-add-strip').click();
+    // A background read can see the new setup on the old boot before Studio
+    // asks for a restart. The old write binding must no longer be used.
+    card.beforeNextAppliedReply = async status => {
+      await page.evaluate(async ({ host, status }) => {
+        const { reportCardStatusEnvelope } = await import('/src/lib/cardLink.js');
+        reportCardStatusEnvelope({ host, status, transport: 'direct' });
+      }, { host: HOST, status });
+    };
     await page.getByTestId('discovery-probe-17').click();
     await page.getByTestId('discovery-start').click();
     await expect(page.getByTestId('discovery-run')).toBeVisible();
+    expect(card.restartSources).toEqual(['request', 'fallback']);
     // The light reaches the end of what is set up (256) and offers more.
     await expect.poll(() => card.frames.some(frame => frame.length === 512
       && frame[0] === '000000' && frame[256] === '281400'), { timeout: 15_000 }).toBe(true);
@@ -1006,6 +1031,8 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await page.getByTestId('discovery-end-yes').click();
     await expect(page.getByTestId('discovery-result-16')).toHaveText('Strip 1 · 47 lights');
     await expect(page.getByTestId('discovery-result-17')).toHaveText('Strip 2 · 300 lights');
+    expect(card.configs).toHaveLength(3);
+    expect(card.restartSources).toEqual(['request', 'fallback', 'request']);
   });
 
   test('the running light stops at the lights the card can verify', async ({ page }) => {
