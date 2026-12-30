@@ -269,6 +269,13 @@ export async function applyPracticeTiming(page: Page, timing: TimingController, 
       verdict = timing.verdict(method, path);
     }
     if (verdict.delayMs) await sleep(verdict.delayMs);
+    // A lease request still here has not reached the simulator. Chromium
+    // can abandon it while the card is away. Passing it on afterwards can
+    // replace a newer preview. A reply lost after acceptance is separate.
+    if (method === 'POST' && path.endsWith('/stream/lease') && request.failure()) {
+      await route.abort('aborted').catch(() => {});
+      return;
+    }
     try {
       await route.fallback();
     } catch {
