@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { MIN_TAP } from './harness/tapSize';
-import { installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { allowLocalNetwork, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
 import { openStudioPlace } from './harness/rooms';
@@ -408,21 +408,45 @@ test('opening while the card is recovering renders the busy recovery action dire
   await expect(page.getByRole('button', { name: 'My card already lights up' })).toHaveCount(0);
 });
 
-async function openStoredSetupNetwork(page: Page, baseURL: string, screen: 'layout' | 'patterns') {
+async function openStoredSetupNetwork(page: Page, baseURL: string, screen: 'layout' | 'patterns', ask = false) {
   const host = '192.168.4.1';
   const cardId = 'lw-aabbccddeeff';
   const card = createPracticeCard(cardState('playing'), { timing: 'fast', cardId }).card;
   await installHttpsStudio(page, baseURL);
+  if (ask) {
+    await page.addInitScript(() => {
+      const permission = Object.assign(new EventTarget(), { state: 'prompt' });
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = ((descriptor: PermissionDescriptor) => String(descriptor.name).startsWith('local-network')
+        ? Promise.resolve(permission) : query(descriptor)) as typeof navigator.permissions.query;
+      window.addEventListener('practice-grant', () => {
+        permission.state = 'granted';
+        permission.dispatchEvent(new Event('change'));
+      }, { once: true });
+    });
+  } else await allowLocalNetwork(page);
+  // The setup address answers the opaque reachability question only.
+  // The direct API stays unreadable. Only the popup can supply identity.
+  const probes = { direct: 0, opaque: 0 };
+  await page.route(`http://${host}/api/status`, route => {
+    const request = route.request();
+    if (request.method() === 'GET' && !request.headers().origin) {
+      probes.opaque++;
+      return route.fulfill({ status: 200, body: 'unverified' });
+    }
+    probes.direct++;
+    return route.abort('connectionrefused');
+  });
   await page.context().route(`http://${host}/api/**`, route => route.abort('connectionrefused'));
   const popup = await installPracticeCardPopup(page, card, { hosts: [host] });
   await page.addInitScript(host => localStorage.setItem('lw_chip_card_host', host), host);
   await page.goto(`${STUDIO_ORIGIN}/#screen=${screen}`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
-  return { host, cardId, card, popup, dialog: page.getByRole('dialog', { name: 'Connect Lightweaver' }) };
+  return { host, cardId, card, popup, probes, dialog: page.getByRole('dialog', { name: 'Connect Lightweaver' }) };
 }
 
 test('working setup card gives one concise AP path before continuing through the setup host', async ({ page, baseURL }) => {
-  const { host, cardId, card, popup, dialog } = await openStoredSetupNetwork(page, baseURL!, 'layout');
+  const { host, cardId, card, popup, probes, dialog } = await openStoredSetupNetwork(page, baseURL!, 'layout', true);
   await expect(dialog).not.toContainText('Lightweaver-XXXX');
   await expect(dialog).toContainText('name starts with');
   await expect(dialog).toContainText(/Power the card, join .*finish Wi-Fi setup on the card page, then return to Studio\./i);
@@ -431,16 +455,26 @@ test('working setup card gives one concise AP path before continuing through the
   expect(page.context().pages()).toEqual([page]);
   expect(popup.navigations).toEqual([]);
 
+  await dialog.getByRole('button', { name: 'Continue after setup', exact: true }).click();
+  await expect(dialog).toContainText('Allow local network access if asked');
+  await expect.poll(() => probes.direct).toBeGreaterThan(0);
+  expect(probes.opaque).toBe(0);
+  expect(popup.navigations).toEqual([]);
+  expect(page.context().pages()).toEqual([page]);
   const [cardPage] = await Promise.all([
     page.waitForEvent('popup'),
-    dialog.getByRole('button', { name: 'Continue after setup', exact: true }).click(),
+    page.evaluate(() => window.dispatchEvent(new Event('practice-grant'))),
   ]);
+  // The window can check the address again before navigating. Count the
+  // window and navigation once, independently of those read-only probes.
+  expect(probes.opaque).toBeGreaterThan(0);
   await expect(cardPage).toHaveURL(/^http:\/\/192\.168\.4\.1\//);
   await expect.poll(() => popup.navigations[0]?.host).toBe(host);
   await expect.poll(() => popup.relays.some(relay => relay.type === 'status')).toBe(true);
   await expect(dialog.getByText(cardId, { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeVisible();
   expect(page.context().pages()).toEqual([page, cardPage]);
+  expect(popup.navigations).toHaveLength(1);
   expect(popup.navigations.every(navigation => navigation.host === host)).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
@@ -1103,16 +1137,19 @@ test('installer screen gives a worker the full chip setup checklist', async ({ p
 });
 
 test('connection center opens the stored setup host and offers explicit pairing without silently adopting its popup card', async ({ page, baseURL }) => {
-  const { host, cardId, popup, dialog } = await openStoredSetupNetwork(page, baseURL!, 'patterns');
+  const { host, cardId, popup, probes, dialog } = await openStoredSetupNetwork(page, baseURL!, 'patterns');
   await dialog.getByRole('button', { name: 'Continue after setup' }).click();
 
   await expect.poll(() => popup.navigations[0]?.host).toBe(host);
+  expect(probes.opaque).toBeGreaterThan(0);
   await expect.poll(() => popup.relays.some(relay => relay.type === 'status')).toBe(true);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).toBe(host);
   await expect(dialog).toContainText('Pair this Lightweaver card');
   await expect(dialog.getByText(cardId, { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Update card' })).toHaveCount(0);
+  expect(popup.navigations).toHaveLength(1);
+  expect(page.context().pages()).toHaveLength(2);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   await expect(page.getByTestId('card-link-status')).not.toHaveAccessibleName(/Connected/);
 });

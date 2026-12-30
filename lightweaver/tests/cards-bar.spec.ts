@@ -52,6 +52,7 @@ async function studio(page: Page, baseURL: string, {
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
   mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
   mandalaBackup = null as typeof mandala | null,
+  patternsReady = null as Promise<void> | null,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
@@ -94,6 +95,10 @@ async function studio(page: Page, baseURL: string, {
   }
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
   await installHttpsStudio(page, baseURL, { reuseModules: true });
+  if (patternsReady) await page.route(/\/(?:src\/v3\/lw-pattern\.jsx|assets\/lw-pattern-[\w-]+\.js)(?:\?.*)?$/, async route => {
+    await patternsReady;
+    if (!page.isClosed()) return route.fallback();
+  });
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
   await library.install(page);
   for (const [id, document] of [['c-tree', sharedProject ?? tree], ['c-mandala', mandalaDocument]] as const) {
@@ -2804,32 +2809,51 @@ for (const [reason, reply] of [
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
-for (const readZones of [true, false]) test('a lost reply to an installed pattern sends it once ' +
-  (readZones ? 'when the zone confirms Fire' : 'even when a manual refresh is needed'), async ({ page, baseURL }, info) => {
-  const { cards } = await studio(page, baseURL!, { linked: true, realTiming: true, hash: '#screen=pattern' });
+for (const scenario of ['when the zone confirms Fire', 'even when a manual refresh is needed', 'before Patterns opens'])
+test('a lost reply to an installed pattern sends it once ' + scenario, async ({ page, baseURL }, info) => {
+  const readZones = scenario !== 'even when a manual refresh is needed';
+  const cold = scenario === 'before Patterns opens';
+  let showPatterns!: () => void;
+  const patternsReady = cold ? new Promise<void>(resolve => {
+    showPatterns = resolve;
+    page.once('close', () => resolve());
+  }) : null;
+  const { cards } = await studio(page, baseURL!, { linked: true, realTiming: true, hash: '#screen=pattern', patternsReady });
   await press(page, TREE_CARD);
   await page.getByTestId('card-menu-controls').click();
   const drawer = page.locator('#card-control-drawer');
   const select = page.getByTestId('card-control-pattern');
   await expect(select).toHaveValue('aurora');
   cards.tree.respondThenDrop('/api/control', { times: 1 });
-  // The default simulator synthesizes zone-all for an empty list. Remove
-  // evidence only on the first read after the missing acknowledgement.
-  if (!readZones) cards.tree.refuse('/api/zones', { status: 200, body: { zones: [] }, times: 1 });
+  // The active screen also polls zones. It can use up a single empty
+  // response before the command. Keep evidence missing until Refresh.
+  if (!readZones) cards.tree.refuse('/api/zones', { status: 200, body: { zones: [] }, times: Infinity });
   const start = cards.tree.requests.length;
   await select.selectOption('fire');
   await cards.tree.waitForPlaying('fire', 8_000);
-  await expect.poll(() => cards.tree.requests.slice(start).some(r => r.path === '/api/zones')).toBe(true);
+  const zoneReadSince = (index: number) => cards.tree.requests.slice(index)
+    .some(r => r.method === 'GET' && r.path === '/api/zones');
+  const command = cards.tree.requests.findIndex((r, index) => index >= start && r.method === 'POST'
+    && r.path === '/api/control' && r.body?.patternId === 'fire');
+  expect(command).toBeGreaterThanOrEqual(start);
+  await expect.poll(() => zoneReadSince(command + 1)).toBe(true);
   if (!readZones) {
     await expect(drawer.getByRole('alert')).toContainText('Result not confirmed', { timeout: 5_000 });
     await expect(select).toBeDisabled();
     await page.screenshot({ path: info.outputPath('installed-fire-uncertain.png') });
+    const refresh = cards.tree.requests.length;
+    cards.tree.refuse('/api/zones', { status: 200, times: 0 });
     await drawer.getByRole('button', { name: 'Refresh card controls' }).click();
+    await expect.poll(() => zoneReadSince(refresh)).toBe(true);
   }
   await expect(select).toBeEnabled({ timeout: 6_000 });
   await expect(select).toHaveValue('fire');
   await expect(drawer.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Close card controls' }).click();
+  if (cold) {
+    await expect(page.getByTestId('pattern-tile-fire')).toHaveCount(0);
+    showPatterns();
+  }
   await page.waitForTimeout(2_000);
   await page.screenshot({ path: info.outputPath(readZones ? 'fire-confirmed-once.png' : 'fire-after-refresh.png') });
   const patterns = (card: typeof cards.tree) => card.requests
@@ -2838,6 +2862,7 @@ for (const readZones of [true, false]) test('a lost reply to an installed patter
   expect(patterns(cards.mandala)).toEqual([]);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
   await expect(page.getByTestId('pattern-tile-fire')).toHaveAttribute('aria-pressed', 'true', { timeout: 3_000 });
+  await expect(page.getByTestId('pattern-tile-aurora')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('a clean worker can cancel USB and select a verified Wi-Fi project without an unassigned reset prompt', async ({ page, baseURL }, info) => {

@@ -63,6 +63,7 @@ export function CardConnectionCenter({
   // flow with setup-network evidence, so the owner lands directly on the
   // "join the card's setup network" steps instead of the triage choices.
   connectIntent = '',
+  usbProblem = '',
   selectedPort,
   link,
   lifecycle = null,
@@ -467,7 +468,7 @@ export function CardConnectionCenter({
     window.location.hash = 'screen=flash&mode=install';
   };
 
-  const connect = async (rawHost = '', { bridge = false, exactHost = bridge, firstWifiSearch = false } = {}) => {
+  const connect = async (rawHost = '', { bridge = false, explicitPage = false, exactHost = bridge, firstWifiSearch = false } = {}) => {
     cancelUsbLookup();
     if (connectRun.current) return;
     setFailure('');
@@ -489,10 +490,14 @@ export function CardConnectionCenter({
         preferredHost: rawHost,
         exactHost,
         bridgeFirst: bridge,
+        explicitPage,
         offerCardId: firstWifiSearch && canSuggestCardId,
         signal: controller.signal,
-        onProgress: progress => {
-          if (connectRun.current === controller && !controller.signal.aborted) setConnectProgress(progress);
+        onProgress: (progress, retryPage) => {
+          if (connectRun.current !== controller || controller.signal.aborted) return;
+          setConnectProgress(progress);
+          setDirectSearch(search => search?.controller === controller && search.retryPage !== retryPage
+            ? { ...search, retryPage } : search);
         },
       });
       if (connectRun.current !== controller || controller.signal.aborted || result.reason === 'cancelled') return;
@@ -994,13 +999,17 @@ export function CardConnectionCenter({
       )}
 
       <CardLoadingStatus className="card-connection-loading">{loadingMessage}</CardLoadingStatus>
+      {directSearch?.retryPage && !usbInspection && (
+        <button type="button" className="btn" onClick={directSearch.retryPage}>Open the card’s own page</button>
+      )}
       {boardCheck}
 
       {showDirectConnect && (
         <div className="card-windowless-connect" data-testid="windowless-card-connect">
+          {firstRunConnect && usbProblem && <p role="alert">{usbProblem}</p>}
           {intro && firstRunConnect ? (
             <>
-              {connectIntent === 'first-find' && <p role="status">Studio couldn’t verify a card over USB.</p>}
+              {connectIntent === 'first-find' && !usbProblem && <p role="status">Studio couldn’t verify a card over USB.</p>}
               <p>{capabilities.canWebSerialInstall
                 ? `New card? Check the firmware first. ${USB_SOCKET_HINT}`
                 : 'For USB setup, use Chrome or Edge on a computer. You can connect over Wi-Fi here.'}</p>
@@ -1214,7 +1223,7 @@ export function CardConnectionCenter({
       {failure && <p className="card-connection-failure" role="alert">{failure}</p>}
       {directAttempt?.cardPageHost && !directBusy && !usbInspection && (
         <div className="card-connection-actions">
-          <button type="button" className="btn" data-testid="connection-open-card-page" onClick={() => connect(directAttempt.cardPageHost, { bridge: true })}>Open the card’s own page</button>
+          <button type="button" className="btn" data-testid="connection-open-card-page" onClick={() => connect(directAttempt.cardPageHost, { bridge: true, explicitPage: true })}>Open the card’s own page</button>
         </div>
       )}
       {onOpenLocalHandoff && directAttempt?.localHandoff && !directBusy && !usbInspection && !directAttempt.connected && (
@@ -1268,7 +1277,7 @@ export function CardConnectionCenter({
         ) : (
           <>
             <p>Connecting through the card&rsquo;s own page is retained temporarily as a rollout fallback.</p>
-            <button type="button" className="btn" onClick={() => connect(host, { bridge: true })}>Connect through the card&rsquo;s own page (fallback)</button>
+            <button type="button" className="btn" onClick={() => connect(host, { bridge: true, explicitPage: true })}>Connect through the card&rsquo;s own page (fallback)</button>
           </>
         )}
       </details>

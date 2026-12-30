@@ -62,7 +62,9 @@ test('Flow route reorders and reverses stable sections without changing the inst
   ]);
   await page.screenshot({ path: testInfo.outputPath('expression-flow.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save scene' }).click();
-  await expect(page.getByText('Project saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save scene' })).toBeEnabled();
+  await expect(page.getByTestId('scene-expression-editor').getByText('Project saved', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Another tab saved a newer browser copy/)).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('pattern-lab-build-scene').click();
   await expect(page.locator('.sexp-flow-row')).toHaveCount(3);

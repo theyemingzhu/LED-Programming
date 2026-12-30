@@ -152,7 +152,12 @@ export function createLightsDirector({
     const issued = turn;
     const level = driver.level === LIGHTS_LEVEL.test ? 'test' : 'screen';
     const valid = () => issued === turn && !parked && pickWinner() === driver && driver.validate?.() !== false;
-    return { valid, level, screen: frontScreen || driver.screens?.[0] || '', source: driver.source,
+    const screen = frontScreen || driver.screens?.[0] || '';
+    // Only a recently acknowledged, still-current editor may move past
+    // an unanswered picture. Tests and a new driver must finish normally.
+    const following = driver.editorFollow && level === 'screen'
+      ? () => valid() && patternDelivery(driver, screen)?.delivered === true : null;
+    return { valid, level, screen, source: driver.source, following,
       press: pressForFrame(frame), pixels: frame.slice() };
   }
   function acknowledge(token, tag) {
@@ -347,15 +352,16 @@ export function createLightsDirector({
     }
     switch (next?.state) {
       case 'superseded':
-        // Another window took the lights. Its stream is on the card now, so
-        // nothing is restored from here.
+        // Another driver took over, or the last lease can't be verified.
+        // Neither allows this editor to resume or cancel on its own.
         dropSession();
         forgetRetry();
         // Another browser window can be told to give the lights back; a tool in
         // this window that took them is not something to take back from.
         commit({
           state: 'stood-down', delivered: false, restored: false, otherWindow: next.otherWindow === true,
-          error: new Error(next.otherWindow === true ? 'Another Studio window took the lights' : 'Another screen took over the lights'),
+          error: next.error?.reason === 'preview-unverified' ? next.error
+            : new Error(next.otherWindow === true ? 'Another Studio window took the lights' : 'Another screen took over the lights'),
         });
         break;
       case 'error':

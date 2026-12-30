@@ -426,7 +426,7 @@ test('wide desktop footer keeps card, firmware, Studio, and test controls in ord
   expect(regions.studio.right).toBeLessThanOrEqual(regions.test.left);
 });
 
-test('Card overview opens a visible Wi-Fi form and explains the next step after joining', async ({ page }) => {
+test('Card overview opens a visible Wi-Fi form and explains the next step after joining', async ({ page }, info) => {
   await page.addInitScript(() => {
     (window as any).__commissioningOpens = [];
     (window as any).__commissioningFetches = [];
@@ -473,6 +473,31 @@ test('Card overview opens a visible Wi-Fi form and explains the next step after 
   expect(openedUrl).toContain('wifiSetup=1');
   expect(openedUrl).not.toContain('bridgeUtility=1');
 
+  // The fallback address belongs to Studio, even on the phone. It must
+  // use the current theme instead of the browser's default white field.
+  const address = commissioning.getByLabel('Card IP address');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(address).toBeVisible();
+    const input = await address.evaluate(node => {
+      const reference = document.createElement('span');
+      reference.style.cssText = 'background:var(--bg-elev);color:var(--text-hi);font-family:var(--font-ui)';
+      node.parentElement!.append(reference);
+      const paint = (element: Element) => {
+        const style = getComputedStyle(element);
+        return [style.backgroundColor, style.color, style.fontFamily];
+      };
+      const expected = paint(reference);
+      reference.remove();
+      const rect = node.getBoundingClientRect();
+      return { actual: paint(node), expected, left: rect.left, right: rect.right };
+    });
+    expect(input.actual).toEqual(input.expected);
+    expect(input.left).toBeGreaterThanOrEqual(0);
+    expect(input.right).toBeLessThanOrEqual(width);
+    await address.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`setup-address-${width}.png`) });
+  }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toBeVisible();
 });
@@ -509,8 +534,12 @@ test('a verified card on its setup AP opens its Wi-Fi page from Continue Wi-Fi s
   expect(opened[0]).toContain('http://192.168.4.1/?wifiSetup=1');
   expect(opened[0]).not.toContain('bridgeUtility=1');
   await expect(page).toHaveURL(/#screen=card&section=overview$/);
-  await page.getByRole('button', { name: 'Use Studio setup instead', exact: true }).click();
+  await page.getByRole('button', { name: 'Show setup steps in Studio', exact: true }).click();
   await expect(page).toHaveURL(/#screen=card&section=install$/);
+  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toBeVisible();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__wifiPageOpens)).toEqual(opened);
 });
 
 test('AP setup waits for a verified join and offers a bounded manual gallery reconnect', async ({ page }) => {

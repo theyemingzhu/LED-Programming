@@ -591,10 +591,11 @@ test('exports canonical recipes and rejects invalid imports without mutating the
 test('uses an accessible lower controls drawer on a phone while keeping preview first', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  // Autoload peeks the sheet when a look exists. This spec is about opening
-  // from closed, so close first.
-  await closeControls(page);
   const trigger = page.getByRole('button', { name: 'Pattern controls', exact: true });
+  // The restored look opens the sheet asynchronously. Wait for that peek
+  // so closeControls cannot run against the initial, still closed drawer.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await closeControls(page);
   const preview = page.locator('.plab-preview');
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await trigger.click();

@@ -64,7 +64,7 @@ export function createLeanLightsSession({
   let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
   let slowSends = 0, lateStarts = 0;
   let timeoutGaps = 0, timeoutSinceDelivery = false;
-  let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0;
+  let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0, newerFrameTimeouts = 0;
   let recentGaps = Object.freeze([]);
   let lastError = null;
   let restored = null;
@@ -150,7 +150,7 @@ export function createLeanLightsSession({
 
   function onHealth(health) {
     if (state !== 'live' || stopPromise) return;
-    if (health?.reason === 'stream-superseded' || health?.reason === 'stream-reclaimed') {
+    if (health?.reason === 'stream-superseded' || health?.reason === 'stream-reclaimed' || health?.reason === 'preview-unverified') {
       otherWindow = health.otherWindow === true || health.lastError?.otherWindow === true;
       lastError = health.lastError || Object.assign(new Error('Another Studio window took the lights'), { reason: health.reason });
       delivered = false;
@@ -196,6 +196,7 @@ export function createLeanLightsSession({
       timeoutSinceDelivery = true;
       if (detail) {
         frameTimeouts++;
+        if (detail.newerFrame) newerFrameTimeouts++;
         if (detail.afterHeaders) afterHeaders++;
         if (detail.withStatus) withStatus++;
         if (detail.withPermission) withPermission++;
@@ -291,7 +292,7 @@ export function createLeanLightsSession({
     // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
       return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
-        frameTimeouts, afterHeaders, withStatus, withPermission };
+        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

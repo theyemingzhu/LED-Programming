@@ -908,6 +908,8 @@ export function createCardSimulator(
     cardId?: string;
     latencyMs?: { read: number; write: number };
     initialOutputs?: SimulatedOutput[];
+    /** Model the packed HTTP lease and strict frame order on firmware 3500. */
+    packedHttpFrames?: boolean;
     /**
      * Model the real firmware's save rule (LightweaverWeb.cpp handleConfigPost):
      * every accepted, non-staged /api/config answers `requiresReboot: true`
@@ -1059,6 +1061,7 @@ export function createCardSimulator(
   const httpLeaseMs = 6000;
   let httpLease: { id: string; windowId: string; screen: string; boot: string; until: number } | null = null;
   let httpLeaseCount = 0;
+  let nextPackedSequence = 1;
   let httpStreaming = false;
   function expireHttpStream() {
     if (httpLease && (httpLease.boot !== state.bootId || Date.now() > httpLease.until)) {
@@ -1619,11 +1622,23 @@ export function createCardSimulator(
         if (httpLease && httpLease.windowId !== lease.windowId) httpStreaming = false;
         httpLease = { ...lease, boot: state.bootId, until: Date.now() + httpLeaseMs };
         httpLeaseLog.push({ ...payload, capability: undefined });
-        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1 });
+        nextPackedSequence = 1;
+        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1,
+          ...(options.packedHttpFrames ? { maxRgbBase64Pixels: 640 } : {}) });
       }
       case '/api/stream/frame': {
         if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
-        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
+        if (options.packedHttpFrames) {
+          if (payload.sequence !== nextPackedSequence) return { body: { ok: false, error: 'sequence is not nextSequence' }, status: 409 };
+          const text = String(payload.rgbBase64 || '');
+          const bytes = Buffer.from(text, 'base64');
+          if (!bytes.length || bytes.length % 3 || bytes.length > 640 * 3 || bytes.toString('base64') !== text) {
+            return { body: { ok: false, error: 'invalid packed frame' }, status: 400 };
+          }
+          nextPackedSequence++;
+          frames.push(bytes.toString('hex').match(/.{6}/g)!);
+          lastFrameHost = CARD_HOSTS[0];
+        } else if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
         httpLease.until = Date.now() + httpLeaseMs;
         httpStreaming = true;
         return ok({ ok: true, expiresInMs: httpLeaseMs, nextSequence: Number(payload.sequence || 0) + 1 });

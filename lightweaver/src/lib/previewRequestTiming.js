@@ -2,6 +2,22 @@
 // delay a request or infer that another request caused the timeout.
 const pending = new Set();
 const timeouts = new WeakMap();
+const advanced = new WeakSet();
+
+// An unanswered request normally owns the single send slot for 2.2s.
+// Give a newer live picture room to arrive before the 1.5s stall warning.
+// This timer covers only the wait for headers. Once they arrive, allow
+// the original deadline for reading the complete acceptance or refusal.
+export function waitForFrameHeaders(init, newerFrame) {
+  const deadline = new AbortController();
+  init.signal = AbortSignal.any([init.signal, deadline.signal]);
+  const timer = setTimeout(() => {
+    if (init.signal.aborted || !newerFrame()) return;
+    advanced.add(init.signal);
+    deadline.abort(new DOMException('No reply to the previous preview frame.', 'TimeoutError'));
+  }, 1000);
+  return () => clearTimeout(timer);
+}
 
 export function observePreviewRequest(kind, { host, cardId, bootId, operationGeneration }) {
   if (!host || !cardId || !bootId || !Number.isSafeInteger(operationGeneration)) return;
@@ -26,6 +42,7 @@ export function observePreviewRequest(kind, { host, cardId, bootId, operationGen
       && signal?.aborted && signal.reason?.name === 'TimeoutError');
     if (kind === 'frame' && expired) {
       timeouts.set(error, { afterHeaders: !!afterHeaders,
+        ...(advanced.has(signal) ? { newerFrame: true } : {}),
         withStatus: !!current.withStatus, withPermission: !!current.withPermission });
     }
   };

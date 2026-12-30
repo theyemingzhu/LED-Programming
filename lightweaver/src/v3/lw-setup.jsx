@@ -1310,7 +1310,7 @@ export function SetupScreen({
                   continueWifiInStudio();
                 }}
               >Continue Wi-Fi setup</button>
-              {verifiedSetupAp && <button type="button" className="btn" onClick={continueWifiInStudio}>Use Studio setup instead</button>}
+              {verifiedSetupAp && <button type="button" className="btn" onClick={continueWifiInStudio}>Show setup steps in Studio</button>}
               {wifiPageError && <p role="alert">{wifiPageError}</p>}
             </>
           ) : (

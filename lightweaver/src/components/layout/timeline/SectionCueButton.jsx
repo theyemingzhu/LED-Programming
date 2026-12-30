@@ -24,7 +24,7 @@ export function useSectionCues(onAdded) {
   const store = useTimelineStore();
   const {
     strips, patchBoard, wiring, compiledWiring, layoutSymmetry, sidesMirrored, sectionTargets,
-    standaloneController, setStandaloneController, layoutGroupings, flushProjectAutosave,
+    standaloneController, setStandaloneController, layoutGroupings,
   } = useProject();
   const [message, setMessage] = useState('');
   const liveSidesMirrored = sidesMirrored !== false;
@@ -64,9 +64,11 @@ export function useSectionCues(onAdded) {
       });
       const result = setStandaloneController(prev => controllerWithPlaylist(prev, normalized, next.looks));
       if (result?.ok === false) throw new Error('Check this project’s wiring before adding the cue.');
+      // ProjectContext saves the committed edit, including on pagehide.
+      // A flush from this closing menu still holds the pre-cue playlist
+      // and can cancel the new draft's save.
       setMessage('');
       onAdded?.();
-      queueMicrotask(() => flushProjectAutosave?.());
     } catch (error) {
       setMessage(error.message);
     }

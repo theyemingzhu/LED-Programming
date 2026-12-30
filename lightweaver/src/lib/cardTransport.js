@@ -8,7 +8,7 @@ import {
   refreshExpectedCardFirmware,
 } from './cardIdentity.js';
 import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCardWrites } from './cardExactWrites.js';
-import { observePreviewRequest } from './previewRequestTiming.js';
+import { observePreviewRequest, waitForFrameHeaders } from './previewRequestTiming.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
@@ -328,7 +328,7 @@ export function createTransportAuthority({
   };
   const baseUrl = transport === CARD_TRANSPORTS.LOCAL ? '' : cardHostToUrl(normalizedHost);
   const doFetch = fetchImpl || globalThis.fetch;
-  const request = async (path, init = {}) => {
+  const request = async (path, init = {}, newerFrame) => {
     assertCurrent();
     if (waitingForProject(immutableSnapshot.cardId) && isCardMutation(path, init.method) && path !== '/api/owner/capability') throw switchingError();
     if (typeof doFetch !== 'function') throw new TypeError('fetch is unavailable');
@@ -379,7 +379,10 @@ export function createTransportAuthority({
         : path === '/api/owner/capability' ? observePreviewRequest('permission', immutableSnapshot) : null;
     let outcome, response, requestError;
     try {
-      response = await doFetch(request.url, request.init);
+      const clearWait = exactWrite && path === '/api/stream/frame' && request.init.method === 'POST'
+        && typeof newerFrame === 'function' && waitForFrameHeaders(request.init, newerFrame);
+      try { response = await doFetch(request.url, request.init); }
+      finally { if (clearWait) clearWait(); }
       if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });

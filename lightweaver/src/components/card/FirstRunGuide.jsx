@@ -120,6 +120,12 @@ function wifiRetryLine(station) {
   return `Check ${station.cardId} at ${station.host} without reopening USB.`;
 }
 
+// Find can turn into Choose USB port while Enter is still down. Only a
+// separate press may open the chooser for another device.
+function ignoreHeldEnter(event) {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault();
+}
+
 function WifiRetryButton({ onClick }) {
   return (
     <button type="button" className="btn primary" aria-describedby="first-card-socket" data-testid="first-run-wifi-retry" onClick={onClick}>
@@ -137,7 +143,7 @@ function Step({ step, children, networkQuestion, wifiCheck }) {
         {!step.done && <p id={wifiCheck?.station ? 'first-card-socket' : undefined} aria-live="polite">
           {networkQuestion ? NETWORK_LINE : wifiCheck?.station ? wifiRetryLine(wifiCheck.station) : step.line}
         </p>}
-        {wifiCheck?.problem && <p role="alert" data-testid="first-run-usb-problem">{wifiCheck.problem.message}</p>}
+        {wifiCheck?.problem && <p id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{wifiCheck.problem.message}</p>}
       </div>
       {wifiCheck?.station && <WifiRetryButton onClick={wifiCheck.retry} />}
       {!step.done && children}
@@ -182,6 +188,7 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
       )}
       {offerWifi && <WifiRetryButton onClick={onRetryWifi} />}
       <button type="button" className={offerInspection || offerWifi ? 'btn' : 'btn primary'} ref={firstButton} data-testid="first-run-card-door"
+        onKeyDown={ignoreHeldEnter}
         aria-describedby={problem && !finding ? 'first-card-problem first-card-socket' : 'first-card-socket'}
         aria-disabled={finding || undefined} aria-busy={finding || undefined}
         onClick={finding ? undefined : onFindCard}>
@@ -350,8 +357,10 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
             ) : doors[step.id] ? (
               <button type="button" className={`btn${step.current && !check?.station ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
                 disabled={busy || !step.current} aria-disabled={finding || undefined}
+                onKeyDown={step.id === 'card' ? ignoreHeldEnter : undefined}
+                aria-describedby={step.id === 'card' && check?.problem ? 'first-card-problem' : undefined}
                 aria-busy={step.id === 'card' && finding || undefined} onClick={finding ? undefined : doors[step.id]}>
-                {step.id === 'card' && finding ? 'Checking…' : labelFor(step)}
+                {step.id === 'card' && finding ? 'Checking…' : step.id === 'card' && check?.choosePort ? 'Choose USB port' : labelFor(step)}
               </button>
             ) : null}
           </Step>
