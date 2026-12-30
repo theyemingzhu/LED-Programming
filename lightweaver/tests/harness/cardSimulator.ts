@@ -1069,6 +1069,13 @@ export function createCardSimulator(
       httpStreaming = false;
     }
   }
+  // As in LightweaverHttpFrameStream.cpp validateLease, a restart or
+  // completed expiry leaves no lease. A different active lease must be
+  // left alone. Both refusals apply to frames and to Stop.
+  const refusedLease = () => ({
+    status: 409,
+    body: { ok: false, error: httpLease ? 'stream lease binding changed' : 'stream lease is missing' },
+  });
   // LightweaverFrameSourcePolicy.h applies a 2 s watchdog to WebSocket
   // frames. The separate HTTP lease can keep its own stream alive longer.
   let socketFrame: { at: number; bootId: string } | null = null;
@@ -1627,7 +1634,7 @@ export function createCardSimulator(
           ...(options.packedHttpFrames ? { maxRgbBase64Pixels: 640 } : {}) });
       }
       case '/api/stream/frame': {
-        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
+        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return refusedLease();
         if (options.packedHttpFrames) {
           if (payload.sequence !== nextPackedSequence) return { body: { ok: false, error: 'sequence is not nextSequence' }, status: 409 };
           const text = String(payload.rgbBase64 || '');
@@ -1644,7 +1651,7 @@ export function createCardSimulator(
         return ok({ ok: true, expiresInMs: httpLeaseMs, nextSequence: Number(payload.sequence || 0) + 1 });
       }
       case '/api/stream/stop':
-        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
+        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return refusedLease();
         httpLease = null;
         httpStreaming = false;
         return ok({ ok: true });

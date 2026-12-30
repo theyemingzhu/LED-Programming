@@ -147,6 +147,14 @@ export function createLightsDirector({
   const tails = new Set(); // ids whose claim was released and whose ending is still being reported
   let sequence = 0;
   let turn = 0, acknowledged = null, picture = null;
+  const pendingEditorFrames = new Set();
+  // Mark frames at preparation time. An older frame can return successfully
+  // even after another Studio window has taken its lease.
+  function afterNextEditorFrame(listener) {
+    const pending = { listener };
+    pendingEditorFrames.add(pending);
+    return () => pendingEditorFrames.delete(pending);
+  }
   function frameTag(driver, frame) {
     if (!frame) return undefined;
     const issued = turn;
@@ -158,6 +166,7 @@ export function createLightsDirector({
     const following = driver.editorFollow && level === 'screen'
       ? () => valid() && patternDelivery(driver, screen)?.delivered === true : null;
     return { valid, level, screen, source: driver.source, following,
+      waiting: following && pendingEditorFrames.size ? [...pendingEditorFrames] : null,
       press: pressForFrame(frame), pixels: frame.slice() };
   }
   function acknowledge(token, tag) {
@@ -172,6 +181,13 @@ export function createLightsDirector({
     acknowledged = { cardId: token.cardId, bootId: token.bootId, projectId: token.projectId, level: tag.level, screen: tag.screen,
       source: tag.source, ackAt: tick, changedAt: changed ? tick : acknowledged.changedAt };
     tag.press?.accepted(token);
+    // Read the committed delivery state. An edit or route change can still
+    // cancel the wait between this acknowledgement and its callback.
+    if (tag.waiting) queueMicrotask(() => {
+      for (const pending of tag.waiting) {
+        if (pendingEditorFrames.delete(pending)) pending.listener();
+      }
+    });
   }
   let snapshot = Object.freeze({ state: 'idle', driver: null, delivered: false, error: null, restored: null, stalledMs: 0, otherWindow: false });
   let session = null;
@@ -812,6 +828,7 @@ export function createLightsDirector({
     getState: () => snapshot,
     frameEvidence: id => id && acknowledged?.cardId === id ? acknowledged : null,
     patternDelivery,
+    afterNextEditorFrame,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

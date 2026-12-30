@@ -518,6 +518,8 @@ function revokedStreamError(reason = 'authority-revoked') {
 }
 
 export const HTTP_FRAME_RETRIES = 3;
+// Local evidence only. A JSON reply cannot set this marker.
+const RECOVERED_SEQUENCE = Symbol('recovered sequence');
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
@@ -579,14 +581,14 @@ export function createHttpFrameTransport(host = '', {
   // the release, with its original, shorter deadline.
   const opening = new AbortController();
   const cancelPendingOpen = () => opening.abort();
-  const read = async (path, verifying = false) => {
+  const read = async (path, { verifying = false, afterFrameRefusal = false } = {}) => {
     assertAuthority();
     const signal = verifying
       ? AbortSignal.any([opening.signal, AbortSignal.timeout(openingTimeoutMs)])
       : requestSignal();
     signal.throwIfAborted();
     let result;
-    if (typeof authority.request === 'function') result = await authority.request(path, { signal });
+    if (typeof authority.request === 'function') result = await authority.request(path, { signal, afterFrameRefusal });
     else {
       const response = await fetchImpl(`${baseUrl}${path}`, {
         method: 'GET', cache: 'no-store', credentials: 'omit', signal,
@@ -651,13 +653,13 @@ export function createHttpFrameTransport(host = '', {
   };
   const ensurePhysicalSupport = async () => {
     if (physicalSupportVerified) return;
-    const status = await read('/api/status', true);
+    const status = await read('/api/status', { verifying: true });
     if (hasStudioStreamPriority(status?.capabilities)) studioPriority = true;
     // Same as the WebSocket path: /api/status never carries this capability,
     // /api/firmware-info does. It must answer for the same card and boot.
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && status?.cardId === initial.cardId && status?.bootId === initial.bootId) {
-      const info = await read('/api/firmware-info', true);
+      const info = await read('/api/firmware-info', { verifying: true });
       physical = info?.cardId === initial.cardId && (!info?.bootId || info.bootId === initial.bootId)
         && info?.capabilities?.physicalFrameOrder?.version === 1;
     }
@@ -684,16 +686,20 @@ export function createHttpFrameTransport(host = '', {
     };
     nextSequence = Number.isSafeInteger(Number(result.nextSequence)) ? Number(result.nextSequence) : sequence;
   };
-  const ensureLease = async sequence => {
+  const ensureLease = async (sequence, named) => {
     if (lease && nowImpl() < lease.expiresAt - leaseRefreshMarginMs) return;
     if (lease?.lostReply) stopUnverifiedPreview();
+    // A clock gap cannot tell expiry from a handoff. The ordinary preview
+    // frame still carries the original lease. Acceptance extends it and a
+    // refusal below distinguishes a vacant card from a replacement stream.
+    if (lease && studioPriority && !named) return;
     await acquireLease(sequence);
   };
 
-  function stopUnverifiedPreview() {
+  function stopUnverifiedPreview(streamOwner) {
     revoked = true;
     throw Object.assign(new Error('Studio could not verify the preview. Check the selected card before trying again.'), {
-      reason: 'preview-unverified',
+      reason: 'preview-unverified', streamOwner,
     });
   }
 
@@ -703,7 +709,7 @@ export function createHttpFrameTransport(host = '', {
       if (physicalOrder) await ensurePhysicalSupport();
       if (!isCurrent() || opening.signal.aborted) return { ok: true, fenced: true };
       const named = Number.isSafeInteger(Number(sequence));
-      await ensureLease(named ? Number(sequence) : nextSequence);
+      await ensureLease(named ? Number(sequence) : nextSequence, named);
       // A caller that names no sequence takes the card's: a fresh lease starts
       // the count again, so it is read after the lease, never before.
       const requestedSequence = named ? Number(sequence) : nextSequence;
@@ -740,6 +746,9 @@ export function createHttpFrameTransport(host = '', {
         wireSequence = Number.isSafeInteger(reportedNext) && reportedNext > wireSequence
           ? reportedNext
           : wireSequence + 1;
+        // Remember every confirmed chunk. Only the one outstanding
+        // request can advance an unnamed preview without a reply.
+        if (studioPriority && !named) nextSequence = wireSequence;
       }
       nextSequence = wireSequence;
       return last;
@@ -747,12 +756,13 @@ export function createHttpFrameTransport(host = '', {
 
   // What the card says about who holds the lights, or null for a card without
   // studioStreamPriority (or one that did not answer). Read only, one request.
-  const studioOwner = async () => {
+  const studioOwner = async (afterFrameRefusal = false) => {
     if (!studioPriority || revoked) return null;
     try {
-      const status = await read('/api/status');
+      const status = await read('/api/status', { afterFrameRefusal });
       if (!hasStudioStreamPriority(status?.capabilities)) return null;
       return { cardId: status.cardId, bootId: status.bootId, otherWindow: cardNamesOtherWindow(status),
+        studioStream: status.studioStream === true,
         streamWindow: String(status.streamWindow || ''), streamScreen: String(status.streamScreen || '') };
     } catch { return null; }
   };
@@ -764,38 +774,60 @@ export function createHttpFrameTransport(host = '', {
     async sendFrame(pixels, seg, options = {}) {
       // One lost reply leaves this side and the card disagreeing about the next
       // sequence, and a busy card can let its lease lapse before the
-      // frame arrives; either way the card answers 409. A caller that names no
-      // sequence takes a fresh lease and sends the frame again, a few times,
-      // before the failure is reported.
+      // frame arrives. A sequence refusal is distinct from an empty lease.
+      // Only the latter needs a new lease on a card that reports ownership.
+      let reconciling = false;
       for (let attempt = 0; ; attempt += 1) {
         try {
-          return await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
+          const result = await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
+          return reconciling ? { ...result, [RECOVERED_SEQUENCE]: true } : result;
         } catch (error) {
-          if (lease && frameTimeoutDetails(error)?.newerFrame) lease.lostReply = true;
+          // A timeout after headers leaves the sequence just as uncertain
+          // as a missing header. Verify who still has the lights before
+          // replacing a lease on cards that report the active Studio.
+          if (lease && studioPriority && frameTimeoutDetails(error)) lease.lostReply = true;
           // A refused permission is not a lost lease: asking again with the same
           // permission only repeats the refusal, so it goes up at once.
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
             || error.status !== 409
             || Number.isSafeInteger(Number(options.sequence)) || revoked) throw error;
-          // A card with studioStreamPriority hands the lights to whoever leased last.
-          // If it names another window, asking again would take them straight back
-          // and the two windows would trade the stream. Report it instead.
-          const owner = await studioOwner();
-          if (lease?.lostReply) {
-            if (owner?.cardId !== initial.cardId || owner?.bootId !== initial.bootId) stopUnverifiedPreview();
-            // The card checks the binding before checking the sequence.
-            // A shared window ID alone is insufficient: a child tab can
-            // inherit it. Never renew or stop someone else's lease.
-            if (owner.otherWindow) revoked = true;
-            else if (!owner.streamWindow || owner.streamWindow !== lease.windowId
-              || owner.streamScreen !== lease.screen || error.cardSaid !== 'sequence is not nextSequence') {
-              stopUnverifiedPreview();
-            }
+          const owner = await studioOwner(true);
+          if (studioPriority && (owner?.cardId !== initial.cardId || owner?.bootId !== initial.bootId)) {
+            stopUnverifiedPreview();
           }
           if (owner?.otherWindow === true) {
+            revoked = true;
             error.cardNamesOtherWindow = true;
             error.streamOwner = owner;
             throw error;
+          }
+          // The card checks the binding before the sequence. A changed
+          // binding is another lease even if a child tab inherited both
+          // labels. Never renew or stop it.
+          const expired = error.cardSaid === 'stream lease expired' || error.cardSaid === 'stream lease is missing';
+          if (error.cardSaid === 'stream lease binding changed'
+            || (owner?.streamScreen && owner.streamScreen !== lease?.screen)
+            || (expired && (owner?.studioStream || owner?.streamWindow))) {
+            stopUnverifiedPreview(owner && { ...owner, bindingChanged: true });
+          }
+          if (studioPriority) {
+            const sameStream = error.cardSaid === 'sequence is not nextSequence'
+              && owner.streamWindow && owner.streamWindow === lease?.windowId && owner.streamScreen === lease.screen;
+            // A WebSocket source can be active even with both labels empty.
+            const vacant = expired && !lease?.lostReply && !owner.studioStream && !owner.streamWindow && !owner.streamScreen;
+            if (!sameStream && !vacant) stopUnverifiedPreview();
+            if (sameStream) {
+              // A status reply can be out of date as soon as we read it.
+              // Keep the original lease so the card still rejects a handoff.
+              // We already tried the last confirmed number. Only a refusal
+              // of that number after one lost reply proves it advanced.
+              if (attempt || nextSequence >= 0xffffffff) stopUnverifiedPreview();
+              if (lease.lostReply) {
+                nextSequence++;
+                reconciling = true;
+              }
+              continue;
+            }
           }
           lease = null;
         }
@@ -805,7 +837,21 @@ export function createHttpFrameTransport(host = '', {
       cancelPendingOpen();
       if (revoked) return { ok: true, revoked: true };
       assertAuthority();
-      const reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+      let reply;
+      try {
+        reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+      } catch (error) {
+        // A Stop can be the first request refused after a takeover.
+        // Identify only the original binding the card rejected. A timeout
+        // or an expired lease says nothing about a competing editor.
+        if (studioPriority && error?.reason === 'http-frame-failed' && error.status === 409
+          && error.cardSaid === 'stream lease binding changed') {
+          revoked = true;
+          lease = null;
+          error.rejectedRelease = { cardId: initial.cardId, bootId: initial.bootId };
+        }
+        throw error;
+      }
       revoked = true;
       lease = null;
       return confirm ? reply : { ok: true };
@@ -1050,12 +1096,13 @@ export function createCardFrameStream({
     if (truncationNotice) truncationNoticeAt = now();
   }
 
-  function emitHealth(frameTag, sentAt) {
+  function emitHealth(frameTag, sentAt, sequenceRecovered) {
     if (typeof onHealth !== 'function') return;
     try {
       onHealth({
         active,
         ...(frameTag !== undefined ? { frameTag } : {}),
+        ...(sequenceRecovered ? { sequenceRecovered: true } : {}),
         ...(sentAt !== undefined && !consecutiveFailures && lastDeliveredAt >= sentAt
           ? { sendMs: lastDeliveredAt - sentAt } : {}),
         delivered: consecutiveFailures === 0,
@@ -1117,6 +1164,7 @@ export function createCardFrameStream({
       && (!ownership || ownership.isOwner());
     const send = (async () => {
       const sentAt = now();
+      let sequenceRecovered = false;
       try {
         // Leave a slow link its full deadline. Only abandon the wait for
         // a stale picture on a warm, responsive link with a newer one ready.
@@ -1148,6 +1196,7 @@ export function createCardFrameStream({
         } else {
           lastSentAt = now();
           lastDeliveredAt = lastSentAt;
+          sequenceRecovered = result?.[RECOVERED_SEQUENCE] === true;
           quickReplies = frameTag?.following && lastSentAt >= sentAt && lastSentAt - sentAt < 250
             ? Math.min(4, quickReplies + 1) : 0;
           sentFrames += 1;
@@ -1159,7 +1208,7 @@ export function createCardFrameStream({
       } catch (error) {
         if (isCurrent()) noteFailure(error);
       }
-      if (isCurrent()) emitHealth(frameTag, sentAt);
+      if (isCurrent()) emitHealth(frameTag, sentAt, sequenceRecovered);
     })();
     inflightPromise = send;
     try {

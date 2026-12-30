@@ -869,6 +869,31 @@ test('only the current exact preview rejection moves the boot check forward, wit
   }
 });
 
+test('the owner read after a refused frame can advance the boot check without trying another lease', async t => {
+  const identity = { id: 'lw-123456789abc', exactWritesRequired: true, pickerSelectionId: 'a' };
+  const select = pickerPairing(t, identity);
+  for (const change of ['restart', 'ordinary read', 'same boot', 'missing boot', 'other card', 'pairing', 'project']) {
+    select(identity);
+    const status = readyStatus({ cardId: identity.id, projectId: 'first', capabilities: { exactWrites: { version: 1 } } });
+    const link = linkFor(status), bound = link.getState(), checks = [], sent = [];
+    link.checkForController = expected => checks.push(expected);
+    const authority = createTransportAuthority({
+      transport: CARD_TRANSPORTS.DIRECT, host: bound.host, status, link,
+      fetchImpl: async (url, init) => {
+        sent.push([new URL(url).pathname, init.method || 'GET']);
+        if (change === 'pairing') select({ ...identity, pickerSelectionId: 'b' });
+        if (change === 'project') link.replace({ ...bound, readiness: { ...status, projectId: 'second' } });
+        return Response.json({ ...status, cardId: change === 'other card' ? 'lw-ff0000000001' : identity.id,
+          bootId: change === 'same boot' ? status.bootId : change === 'missing boot' ? '' : 'boot-3' });
+      },
+    });
+    await authority.request('/api/status', { afterFrameRefusal: change !== 'ordinary read' });
+    assert.deepEqual(checks, change === 'restart' ? [bound] : [], change);
+    assert.deepEqual(sent, [['/api/status', 'GET']]);
+    assert.equal(link.getState().validatedBootId, status.bootId, 'a single read must never validate the new boot');
+  }
+});
+
 test('picker authority pins each write to the active hardware, boot and selection, with no legacy retry', async t => {
   const id = 'lw-123456789abc';
   const host = '192.168.18.70';

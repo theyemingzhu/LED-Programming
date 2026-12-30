@@ -60,6 +60,8 @@ function timerDetails(reason, ms, counts, pauseCount) {
   if (bounded(counts.frameTimeouts) && counts.frameTimeouts > 0 && counts.frameTimeouts <= counts.timeouts
     && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) {
     keys.push(...frameTimeoutKeys);
+    if (bounded(counts.sequenceRecoveries) && counts.sequenceRecoveries > 0
+      && counts.sequenceRecoveries <= Math.min(counts.frameTimeouts, counts.accepted)) keys.push('sequenceRecoveries');
     if (bounded(counts.newerFrameTimeouts) && counts.newerFrameTimeouts > 0
       && counts.newerFrameTimeouts <= counts.frameTimeouts - counts.afterHeaders) keys.push('newerFrameTimeouts');
   }
@@ -69,7 +71,7 @@ function timerDetails(reason, ms, counts, pauseCount) {
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts']
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', 'sequenceRecoveries']
     .filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   // An earlier edit may have had a longer gap. If the new interval is
@@ -95,11 +97,13 @@ export function frameCountText(counts) {
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 
-export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts }) {
+export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, sequenceRecoveries }) {
   return [frameTimeouts + (frameTimeouts === 1 ? ' frame timeout' : ' frame timeouts'),
     afterHeaders + ' after headers', withStatus + ' overlapped a status check',
     withPermission + ' overlapped a permission request',
-    newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready'].filter(Boolean).join(' · ');
+    newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready',
+    sequenceRecoveries && sequenceRecoveries + (sequenceRecoveries === 1 ? ' frame number mismatch resolved' : ' frame number mismatches resolved'),
+  ].filter(Boolean).join(' · ');
 }
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',

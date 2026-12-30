@@ -240,6 +240,28 @@ test('after another browser takes the stream, Take control works before the next
   }
 });
 
+test('a refused binding retires just the old browser grant even if the stream labels were copied', async () => {
+  const c = bench();
+  const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
+  const owner = { cardId: spirit, bootId: 'first', streamWindow: 'same', otherWindow: false, bindingChanged: true };
+  c.select(target);
+  assert.ok((await c.request(target, { editor: true })).ok);
+  const old = c.watchEditorStream({ ...target.readiness, host: target.host });
+  for (const patch of [{ cardId: sky }, { bootId: 'second' }, { bindingChanged: false }]) {
+    old({ ...owner, ...patch });
+    assert.ok(c.canControl(target));
+  }
+  old(owner);
+  assert.equal(c.canControl(target), false);
+  assert.equal(c.get(spirit).state, 'view');
+  assert.match(c.get(spirit).message, /Take control/);
+  assert.equal((await c.request(target, { editor: true })).ok, false);
+  assert.ok((await c.request(target, { take: true })).ok);
+  old(owner);
+  assert.ok(c.canControl(target), 'a late refusal must leave the new grant alone');
+  assert.deepEqual(c.sent, []);
+});
+
 test('a rival frame report cannot release a firmware lease, a group, a light test or a write', async () => {
   for (const mode of ['firmware', 'group', 'test', 'saving']) {
     const c = bench();
@@ -250,6 +272,7 @@ test('a rival frame report cannot release a firmware lease, a group, a light tes
     if (mode === 'test') assert.ok((await c.setTest(target, true)).ok);
     const done = mode === 'saving' ? c.holdCommand(target, c.get(sky).generation) : null;
     watch?.({ cardId: sky, bootId: 'first', otherWindow: true, streamWindow: 'stage-pc' });
+    watch?.({ cardId: sky, bootId: 'first', bindingChanged: true });
     assert.ok(c.canControl(target), mode);
     done?.();
   }

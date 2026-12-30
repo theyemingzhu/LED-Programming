@@ -66,13 +66,59 @@ test.describe('practice card timing', () => {
     expect((await call('stream/frame', frame)).status).toBe(200);
     expect((await call('status')).data.streaming).toBe(true);
     timing.restart();
-    expect((await call('stream/frame', { ...frame, sequence: 2 })).status).toBe(409);
+    // validateLease in the card distinguishes an empty slot from a different
+    // owner's active lease. Both refuse a stale frame or Stop with HTTP 409.
+    for (const path of ['stream/frame', 'stream/stop']) {
+      expect(await call(path, { ...frame, sequence: 2 })).toMatchObject({
+        status: 409, data: { error: 'stream lease is missing' },
+      });
+    }
     expect(card.frames).toHaveLength(1);
     expect((await call('status')).data.streaming).toBe(false);
     const newLease = (await call('stream/lease', {})).data.leaseId;
     expect(newLease).not.toBe(leaseId);
     expect((await call('stream/frame', { ...frame, leaseId: newLease })).status).toBe(200);
+    for (const path of ['stream/frame', 'stream/stop']) {
+      expect(await call(path, { ...frame, sequence: 2 })).toMatchObject({
+        status: 409, data: { error: 'stream lease binding changed' },
+      });
+    }
     expect(card.frames).toHaveLength(2);
+    expect((await call('status')).data.streaming).toBe(true);
+    expect((await call('stream/frame', { ...frame, leaseId: newLease, sequence: 2 })).status).toBe(200);
+    expect(card.frames).toHaveLength(3);
+  });
+
+  test('an abandoned request during restart cannot take the new preview lease later', async ({ page }) => {
+    const { card, timing } = createPracticeCard(cardState('playing'), {
+      timing: 'real',
+      overrides: { spontaneousSilence: null, unsettledAfterRestart: null, restartSilenceMs: 650, replyJitter: 0 },
+    });
+    await card.install(page, ['rehearsal.invalid']);
+    const ask = (windowId: string, abort: boolean) => page.evaluate(async ({ windowId, abort }) => {
+      try {
+        const reply = await fetch('http://rehearsal.invalid/api/stream/lease', {
+          method: 'POST', body: JSON.stringify({ windowId }), signal: abort ? AbortSignal.timeout(130) : undefined,
+        });
+        return (await reply.json()).leaseId;
+      } catch (error) {
+        return (error as Error).name;
+      }
+    }, { windowId, abort });
+    timing.restart();
+    expect(await ask('old', true)).toBe('TimeoutError');
+    expect(timing.state().silent).toBe(true);
+    timing.endSilence();
+    const current = await ask('new', false);
+    expect(current).toBeTruthy();
+    // The old request has had time to wake and pass through the simulated reply delay.
+    await page.waitForTimeout(850);
+    expect(card.httpLeaseLog.map(request => request.windowId)).toEqual(['new']);
+    const status = await page.evaluate(async leaseId => (await fetch('http://rehearsal.invalid/api/stream/frame', {
+      method: 'POST', body: JSON.stringify({ leaseId, pixels: ['778899'], sequence: 1 }),
+    })).status, current);
+    expect(status).toBe(200);
+    expect(card.frames).toEqual([['778899']]);
   });
 
   test('a Fast card and a Real-timing card run at the same time in two tabs', async ({ browser }) => {

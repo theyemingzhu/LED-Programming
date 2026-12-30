@@ -305,6 +305,22 @@ test('show only the measured early frame deadlines, bounded by missing headers',
   }
 });
 
+test('only count confirmed frame number recoveries inside the measured timeout interval', () => {
+  const start = { accepted: 1, missed: 1, timeouts: 1, httpErrors: 0, gaps: 0,
+    frameTimeouts: 1, afterHeaders: 0, withStatus: 0, withPermission: 0, sequenceRecoveries: 1 };
+  const end = { ...start, accepted: 5, missed: 4, timeouts: 4, frameTimeouts: 4, sequenceRecoveries: 3 };
+  const counts = frameCountDelta(start, end);
+  const report = formatCardActionTrail(quietSave({ counts }));
+  assert.match(report, /3 frame timeouts/);
+  assert.match(report, /2 frame number mismatches resolved/);
+  for (const value of [-1, 0, 4, 0.5, 'private', undefined]) {
+    const text = formatCardActionTrail(quietSave({ counts: { ...counts, sequenceRecoveries: value } }));
+    assert.doesNotMatch(text, /mismatch|private/);
+    assert.match(text, /3 frame timeouts/);
+  }
+  assert.doesNotMatch(formatCardActionTrail(quietSave({ counts: { ...counts, accepted: 1 } })), /mismatch/);
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });

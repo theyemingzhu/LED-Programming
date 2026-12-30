@@ -14,12 +14,13 @@ const MAX_FRAME_GAP_MS = 5_000;
 const MAX_PAUSED_MS = 30_000;
 const FRESH_MS = 3_000;
 
-// The director checks freshness and current authority at read time. After
-// borrowing time from a brief delivery gap, check the same stream again
-// at the deadline, including at least one later accepted picture.
+// A live clock always belongs to one stream. An ordinary save (e.g.
+// wiring) has no such receipt. A resumed clock also needs an acceptance
+// later than the one that ended its gap.
 export function quietDeliveryCurrent(clock, delivery) {
-  return clock.resumedAt == null || Boolean(delivery?.delivered && delivery.stream === clock.stream
-    && delivery.ackAt > clock.resumedAt);
+  if (!clock.stream && !clock.following) return clock.resumedAt == null;
+  return Boolean(delivery?.delivered && delivery.stream && (!clock.stream || delivery.stream === clock.stream)
+    && (clock.resumedAt == null || delivery.ackAt > clock.resumedAt));
 }
 
 // Describe the clock's actual transition, separate from eligibility or the

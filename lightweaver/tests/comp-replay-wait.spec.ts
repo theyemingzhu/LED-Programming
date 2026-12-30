@@ -431,6 +431,63 @@ test('a resumed 12-light Plasma comp keeps its grant through one 800ms renderer 
   expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(config|projects|wiring|control|update|wifi|reboot)\b/.test(r.path))).toEqual([]);
 });
 
+for (const phase of ['picture', 'release'] as const) test('a quiet save must yield when a second editor takes over during ' + phase, async ({ page }) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, status, menu } = await openSeparateDraft(page, true, true);
+  const cell = page.getByTestId('comp-cell-c1-whole');
+  const chip = page.getByTestId('installed-project-chip');
+  await cell.click();
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect(status).toContainText('Live preview only');
+  await page.locator('header').getByTestId('pattern-install-on-card').click();
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await expect.poll(() => card.state.projectStore?.head, { timeout: 12_000 }).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ripple');
+  const boot = card.state.bootId, head = card.state.projectStore!.head;
+  await cell.click();
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(chip).toHaveText('Save pending');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  const handoff = () => {
+    const lease = card.httpLeaseLog.at(-1)!;
+    expect(lease.windowId).toBeTruthy();
+    expect(lease.screen).toBe('pattern');
+    // Even two windows with matching labels have different leases.
+    card.takeLeaseAs(String(lease.windowId), String(lease.screen));
+  };
+  if (phase === 'picture') {
+    const count = card.frames.length;
+    const release = card.holdNextReply('/api/stream/frame');
+    try {
+      await expect.poll(() => card.frames.length).toBeGreaterThan(count);
+      handoff();
+      // The old receipt crosses the 900 ms test deadline inside the 1.5 s stall grace.
+      await page.waitForTimeout(1050);
+    } finally {
+      release();
+    }
+  } else {
+    // A final accepted frame cannot overrule a subsequent explicit refusal.
+    const releasing = (url: URL) => url.hostname === MATRIX_HOST && url.pathname.endsWith('/stream/stop');
+    await page.route(releasing, async route => {
+      if (route.request().method() === 'POST') handoff();
+      await route.fallback();
+    });
+    const refusal = await page.waitForResponse(r => releasing(new URL(r.url())) && r.request().method() === 'POST');
+    expect(refusal.status()).toBe(409);
+    expect(await refusal.json()).toMatchObject({ error: 'stream lease binding changed' });
+  }
+  const configs = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  await expect.poll(async () => configs().length > 1 || await menu.getAttribute('data-state') === 'view').toBe(true);
+  expect(configs()).toHaveLength(1);
+  await expect(menu).toHaveAttribute('data-state', 'view');
+  expect(card.state.bootId).toBe(boot);
+  expect(card.state.projectStore?.head).toBe(head);
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ocean');
+});
+
 test('a changed physical output explains a blocked quiet save without writing or opening a setup screen', async ({ page }, info) => {
   await page.setViewportSize({ width: 1340, height: 890 });
   const { card, status } = await openSeparateDraft(page, true, true);

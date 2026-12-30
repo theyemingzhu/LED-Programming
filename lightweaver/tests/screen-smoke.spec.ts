@@ -1197,12 +1197,20 @@ test('patterns section rows stay within the viewport and the footer stays single
   // natural heights — legitimately have different `top`s while still being
   // vertically centered on one row. Compare centers, not tops, to check
   // they're all on the same line without wrapping.
-  const statusMetrics = await page.locator('.status-bar').evaluate(el => ({
+  const bar = page.locator('.status-bar');
+  await expect(bar.locator('.sb-card')).toBeVisible();
+  await expect(bar.getByTestId('studio-freshness')).toBeVisible();
+  await expect(bar.getByTestId('test-strip-control')).toBeVisible();
+  const statusMetrics = await bar.evaluate(el => ({
     height: el.getBoundingClientRect().height,
-    childCenters: Array.from(el.children, child => {
-      const r = child.getBoundingClientRect();
-      return Math.round(r.top + r.height / 2);
-    }),
+    // Layout mounts its readout here. On Patterns the unused host has
+    // no box, so its zero rectangle is not a row at the top of the page.
+    childCenters: Array.from(el.children)
+      .filter(child => !child.matches('[data-canvas-status]:empty') || child.getClientRects().length > 0)
+      .map(child => {
+        const r = child.getBoundingClientRect();
+        return Math.round(r.top + r.height / 2);
+      }),
   }));
   expect(statusMetrics.height).toBeLessThanOrEqual(32);
   const centers = statusMetrics.childCenters;

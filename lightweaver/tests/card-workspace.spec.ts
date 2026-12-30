@@ -90,11 +90,22 @@ async function renderProjectSwitchCardHarness(page, mode: 'offline' | 'duplicate
       projectFingerprint: fingerprint,
       piece: { id: installed.id, name: installed.name },
     };
-    let releasePostReplaceRead;
+    let releasePostReplaceRead!: () => void;
+    const postReplaceReady = new Promise<void>(resolve => { releasePostReplaceRead = resolve; });
     let releaseInitialEvidence;
     let initialEvidenceHeld = false;
     let shouldHoldInitialEvidence = scenario === 'cloud-late';
     const calls = { save: 0, replace: 0, open: 0, association: 0, associationMarker: null, openOptions: null };
+    const associationAtRead: number[] = [];
+    const postReplaceStatus = async () => {
+      associationAtRead.push(calls.association);
+      // All readers share one gate, but each must receive its own body.
+      // A background poll must not overwrite the project's pending reply.
+      await postReplaceReady;
+      return new Response(JSON.stringify(status), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    };
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
@@ -108,13 +119,7 @@ async function renderProjectSwitchCardHarness(page, mode: 'offline' | 'duplicate
             outputReady: false,
           }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
-        if (scenario === 'association' && calls.replace > 0) {
-          return new Promise(resolve => {
-            releasePostReplaceRead = () => resolve(new Response(JSON.stringify(status), {
-              status: 200, headers: { 'Content-Type': 'application/json' },
-            }));
-          });
-        }
+        if (scenario === 'association' && calls.replace > 0) return postReplaceStatus();
         return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (url === 'http://lightweaver.local/api/firmware-info') {
@@ -233,7 +238,9 @@ async function renderProjectSwitchCardHarness(page, mode: 'offline' | 'duplicate
     (window as any).__projectSwitchHarness = {
       calls,
       releaseSave: () => releaseSave?.(),
-      releasePostReplaceRead: () => releasePostReplaceRead?.(),
+      associationAtRead,
+      overlapPostReplaceRead: () => { void postReplaceStatus(); },
+      releasePostReplaceRead,
       initialEvidenceHeld: () => initialEvidenceHeld,
       releaseInitialEvidence: () => releaseInitialEvidence?.(),
       releaseCloudCandidates: () => renderCard({
@@ -1681,6 +1688,10 @@ test('Card project switch hands off persistence association before post-replacem
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 1, association: 1, associationMarker: { generation: 8, revision: 0 },
   });
+  await expect(page).toHaveURL(/#screen=card&section=overview$/);
+  await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.associationAtRead[0])).toBe(1);
+  // An ordinary background poll can be waiting on the same practice status.
+  await page.evaluate(() => (window as any).__projectSwitchHarness.overlapPostReplaceRead());
   await expect(page).toHaveURL(/#screen=card&section=overview$/);
   await page.evaluate(() => (window as any).__projectSwitchHarness.releasePostReplaceRead());
   await expect(page).toHaveURL(/#screen=pattern$/);

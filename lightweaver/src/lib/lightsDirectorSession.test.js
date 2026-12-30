@@ -143,7 +143,7 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
   onHealth({ delivered: true });
   assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
     slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200],
-    frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 0 });
+    frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 0, sequenceRecoveries: 0 });
   assert.equal(before.accepted, 1);
   assert.deepEqual(before.recentGaps, []);
   await session.stop();

@@ -135,14 +135,19 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       clock.current = null;
       return;
     }
-    let timer;
+    let timer, cancelFrame;
+    const clear = () => {
+      clearTimeout(timer);
+      cancelFrame?.();
+      cancelFrame = null;
+    };
     const current = () => {
       const link = getCardLinkState();
       return route === globalThis.location?.hash && target === keepQuietTarget(link, cardId, projectId)
         && !editorPaused(cardId, projectId) && editorMaySend(cardId, projectId, screen, control.generation, link);
     };
     const schedule = () => {
-      clearTimeout(timer);
+      clear();
       if (!current()) {
         if (clock.current || due) note(document.hidden ? 'hidden' : 'no-deadline');
         clock.current = null;
@@ -164,7 +169,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       note(quietTimerReason(clock.current, next, state, due, delivery));
       clock.current = next;
       if (next?.deadline == null) return;
-      timer = setTimeout(() => {
+      const finish = () => {
         // The owner's press can precede React's timer cleanup.
         const latest = getFollow();
         if (saveRef.current?.scope !== scope || clock.current !== next || !current()
@@ -180,13 +185,21 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
         note('timer-due', Math.round(next.spent), sameStream ? frameCountDelta(receipt.startCounts, finalDelivery.counts) : undefined);
         setTries(count => count + 1);
         saveRef.current.save();
+      };
+      timer = setTimeout(() => {
+        // A recent reply can predate a handoff inside the stall grace.
+        // Let the live editor's next ordinary picture prove its lease.
+        // The existing follow, switch and visibility listeners cancel
+        // this wait on a stall, takeover or change of target.
+        if (next.following) cancelFrame = getLightsDirector().afterNextEditorFrame(finish);
+        else finish();
       }, Math.ceil(next.deadline - now));
     };
     schedule();
     const unsubscribe = subscribeCardSwitch(schedule);
     document.addEventListener('visibilitychange', schedule);
     return () => {
-      clearTimeout(timer);
+      clear();
       unsubscribe();
       document.removeEventListener('visibilitychange', schedule);
     };

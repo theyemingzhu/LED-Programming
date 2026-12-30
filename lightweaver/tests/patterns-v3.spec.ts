@@ -2761,20 +2761,30 @@ test('Recover lights asks for physical confirmation and offers wire discovery wh
 test('category chips filter the grid', async ({ page }) => {
   await gotoFreshPatterns(page);
 
-  // Let the full grid settle before measuring (auto-retrying assertion).
-  await expect(page.locator('.pm-cards .pmcard')).toHaveCount(24);
-  const allTotal = Number((await page.getByText(/^\d+ of \d+ shown$/).innerText()).match(/of (\d+)/)![1]);
+  const chips = page.locator('.pt-tools .chips');
+  const tiles = page.locator('.pm-cards .pmcard');
+  const search = page.getByRole('textbox', { name: 'Search patterns' });
+  const water = REAL_PATTERNS.filter(p => p.cat === 'water' || p.mood === 'water');
+  expect(water.length).toBeGreaterThan(0);
+  expect(water.length).toBeLessThan(REAL_PATTERNS.length);
 
-  // Pick the Water category chip in the browse tools.
-  await page.locator('.pt-tools .chips .chip', { hasText: 'Water' }).click();
+  // The empty search field reports the filtered total. Both lists can fill
+  // a whole first page, so also check which patterns the grid actually drew.
+  async function expectFirstPage(patterns: typeof REAL_PATTERNS) {
+    await expect(search).toHaveValue('');
+    await expect(search).toHaveAttribute('placeholder', `Search ${patterns.length} patterns`);
+    const first = patterns.slice(0, 24).map(p => p.id);
+    await expect(tiles).toHaveCount(first.length);
+    expect(await tiles.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-pattern-id')))).toEqual(first);
+  }
 
-  // The grid shrinks to just the Water-category patterns.
-  // One page of tiles is drawn at a time, so the count that shrinks is the total.
-  const total = async () => Number((await page.getByText(/^\d+ of \d+ shown$/).innerText()).match(/of (\d+)/)![1]);
-  await expect.poll(total).toBeLessThan(allTotal);
-  const waterCount = await page.locator('.pm-cards .pmcard').count();
-  expect(waterCount).toBeGreaterThan(0);
-  await expect(page.locator('.pt-tools .chips .chip.on')).toHaveText('Water');
+  await expectFirstPage(REAL_PATTERNS);
+  await chips.getByRole('button', { name: 'Water', exact: true }).click();
+  await expect(chips.locator('.chip.on')).toHaveText('Water');
+  await expectFirstPage(water);
+  await chips.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(chips.locator('.chip.on')).toHaveText('All');
+  await expectFirstPage(REAL_PATTERNS);
 });
 
 test('a slider changes its readout and sends a tuned color modifier', async ({ page }) => {

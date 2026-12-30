@@ -441,6 +441,35 @@ function priorityCard({ capability, streamWindow = '' }) {
   return { calls, fetchImpl };
 }
 
+test('only a rejected active binding on Stop retires this editor and forbids another release', async () => {
+  for (const [capability, status, message, replaced] of [
+    [true, 409, 'stream lease binding changed', true],
+    [true, 409, 'stream lease is missing', false],
+    [true, 409, 'stream lease expired', false],
+    [true, 503, 'stream lease binding changed', false],
+    [false, 409, 'stream lease binding changed', false],
+  ]) {
+    const card = priorityCard({ capability });
+    const authority = priorityAuthority();
+    let stops = 0;
+    const transport = createHttpFrameTransport(authority.host, { authority, fetchImpl: (url, init) => {
+      if (!url.endsWith('/stream/stop')) return card.fetchImpl(url, init);
+      stops++;
+      return Response.json({ error: message }, { status });
+    } });
+    await transport.sendFrame(['FF0000'], 0, { physicalOrder: true });
+    await assert.rejects(transport.sendCancel(), error => {
+      assert.equal(error.status, status);
+      assert.equal(error.cardSaid, message);
+      assert.deepEqual(error.rejectedRelease, replaced ? { cardId: authority.cardId, bootId: authority.bootId } : undefined);
+      return true;
+    });
+    if (replaced) assert.equal((await transport.sendCancel()).revoked, true);
+    assert.equal(stops, 1);
+    transport.close();
+  }
+});
+
 test('a card with studioStreamPriority is told this window and screen on the lease, and only then', async () => {
   globalThis.location = { hash: '#screen=layout&x=1' };
   for (const capability of [true, false]) {
@@ -475,6 +504,44 @@ test('studioOwner reports another window only when the card names a different no
   assert.equal((await ask(studioWindowId())).otherWindow, false);
   assert.equal((await ask('')).otherWindow, false);
   assert.equal(await ask('someone-else', false), null, 'an older card is never asked');
+});
+
+test('a quiet preview cannot replace an active lease just because the local clock advanced', async () => {
+  for (const gap of [5499, 5500, 6120]) {
+    const authority = priorityAuthority();
+    let now = 0;
+    const leases = [], frames = [], stops = [];
+    const transport = createHttpFrameTransport(authority.host, {
+      authority, nowImpl: () => now,
+      fetchImpl: async (url, init) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/status') return jsonResponse({
+          cardId: authority.cardId, bootId: authority.bootId, streamWindow: leases[0]?.windowId,
+          streamScreen: leases[0]?.screen, studioStream: true,
+          capabilities: { physicalFrameOrder: { version: 1 }, studioStreamPriority: 1 },
+        });
+        const body = JSON.parse(init.body);
+        if (path === '/api/stream/lease') {
+          leases.push(body);
+          return jsonResponse({ leaseId: 'lease-' + leases.length, expiresInMs: 6000, nextSequence: 1 });
+        }
+        if (path === '/api/stream/stop') stops.push(body);
+        if (path === '/api/stream/frame') {
+          frames.push(body.leaseId);
+          if (now && body.leaseId === 'lease-1') return Response.json({ error: 'stream lease binding changed' }, { status: 409 });
+        }
+        return jsonResponse({ ok: true, expiresInMs: 6000, nextSequence: body.sequence + 1 });
+      },
+    });
+    const send = () => transport.sendFrame(['abcdef'], undefined, { physicalOrder: true });
+    await send();
+    now += gap;
+    await assert.rejects(send(), { reason: 'preview-unverified' }, String(gap));
+    await transport.sendCancel(true);
+    assert.deepEqual(frames, ['lease-1', 'lease-1']);
+    assert.equal(leases.length, 1);
+    assert.equal(stops.length, 0);
+  }
 });
 
 test('a 409 on a card that names another window is reported, not answered with a fresh lease', async () => {
