@@ -1,6 +1,53 @@
 import { test, expect } from '@playwright/test';
 import { fitAll, zoomOut } from './harness/canvasView';
 
+test('unchanged LED targets skip status renders while new colours and pick handlers take effect', async ({ page }) => {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { LedDots } = await import('/src/components/layout/canvas/LedDots.jsx');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = (client.createRoot || client.default.createRoot)(host);
+    let reads = 0;
+    const strip = { id: 'probe', pixels: [{ get x() { reads++; return 10; }, y: 10 }] };
+    const leds = [{ r: 255 }];
+    const picks: string[] = [];
+    // A new parent render allocates callbacks even with both pickers closed.
+    const draw = (label: string, props = {}) => new Promise<void>(resolve => {
+      const dots = React.createElement(LedDots, {
+        strip, leds, lit: true, glowMode: 'dots', scale: 1, vbScale: 1,
+        restingColor: () => label,
+        onFirstLedPick: () => picks.push(label),
+        onKaleidoscopeLedPick: () => picks.push('other'),
+        ...props,
+      });
+      root.render(React.createElement('svg', { ref: (node: SVGSVGElement | null) => { if (node) resolve(); } }, dots));
+    });
+    try {
+      await draw('initial');
+      const initial = reads;
+      await draw('status');
+      const extra = reads - initial;
+      const fill = () => host.querySelector('circle')!.getAttribute('fill');
+      const firstLedPicker = { stripId: strip.id };
+      await draw('first', { firstLedPicker });
+      await draw('latest', { firstLedPicker });
+      host.querySelector('circle')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      await draw('frame', { leds: [{ g: 255 }] });
+      const frame = fill();
+      await draw('orange', { lit: false });
+      return { initial, extra, picks, frame, resting: fill() };
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  });
+  expect(result.initial).toBeGreaterThan(0);
+  expect(result).toMatchObject({ extra: 0, picks: ['latest'], frame: 'rgb(0 255 0)', resting: 'orange' });
+});
+
 async function screenRadius(locator: any) {
   return locator.evaluate((node: SVGCircleElement) => {
     const ctm = node.getScreenCTM()!;

@@ -323,9 +323,15 @@ test('a typed count honors the card limit and saves a longer strip without rewir
     expect(events.filter(e => e.path === '/api/reboot')).toHaveLength(1);
     expect(card.wiringPosts).toHaveLength(0);
   } finally {
+    // Launch CI only archives error-context.md. Keep request order and timing
+    // in the job log too when the simulated restart never arrives.
+    const history = events.filter(e => e.at >= started).map(e => ({ ...e, at: e.at - started }));
+    if (card.configPosts.length && !history.some(e => e.path === '/api/reboot')) {
+      console.warn('Count save missing restart', history.map(e => `+${e.at}ms ${e.path}`).join(', '));
+    }
     await info.attach('count-save', { contentType: 'application/json', body: JSON.stringify({
       elapsed: Date.now() - started, configs: card.configPosts.length, rewires: card.wiringPosts.length,
-      events: events.filter(e => e.at >= started).map(e => ({ ...e, at: e.at - started })),
+      events: history,
     }) });
   }
 });
