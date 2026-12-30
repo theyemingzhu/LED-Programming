@@ -294,7 +294,9 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
         return;
       }
       if (pair || cardPage) {
-        result = await findAndConnectCard({ link: cardLink || {}, pair, bridgeFirst: cardPage, signal, onProgress });
+        result = await findAndConnectCard({
+          link: cardLink || {}, pair, bridgeFirst: cardPage, explicitPage: cardPage, signal, onProgress,
+        });
       } else {
         const reach = await directReach();
         if (!current()) return;
