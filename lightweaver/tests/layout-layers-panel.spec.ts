@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 
 // The Illustrator-style side of Layout: arrangement tabs that always fit, a
 // swatch grid that never moves, and one options box that holds the gradient.
@@ -306,11 +306,7 @@ test.describe('a finger picks rows up by holding', () => {
     await expect.poll(async () => (await names())[0]).toBe(before[1]);
   });
 
-  test('lifting a visible row away from the bottom edge never scrolls it down, moving back out does', async ({ page }) => {
-    const rows = await arrangeFourLayers(page);
-    const second = rows.nth(1);
-    const list = page.locator('.lyr-scroll');
-    const id = await second.getAttribute('data-testid');
+  async function visibleTouchPoint(second: Locator) {
     // Put the row under a real finger, not under the toolbar below the list.
     const start = await second.evaluate((row: HTMLElement) => {
       const box = row.closest('.lyr-scroll') as HTMLElement;
@@ -320,6 +316,15 @@ test.describe('a finger picks rows up by holding', () => {
       return { y, top: box.scrollTop, hit: row.contains(document.elementFromPoint(rect.left + 40, y)) };
     });
     expect(start.hit).toBe(true);
+    return start;
+  }
+
+  test('lifting a visible row away from the bottom edge never scrolls it down, moving back out does', async ({ page }) => {
+    const rows = await arrangeFourLayers(page);
+    const second = rows.nth(1);
+    const list = page.locator('.lyr-scroll');
+    const id = await second.getAttribute('data-testid');
+    const start = await visibleTouchPoint(second);
     await touchEvent(page, id!, 'pointerdown', { y: start.y });
     await expect(second).toHaveAttribute('data-held', 'true');
     // Cross the hold slop while still in the 24px edge band. Let the list
@@ -333,6 +338,33 @@ test.describe('a finger picks rows up by holding', () => {
     await page.keyboard.press('Escape');
     await touchEvent(page, id!, 'pointerup', { y: start.y + 4 });
     await expect(second).toHaveAttribute('data-testid', id!);
+  });
+
+  test('holding a newly imported layer keeps it in the original arrangement when the automatic show is due', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('lw_layout_owner_mode', '1'));
+    await page.goto('/#screen=layout');
+    const input = page.locator('input[accept^=".svg"]').first();
+    await expect(input).toBeAttached();
+    await page.clock.install({ time: 1_000 });
+    await page.clock.pauseAt(60_000);
+    await input.setInputFiles({ name: 'four-layers.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(FOUR_LAYER_ARTWORK) });
+    const rows = page.locator('.lyr-scroll [data-testid^="layer-row-"]');
+    const names = rows.locator('.lyr-layer-name');
+    const original = ['Outer ring', 'Branches', 'Trunk', 'Roots'];
+    await expect(names).toHaveText(original);
+    const second = rows.nth(1);
+    const id = await second.getAttribute('data-testid');
+    const { y } = await visibleTouchPoint(second);
+    await touchEvent(page, id!, 'pointerdown', { y });
+    await page.clock.runFor(400);
+    await expect(second).toHaveAttribute('data-held', 'true');
+    await page.clock.runFor(600);
+    await expect(names).toHaveText(original);
+    await expect(page.getByTestId('show-arrived')).toHaveCount(0);
+    const top = (await page.getByTestId('layers-whole-piece').boundingBox())!.y + 5;
+    await touchEvent(page, id!, 'pointermove', { y: top });
+    await touchEvent(page, id!, 'pointerup', { y: top });
+    await expect(names).toHaveText(['Branches', 'Outer ring', 'Trunk', 'Roots']);
   });
 
   test('holding a layer row and lifting without moving opens its menu', async ({ page }) => {
