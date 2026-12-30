@@ -438,6 +438,11 @@ export async function waitForCardDeploymentVerification(prepared, {
     if (attempt > 0) await sleep(intervalMs);
     try {
       const evidence = await readEvidence();
+      // Boot IDs are only meaningful on the selected card. Another card
+      // can report the same boot ID while the first one is restarting.
+      if (evidence?.cardId !== prepared.cardId) {
+        throw postSaveVerificationError('card-mismatch', `Wrong card answered during verification. Expected ${prepared.cardId}.`);
+      }
       if (deadline) {
         const bootId = String(evidence?.bootId || '');
         const previous = String(restartFromBootId || '');
@@ -458,17 +463,16 @@ export async function waitForCardDeploymentVerification(prepared, {
       last = verifyCardDeployment(prepared, evidence, { requireReady });
       if (last.ok) return last;
       if (deadline) onWaiting({ elapsedMs: now() - startedAt, phase: 'verifying' });
-      if (last.reason === 'card-mismatch') {
-        throw new Error(`Wrong card answered during verification. Expected ${prepared.cardId}.`);
-      }
     } catch (error) {
-      if (/Wrong card answered/.test(error?.message || '')) throw error;
+      if (error?.reason === 'card-mismatch' || error?.reason === 'wrong-card' || /Wrong card answered/.test(error?.message || '')) throw error;
+      // A response from before the outage cannot settle the save at the deadline.
+      lastOldBootEvidence = null;
       last = { ok: false, reason: error?.reason || 'read-back-missing', error };
       sawSilence = true;
       if (deadline) onWaiting({ elapsedMs: now() - startedAt, phase: 'restarting' });
     }
   }
-  // The card answered all along from the same boot: it never restarted. If
+  // The final read still answered from the original boot. If
   // what it holds is the saved project, the save landed without a restart;
   // otherwise it did not take the save. Neither is "has not come back".
   if (deadline && !answeredAfterRestart && lastOldBootEvidence) {

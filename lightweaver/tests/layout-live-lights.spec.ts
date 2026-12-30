@@ -5,6 +5,9 @@ import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { toggleSpecs } from './harness/canvasView';
 import { openCardFromBar } from './harness/cardTab';
+import { useOwnerLayout } from './harness/ownerLayout';
+import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { testBaseURL } from './testPort.mjs';
 
 // Live in Layout: the practice card receives live frames while the
 // switch is on, and gets its own look back when it goes off. Nothing is saved.
@@ -805,6 +808,93 @@ test('Two windows: a protected Wiring test must finish before the other editor c
   await follows(pageA);
   await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
   await expect(check).toHaveAttribute('aria-pressed', 'false');
+});
+
+test.describe('Test lights in the public Layout', () => {
+  test.use({ baseURL: STUDIO_ORIGIN });
+
+  const cases = [
+    { delay: 0, alternate: '' },
+    { delay: 4500, alternate: '' },
+    { delay: 900, alternate: 'same card' },
+    { delay: 900, alternate: 'other card' },
+  ];
+  for (const { delay, alternate } of cases) test('a rejected frame on a new boot retires the test before the idle check at ' + delay + ' ms'
+    + (alternate ? ', setup address answers first for ' + alternate : ''), async ({ page }, info) => {
+    test.setTimeout(65_000);
+    await useOwnerLayout(page);
+    await installHttpsStudio(page, testBaseURL);
+    const { card } = await openLayoutWithCard(page, {}, {
+      ownerNoTouch: true, exactWrites: true, studioStreamPriority: true,
+    });
+    await page.getByTestId('mode-wiring').click();
+    await leadLayout(page);
+    const button = page.getByTestId('wire-check');
+    const line = page.getByTestId('wire-check-lights-state');
+    await button.click();
+    await expect(line).toHaveText('On the lights');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    // Hit both the first delivered frame and an established stream.
+    if (delay) await page.waitForTimeout(delay);
+    const oldBoot = card.state.bootId;
+    const refused = page.waitForResponse(response =>
+      response.url().endsWith('/api/exact/v1/stream/frame') && response.status() === 409);
+    card.state.installedStartupPatternId = 'ocean';
+    card.reboot();
+    card.dropFrameSockets(true);
+    const seen = card.requests.length;
+    const frames = card.frames.length;
+    expect(card.state.bootId).not.toBe(oldBoot);
+    await refused;
+    await expect.soft(button).toHaveAttribute('aria-pressed', 'false', { timeout: 5000 });
+    await page.screenshot({ path: info.outputPath('https-boot-guard.png') });
+    await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toBeVisible({ timeout: 1000 });
+    await expect(line.filter({ hasText: /Reconnecting/ })).toHaveCount(0);
+    const sent = new Set<string>();
+    const setupWrites: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (request.method() === 'POST' && url.hostname === '192.168.4.1') setupWrites.push(url.pathname);
+      if (request.method() === 'POST' && url.pathname.includes('/stream/')) sent.add(url.hostname);
+    });
+    if (alternate) {
+      // Only discovery races the setup address. The verified link is still
+      // lightweaver.local. A discovery win must never move the next claim.
+      const other = alternate === 'other card'
+        ? createPracticeCard(cardState('playing'), { cardId: 'lw-001122334488', timing: 'fast' }).card : null;
+      if (other) await other.install(page, ['192.168.4.1']);
+      let finish!: () => void;
+      const delayed = new Promise<void>(resolve => { finish = resolve; });
+      await page.route('http://lightweaver.local/api/status*', async route => {
+        await delayed;
+        await route.fallback();
+      });
+      try {
+        const first = page.waitForResponse(response =>
+          response.url() === 'http://192.168.4.1/api/status' && response.ok(), { timeout: 4000 });
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        const { cardId, bootId } = await (await first).json();
+        expect(cardId).toBe((other || card).state.cardId);
+        expect(bootId).toBe((other || card).state.bootId);
+      } finally {
+        finish();
+      }
+    }
+    if (delay) await page.waitForTimeout(1740);
+    const after = card.requests.slice(seen);
+    expect(after.filter(r => r.method === 'GET' && r.path === '/api/status').length).toBeGreaterThanOrEqual(2);
+    expect(after.filter(r => r.path.startsWith('/api/stream/') && r.exact?.bootId === card.state.bootId)).toEqual([]);
+    expect(card.frames.length).toBe(frames);
+    await expect(button).toHaveAttribute('aria-pressed', 'false', { timeout: 1000 });
+    await button.click();
+    await expect(line).toHaveText('On the lights', { timeout: 5000 });
+    await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toHaveCount(0);
+    expect(card.frames.length).toBeGreaterThan(frames);
+    expect([...sent]).toEqual(['lightweaver.local']);
+    expect(setupWrites).toEqual([]);
+    expect(card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.exact)
+      .toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
+  });
 });
 
 test('A restart during Test lights retires the previous boot until another deliberate press', async ({ page }, info) => {

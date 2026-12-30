@@ -1286,6 +1286,10 @@ test('a claim whose validate says false is dropped on the next pump tick with pr
   assert.equal(status.state, 'error');
   assert.equal(status.error.message, 'preview-context-changed');
   assert.equal(status.error.reason, 'preview-context-changed');
+  // A new press waits for its own grant. The previous release must not
+  // turn the switch off while that permission is being checked.
+  assert.equal(director.statusFor('cal', { awaitingTest: true }), null);
+  assert.equal(director.statusFor('cal'), status);
   assert.equal(director.getState().driver, null);
   const after = sessions[0].pushed.length;
   await clock.advance(100);
@@ -1294,6 +1298,26 @@ test('a claim whose validate says false is dropped on the next pump tick with pr
   // A new claim with the same id starts clean.
   claimOf(director, 'cal', '#aa0000');
   assert.notEqual(director.statusFor('cal').state, 'error');
+});
+
+test('a failed stop on the retired boot stays visible but cannot turn off a new press awaiting its own grant', async () => {
+  const error = new Error('HTTP frame authority was revoked. Reconnect before streaming again.');
+  const { director, sessions, clock } = setup({ failStop: error });
+  const previous = claimOf(director, 'wiring', '#111111', { level: 'test', bootId: 'old' });
+  await director.whenSettled();
+  previous.release({ immediate: true });
+  await director.whenSettled();
+  const ending = director.statusFor('wiring');
+  assert.equal(ending.released, true);
+  assert.equal(ending.error, error);
+  assert.equal(director.statusFor('wiring', { awaitingTest: true }), null);
+  assert.equal(director.statusFor('wiring'), ending);
+  await clock.advance(1000);
+  assert.equal(sessions.length, 1, 'no restart on its own');
+  claimOf(director, 'wiring', '#222222', { level: 'test', bootId: 'new' });
+  await director.whenSettled();
+  assert.equal(sessions.length, 2);
+  assert.equal(director.statusFor('wiring').state, 'live');
 });
 
 test('a dropped claim hands the lights back to the claim under it', async () => {

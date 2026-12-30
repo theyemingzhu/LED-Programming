@@ -708,9 +708,13 @@ export function createLightsDirector({
     });
   }
 
-  function statusFor(id) {
+  function statusFor(id, { awaitingTest = false } = {}) {
     const entry = claims.get(id);
     if (!entry && !tails.has(id) && !dropped.has(id)) { statusCache.delete(id); return null; }
+    // A dropped claim and a failed Stop both belong to the previous
+    // press. Keep their result for the caller that released the lights,
+    // but don't let it cancel a new press while it waits for control.
+    if (!entry && awaitingTest) return null;
     let next;
     if (!entry && dropped.has(id)) {
       next = { state: 'error', active: false, released: true, delivered: false, deliveredAt: null, error: dropped.get(id), restored: false };
@@ -863,7 +867,7 @@ export const lightsDirector = {
   prewarm: options => getLightsDirector().prewarm(options),
   getState: () => getLightsDirector().getState(),
   subscribe: listener => getLightsDirector().subscribe(listener),
-  statusFor: id => getLightsDirector().statusFor(id),
+  statusFor: (id, options) => getLightsDirector().statusFor(id, options),
   forget: id => getLightsDirector().forget(id),
   whenSettled: () => getLightsDirector().whenSettled(),
 };

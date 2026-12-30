@@ -5,18 +5,18 @@
 // look as it was.
 import { test, expect, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
-import { createPracticeCard } from './harness/practiceTiming';
+import { createPracticeCard, REAL_PROFILE } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 
 test.describe.configure({ timeout: 120_000 });
 
-async function openCalibration(page: Page) {
+async function openCalibration(page: Page, { scheduleLosses = false } = {}) {
   const { card, timing } = createPracticeCard({
     ...cardState('playing'),
     currentId: 'installed-evening',
     currentIndex: 0,
     patterns: [{ id: 'installed-evening', label: 'Evening' }, { id: 'aurora', label: 'Aurora' }],
-  }, { timing: 'real', previewPlayback: {
+  }, { timing: 'real', ...(scheduleLosses ? { overrides: { spontaneousSilence: null } } : {}), previewPlayback: {
     syncZones: false,
     zones: [{ id: 'outer', patternId: 'aurora' }],
     installedLook: { id: 'installed-evening', brightness: 1 },
@@ -69,26 +69,56 @@ test('Kaleidoscope calibration: a slower status reply does not cancel frames on 
   expect(card.frames.length).toBeGreaterThan(frames);
 });
 
-test('Kaleidoscope calibration: a card restart says reconnecting, then the frames return without a click', async ({ page }) => {
-  const { card, timing, status } = await openCalibration(page);
-  await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 10_000 });
+// The random outage clock starts at page setup. It could miss the test entirely
+// or interrupt the final read. Exercise both sequences explicitly, retaining
+// the real restart gap, jitter and 45 s of slow replies in both cases.
+async function checkRestart(page: Page, secondLoss: boolean) {
+  const { card, timing, status } = await openCalibration(page, { scheduleLosses: true });
+  const preview = page.locator('.la-kaleidoscope-status');
+  const connect = page.getByRole('button', { name: 'Connect card for live preview' });
+  await expect(preview).toHaveText('Preview live', { timeout: 10_000 });
   const before = card.frames.length;
   timing.restart();
-  await expect(page.locator('.la-kaleidoscope-status')).toContainText('Reconnecting to the card', { timeout: 20_000 });
+  await expect(preview).toContainText('Reconnecting to the card', { timeout: 20_000 });
   // No Connect button while the director is reconnecting by itself.
-  await expect(page.getByRole('button', { name: 'Connect card for live preview' })).toHaveCount(0);
-  await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 90_000 });
+  await expect(connect).toHaveCount(0);
+  await expect(preview).toHaveText('Preview live', { timeout: 90_000 });
   // Sample the watchdog at the first live label. A bridge read may take
   // another 9.7 s and can land in a separate reconnect during startup.
   expect(card.frames.length).toBeGreaterThan(before);
   expect(card.previewIsLive()).toBe(true);
   const resumed = card.frames.length;
+  const deadline = Date.now() + 45_000;
+  if (secondLoss) {
+    const gap = REAL_PROFILE.spontaneousSilence!.maxMs;
+    timing.silence(gap, 'spontaneous');
+    await expect(preview).toContainText('Reconnecting to the card', { timeout: gap });
+    await expect(connect).toHaveCount(0);
+    await expect.poll(() => card.previewIsLive(), { timeout: gap }).toBe(false);
+    expect(timing.state().silenceReason).toBe('spontaneous');
+    expect(card.frames.length).toBe(resumed);
+  }
   // Also require fresh frames and independent readback together, with no click.
   await expect.poll(async () => {
     const readback = await status();
-    return readback?.streaming === true && card.frames.length > resumed
-      && card.previewIsLive() && await page.locator('.la-kaleidoscope-status').textContent() === 'Preview live';
-  }, { timeout: 45_000 }).toBe(true);
+    return {
+      streaming: readback?.streaming ?? 'no reply',
+      freshFrames: card.frames.length > resumed,
+      watchdog: card.previewIsLive(),
+      label: await preview.textContent(),
+      silence: timing.state().silenceReason,
+    };
+  }, { timeout: Math.max(1, deadline - Date.now()) }).toEqual({
+    streaming: true, freshFrames: true, watchdog: true, label: 'Preview live', silence: null,
+  });
+}
+
+test('Kaleidoscope calibration: a card restart says reconnecting, then the frames return without a click', async ({ page }) => {
+  await checkRestart(page, false);
+});
+
+test('Kaleidoscope calibration: a second Wi-Fi loss at the first live frame recovers without a click', async ({ page }) => {
+  await checkRestart(page, true);
 });
 
 test('Kaleidoscope calibration: leaving Layout sends one stop and the card keeps its look', async ({ page }) => {

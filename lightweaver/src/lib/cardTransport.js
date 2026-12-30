@@ -405,10 +405,25 @@ export function createTransportAuthority({
       requestError = error;
       outcome = error;
       if (exactWrite && ['wrong-card', 'card-restarted'].includes(error.code)) {
+        const firstRefusal = !revoked;
         revoked = true;
         revocationReason = error.code;
         error.reason = error.code;
         error.requestSent = true;
+        // A frame or its lease can be the first operation to notice a restart.
+        // Bring the ordinary two-read check forward on this selection only.
+        // The rejection never identifies a new boot or replays the frame.
+        if (firstRefusal && (path === '/api/stream/frame' || path === '/api/stream/lease') && request.init.method === 'POST'
+          && error.status === 409 && error.code === CARD_RESTARTED_REASON && !currentCardSwitch()) {
+          const current = link?.getState?.();
+          const selected = readPersistedCardIdentity();
+          if (current?.state === 'connected-direct' && sameSnapshot(immutableSnapshot, currentSnapshot())
+            && current.card?.id === immutableSnapshot.cardId && current.validatedBootId === immutableSnapshot.bootId
+            && current.readiness?.bootId === immutableSnapshot.bootId && current.readiness.projectId === status.projectId
+            && selected?.id === paired.id && (selected.pickerSelectionId || '') === (paired.pickerSelectionId || '')) {
+            link.checkForController?.(current);
+          }
+        }
       }
       throw error;
     } finally {

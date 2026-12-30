@@ -833,6 +833,42 @@ function pickerPairing(t, identity) {
   return set;
 }
 
+test('only the current exact preview rejection moves the boot check forward, without repeating a frame', async t => {
+  const id = 'lw-123456789abc';
+  const identity = { id, exactWritesRequired: true, pickerSelectionId: 'selection-1' };
+  const select = pickerPairing(t, identity);
+  for (const change of ['none', 'lease', 'boot', 'host', 'pairing', 'generation', 'project', 'different card', 'sequence', 'other write']) {
+    select(identity);
+    const status = readyStatus({ cardId: id, projectId: 'first', capabilities: { exactWrites: { version: 1 } } });
+    const link = linkFor(status);
+    const bound = link.getState();
+    const checks = [];
+    link.checkForController = expected => checks.push(expected);
+    let calls = 0;
+    const reason = change === 'different card' ? 'wrong-card' : change === 'sequence' ? 'sequence' : 'card-restarted';
+    const authority = createTransportAuthority({
+      transport: CARD_TRANSPORTS.DIRECT, host: bound.host, status, link,
+      fetchImpl: async () => {
+        calls++;
+        if (change === 'boot') link.replace({ ...bound, validatedBootId: 'boot-3' });
+        if (change === 'host') link.replace({ ...bound, host: 'lightweaver.local' });
+        if (change === 'pairing') select({ ...identity, pickerSelectionId: 'selection-2' });
+        if (change === 'generation') link.replace({ ...bound, operationGeneration: bound.operationGeneration + 1 });
+        if (change === 'project') link.replace({ ...bound, readiness: { ...status, projectId: 'second' } });
+        return Response.json({ error: reason }, { status: 409 });
+      },
+    });
+    const path = change === 'other write' ? '/api/control' : change === 'lease' ? '/api/stream/lease' : '/api/stream/frame';
+    const active = change === 'none' || change === 'lease';
+    await assert.rejects(authority.request(path, { method: 'POST' }), { status: 409, code: reason });
+    if (active) {
+      await assert.rejects(authority.request(path, { method: 'POST' }), { reason: CARD_RESTARTED_REASON, requestSent: false });
+    }
+    assert.equal(calls, 1, change);
+    assert.deepEqual(checks, active ? [bound] : [], change);
+  }
+});
+
 test('picker authority pins each write to the active hardware, boot and selection, with no legacy retry', async t => {
   const id = 'lw-123456789abc';
   const host = '192.168.18.70';

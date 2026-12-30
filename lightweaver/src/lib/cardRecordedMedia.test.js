@@ -89,14 +89,14 @@ test('an unproven or superseded layout cannot acquire media permission or touch 
   }
 });
 
-test('a changed project observed during readback blocks configuration even if permission expires first', async () => {
+for (const phase of ['commit', 'read']) test(`a changed project observed during media ${phase} blocks configuration even if permission expires first`, async () => {
   for (const outcome of ['receipt', 'transport-revoked', 'controller-changed']) {
     const f = fixture();
     const request = f.authority.request;
     const failure = Object.assign(new Error('lost authority'), { reason: outcome, requestSent: true });
     f.authority.request = async (path, options) => {
       const response = await request(path, options);
-      if (path === '/api/media/read') {
+      if (path === `/api/media/${phase}`) {
         f.link = { ...f.link, readiness: { ...copied, projectHead: 'f'.repeat(64) } };
         if (outcome !== 'receipt') throw failure;
       }
@@ -109,24 +109,56 @@ test('a changed project observed during readback blocks configuration even if pe
       return true;
     });
     assert.equal(f.calls.filter(([path]) => path === 'owner').length, 1);
+    assert.equal(f.calls.filter(([path]) => path === '/api/media/commit').length, 1);
+    assert.equal(f.calls.filter(([path]) => path === '/api/media/read').length, phase === 'read' ? 1 : 0);
     assert.equal(f.calls.some(([path]) => path === 'config' || path.includes('delete')), false);
   }
 });
 
-test('permission loss alone is not evidence that the project changed during upload', async () => {
+for (const phase of ['commit', 'read']) test(`permission loss alone is not evidence that the project changed during media ${phase}`, async () => {
   for (const update of [{}, { projectHead: '' }, { projectHead: 'invalid' },
     { cardId: 'another', projectHead: 'f'.repeat(64) }, { bootId: 'other', projectHead: 'f'.repeat(64) }]) {
     const f = fixture();
     const request = f.authority.request;
     const failure = Object.assign(new Error('lost authority'), { reason: 'transport-revoked' });
     f.authority.request = async (path, options) => {
-      if (path !== '/api/media/read') return request(path, options);
+      if (path !== `/api/media/${phase}`) return request(path, options);
       f.link = { ...f.link, readiness: { ...copied, ...update } };
       throw failure;
     };
     await assert.rejects(f.run(), error => error === failure);
     assert.equal(f.calls.some(([path]) => path === 'config'), false);
   }
+});
+
+for (const [changeAt, expected] of [
+  ['batch', ['batch', 'release']],
+  ['file', ['batch', 'file', 'cancel', 'release']],
+  ['chunk', ['batch', 'file', 'chunk', 'cancel', 'release']],
+  ['release', ['batch', 'file', 'chunk', 'commit', 'read', 'release']],
+]) test(`a conflicting project during ${changeAt} stops the upload and releases only the acquired resources`, async () => {
+  const f = fixture();
+  const request = f.authority.request;
+  const steps = [];
+  f.authority.request = async (path, options) => {
+    const reply = await request(path, options);
+    const { batchId, uploadId } = options.body;
+    const verb = path.slice('/api/media/'.length);
+    const step = verb === 'begin' ? (batchId ? 'file' : 'batch')
+      : verb === 'abort' ? (uploadId ? 'cancel' : 'release') : verb;
+    steps.push(step);
+    if (step !== 'batch') assert.equal(batchId, 'batch');
+    if (step === 'cancel') assert.equal(uploadId, 'file');
+    if (step === changeAt) {
+      // The ordinary status poll saw another project. A later read would
+      // return the old head, and the transport has not revoked the grant.
+      f.link = { ...f.link, readiness: { ...copied, projectHead: 'f'.repeat(64) } };
+    }
+    return reply;
+  };
+  await assert.rejects(f.run(), /changed after media upload/);
+  assert.deepEqual(steps, expected);
+  assert.equal(f.calls.some(([path]) => path === 'config'), false);
 });
 
 test('a changed target after media readback still stops configuration', async () => {
@@ -138,6 +170,20 @@ test('a changed target after media readback still stops configuration', async ()
     assert.equal(f.calls.at(-1)[0], '/api/media/abort');
     assert.equal(f.calls.some(([path]) => path === 'config' || path.includes('delete')), false);
   }
+});
+
+test('a lost upload release reply is not replayed or treated as a project change', async () => {
+  const f = fixture();
+  const request = f.authority.request;
+  const failure = Object.assign(new Error('release reply missing'), { reason: 'transport-revoked' });
+  f.authority.request = async (path, options) => {
+    const reply = await request(path, options);
+    if (path === '/api/media/abort') throw failure;
+    return reply;
+  };
+  await assert.rejects(f.run(), error => error === failure);
+  assert.equal(f.calls.filter(([path]) => path === '/api/media/abort').length, 1);
+  assert.equal(f.calls.some(([path]) => path === 'config'), false);
 });
 
 // The last status after media can still be correct, with only the config

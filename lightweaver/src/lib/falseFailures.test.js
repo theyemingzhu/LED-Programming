@@ -228,6 +228,54 @@ test('while a save checks a slow card, missed keepalives do not say "stopped res
   assert.equal(afterRelease.state, 'reconnecting', 'once the save stops checking, the miss rule applies again');
 });
 
+const savedPiece = { cardId: CARD_ID, config: { projectRevision: 7, projectFingerprint: 'a'.repeat(64) } };
+const savedReply = envelope({ ...savedPiece.config, playbackReady: true });
+function readAfterSave(readEvidence, intervalMs = 800) {
+  return waitForCardDeploymentVerification(savedPiece, {
+    ...clock(), restartWaitMs: 45000, restartFromBootId: 'boot-1', intervalMs, requireReady: true, readEvidence,
+  });
+}
+
+for (const matched of [true, false]) test('one old boot reply then silence cannot settle a save, match ' + matched, async () => {
+  let reads = 0;
+  await assert.rejects(readAfterSave(async () => {
+    if (reads++ === 0) return matched ? savedReply : { ...savedReply, projectRevision: 6 };
+    throw new CardPushError('readback', 'no answer');
+  }, matched ? 800 : 600), { reason: 'restart-timeout' });
+  assert.equal(reads, matched ? 58 : 76);
+});
+
+test('even a matching boot and saved project cannot excuse a wrong card during a restart', async () => {
+  let reads = 0;
+  await assert.rejects(readAfterSave(async () => {
+    reads += 1;
+    return { ...savedReply, cardId: 'lw-001122334455' };
+  }), /Wrong card answered/);
+  assert.equal(reads, 1);
+});
+
+test('an identity refusal ends verification even after a matching old boot', async () => {
+  let reads = 0;
+  const refused = Object.assign(new Error('Another card is here.'), { reason: 'wrong-card' });
+  await assert.rejects(readAfterSave(async () => {
+    if (++reads === 1) return savedReply;
+    throw refused;
+  }), error => error === refused);
+  assert.equal(reads, 2);
+});
+
+test('a still-answering same boot can verify a save, and a later new boot ends the wait', async () => {
+  assert.equal((await readAfterSave(async () => savedReply)).ok, true);
+  let reads = 0;
+  const saved = await readAfterSave(async () => {
+    if (++reads === 1) return savedReply;
+    if (reads < 19) throw new CardPushError('readback', 'no answer');
+    return { ...savedReply, bootId: 'boot-2' };
+  });
+  assert.equal(saved.ok, true);
+  assert.equal(reads, 19);
+});
+
 test('a card that never restarted is never told it "has not come back after restarting" (F-D2)', async () => {
   const time = clock();
   const error = await waitForCardDeploymentVerification(prepared, {
