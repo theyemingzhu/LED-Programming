@@ -154,7 +154,7 @@ function sendOtherEmail(env, email, other, fetchImpl) {
   });
 }
 
-async function verifyGoogleIdentity({ requestUrl, env, flow, code, googleJwks, fetchImpl, current }) {
+async function verifyGoogleIdentity({ requestUrl, env, flow, code, googleJwks, fetchImpl, now }) {
   const exchanged = await fetchImpl('https://oauth2.googleapis.com/token', {
     method: 'POST',
     redirect: 'manual',
@@ -176,7 +176,9 @@ async function verifyGoogleIdentity({ requestUrl, env, flow, code, googleJwks, f
     issuer: GOOGLE_ISSUERS,
     audience: env.STUDIO_GOOGLE_CLIENT_ID,
     requiredClaims: ['exp', 'iat', 'sub', 'nonce', 'email', 'email_verified'],
-    currentDate: new Date(current),
+    // Google can issue the ID token while the exchange is in flight.
+    // Check both issuance and expiry after receiving the response.
+    currentDate: new Date(now()),
     maxTokenAge: '10m',
   });
   const email = normalizeSignInEmail(payload.email);
@@ -717,7 +719,7 @@ function createPasswordlessAuth(env, options) {
     const shareHash = await takeShare(state, now());
     if (viaMandala) return finishMandalaLogin(request, code, flow.code_verifier, shareHash);
     const { email, subject } = await verifyGoogleIdentity({
-      requestUrl, env, flow, code, fetchImpl, googleJwks: options.googleJwks, current: now(),
+      requestUrl, env, flow, code, fetchImpl, googleJwks: options.googleJwks, now,
     });
     const [link, login] = await db.batch([
       db.prepare(`

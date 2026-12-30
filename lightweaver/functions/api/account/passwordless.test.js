@@ -809,7 +809,10 @@ test('Google returns to Studio only after matching browser state, PKCE, nonce an
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
 
-  async function attempt({ wrongState, wrongNonce, subject = 'known-google-sub', email = 'founder@gmail.com' } = {}) {
+  async function attempt({
+    wrongState, wrongNonce, subject = 'known-google-sub', email = 'founder@gmail.com',
+    issueDelayMs = 0, deliveryMs = 0, lifetimeSeconds = 60,
+  } = {}) {
     const started = await f.request('google/start?returnTo=https://other.example.test/');
     assert.equal(started.status, 302);
     const authorization = new URL(started.headers.get('location'));
@@ -825,11 +828,14 @@ test('Google returns to Studio only after matching browser state, PKCE, nonce an
       assert.equal(body.get('redirect_uri'), `${ROOT}/api/account/google/callback`);
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.get('code_verifier')));
       assert.equal(Buffer.from(digest).toString('base64url'), authorization.searchParams.get('code_challenge'));
+      f.advance(issueDelayMs);
+      const issued = Math.floor(f.now() / 1000);
       const token = await new SignJWT({
         nonce: wrongNonce ? 'invalid' : nonce, email, email_verified: true,
       }).setProtectedHeader({ alg: 'RS256', kid: 'tests' })
         .setSubject(subject).setIssuer('https://accounts.google.com').setAudience(credentials.STUDIO_GOOGLE_CLIENT_ID)
-        .setIssuedAt(clockStart / 1000).setExpirationTime(clockStart / 1000 + 60).sign(keys.privateKey);
+        .setIssuedAt(issued).setExpirationTime(issued + lifetimeSeconds).sign(keys.privateKey);
+      f.advance(deliveryMs);
       return Response.json({ id_token: token });
     });
     const callbackPath = `google/callback?state=${wrongState ? 'wrong' : state}&code=google-code`;
@@ -851,6 +857,18 @@ test('Google returns to Studio only after matching browser state, PKCE, nonce an
   // A verified Google account that is not approved for Studio is told so, not "try again".
   assert.equal((await attempt({ subject: 'different-google-sub' })).response.headers.get('location'), '/?lwSignIn=not-approved');
   assert.equal((await attempt({ email: 'stranger@gmail.com', subject: 'stranger-sub' })).response.headers.get('location'), '/?lwSignIn=not-approved');
+
+  await t.test('an approved sign-in can cross a second while Google prepares its response', async () => {
+    f.advance(999);
+    const { response } = await attempt({ issueDelayMs: 2 });
+    assert.equal(response.headers.get('location'), '/?lwSignIn=success');
+    assert.equal((await f.request('session', { headers: { cookie: cookieFrom(response) } })).status, 200);
+  });
+  await t.test('an identity that expires during delivery is refused', async () => {
+    const { response } = await attempt({ lifetimeSeconds: 1, deliveryMs: 1000 });
+    assert.equal(response.headers.get('location'), '/?lwSignIn=error');
+    assert.equal(response.headers.getSetCookie().some(value => value.startsWith('__Host-lightweaver_session=')), false);
+  });
 });
 
 test('Mandala returns a Studio session for the same approved identity and role', async t => {
