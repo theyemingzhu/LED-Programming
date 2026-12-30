@@ -12,6 +12,7 @@ test('generated public worker is deterministic, offline-first for shell, and nev
   try {
     await mkdir(join(directory, 'assets'));
     await writeFile(join(directory, 'mapper.html'), '<main>Mapper</main>');
+    await writeFile(join(directory, 'card-wait.html'), '<p>Looking for your card</p>');
     await writeFile(join(directory, 'index.html'), '<main>Lightweaver Studio</main>');
     await writeFile(join(directory, 'assets', 'main-a1b2c3d4.js'), 'console.log("studio")');
     await writeFile(join(directory, 'manifest.webmanifest'), '{"name":"Lightweaver Studio"}');
@@ -60,7 +61,7 @@ test('generated public worker is deterministic, offline-first for shell, and nev
     runInNewContext(worker, {
       self: { location: { origin }, addEventListener(type, cb) { listeners[type] = cb; } },
       caches: { open: async () => cache },
-      URL,
+      URL, Response,
       fetch: async () => {
         if (!online) throw Error('network disconnected during update');
         return newer;
@@ -73,6 +74,45 @@ test('generated public worker is deterministic, offline-first for shell, and nev
       assert.equal(await load(request), newer);
       online = false;
       assert.equal(await load(request), 'original ' + path);
+    }
+    // A card's setup network can be offline. Never start another copy of
+    // Studio in the small window waiting for the local card to answer.
+    const wait = { url: origin + '/card-wait.html', method: 'GET', mode: 'navigate' };
+    assert.equal(await load(wait), 'original /card-wait.html');
+    assert.ok(first.precache.includes('/card-wait.html'));
+    assert.equal(await load({ ...wait, url: origin + '/room/card-wait.html' }), 'original /index.html');
+    online = true;
+    assert.equal(await load(wait), 'original /card-wait.html');
+    // Pages redirects the .html address to /card-wait. The cached response
+    // has followed that redirect, which Chromium rejects for a navigation.
+    const page = new Response('<p>Looking for your card</p>', {
+      headers: { 'content-type': 'text/html', 'content-security-policy': "default-src 'none'" },
+    });
+    Object.defineProperty(page, 'redirected', { value: true });
+    Object.defineProperty(page, 'url', { value: origin + '/card-wait' });
+    stored.set('/card-wait.html', page);
+    online = false;
+    const direct = await load({ ...wait, url: origin + '/card-wait' });
+    assert.equal(direct.redirected, false);
+    assert.equal(direct.headers.get('content-type'), 'text/html');
+    assert.equal(direct.headers.get('content-security-policy'), "default-src 'none'");
+    assert.equal(await direct.text(), '<p>Looking for your card</p>');
+    for (const [path, clean] of [['/index.html', '/'], ['/mapper.html', '/mapper']]) {
+      for (const route of [path, clean]) {
+        const cached = new Response('saved ' + path, { headers: { 'content-type': 'text/html' } });
+        Object.defineProperties(cached, { redirected: { value: true }, url: { value: origin + clean } });
+        stored.set(path, cached);
+        const offline = await load({ ...wait, url: origin + route });
+        assert.equal(offline.redirected, false);
+        assert.equal(await offline.text(), 'saved ' + path);
+      }
+    }
+    for (const request of [
+      { ...wait, url: 'https://other.example/card-wait.html' },
+      { ...wait, url: origin + '/api/card-wait.html' },
+      { ...wait, method: 'POST' },
+    ]) {
+      listeners.fetch({ request, respondWith: () => assert.fail('must pass through') });
     }
     assert.equal(stored.size, first.precache.length);
   } finally {
