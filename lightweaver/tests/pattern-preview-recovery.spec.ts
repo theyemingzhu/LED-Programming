@@ -16,6 +16,44 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('a saved Layout starts its first renderer on the restored project, never the placeholder', async ({ page }) => {
+  await page.evaluate(async () => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { ProjectProvider, useProject } = await import('/src/state/ProjectContext.jsx');
+    const { createDefaultProject } = await import('/src/lib/projectModel.js');
+    const { usePlayingLayoutFrame } = await import('/src/components/layout/hooks/useIsolatedLayoutFrame.js');
+    const { useFrameStore } = await import('/src/components/layout/hooks/frameStore.js');
+    const project = createDefaultProject();
+    project.id = 'saved-layout';
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    let starts = 0;
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof HTMLIFrameElement && node.hasAttribute('data-pattern-isolation')) {
+          host.dataset.starts = String(++starts);
+        }
+      }
+    }).observe(document.body, { childList: true });
+    function Canvas() {
+      const { projectId, projectLoading } = useProject();
+      const inputs = React.useMemo(() => {
+        const count = projectId === project.id ? 553 : 44;
+        const pts = Array.from({ length: count }, (_, x) => ({ x, y: 1, p: x / (count - 1) }));
+        return { options: { patternId: 'plasma', strips: [{ id: 'line', pts }] }, mapping: { renderSegments: [] } };
+      }, [projectId]);
+      const { store } = usePlayingLayoutFrame(projectLoading ? null : inputs, { playing: false, lit: false, projectId });
+      return React.createElement('output', null, String(useFrameStore(store).get('line')?.leds.length ?? 0));
+    }
+    const root = (client.createRoot || client.default.createRoot)(host);
+    root.render(React.createElement(ProjectProvider, null, React.createElement(Canvas)));
+  });
+  await expect(page.locator('output')).toHaveText('553');
+  await expect(page.locator('[data-starts]')).toHaveAttribute('data-starts', '1');
+});
+
 test('the first paused 553-light Layout paints the same still when renderer startup stalls', async ({ page }) => {
   await page.evaluate(async () => {
     const React = (await import('/node_modules/.vite/deps/react.js')).default;
@@ -30,15 +68,18 @@ test('the first paused 553-light Layout paints the same still when renderer star
         pts: Array.from({ length: size }, (_, x) => ({ x, y: index, p: x / (size - 1) })) };
     });
     const inputs = { options: { patternId: 'aurora', strips }, mapping: { renderSegments: [] } };
-    function Still() {
-      const { store, error } = usePlayingLayoutFrame(inputs, { playing: false, lit: false });
+    function Still({ data = inputs, lit = false }) {
+      const { store, error } = usePlayingLayoutFrame(data, { playing: false, lit });
       const frame = useFrameStore(store);
+      React.useEffect(() => {
+        if (frame.size) host.dataset.painted = String(Number(host.dataset.painted || 0) + 1);
+      }, [frame]);
       const leds = Array.from(frame.values()).flatMap((strip: any) => strip.leds);
       return React.createElement('output', { 'data-count': leds.length }, error?.message || JSON.stringify(leds));
     }
     const root = (client.createRoot || client.default.createRoot)(host);
     root.render(React.createElement(Still));
-    (window as any).stallNextOpening = () => {
+    (window as any).stallOpenings = () => {
       let starts = 0;
       window.MessageChannel = class extends MessageChannel {
         constructor() {
@@ -50,19 +91,38 @@ test('the first paused 553-light Layout paints the same still when renderer star
           });
         }
       };
-      root.render(React.createElement(Still, { key: 'cold' }));
+    };
+    (window as any).refreshStill = (mode: string) => {
+      const data = structuredClone(inputs);
+      if (mode === 'edit') data.options.strips[0].patternId = 'ocean';
+      root.render(React.createElement(Still, { data, lit: mode === 'paused', key: mode === 'fresh' ? 'cold' : undefined }));
     };
   });
   const still = page.locator('output');
   await expect(still).toHaveAttribute('data-count', '553');
   const normal = await still.textContent();
-  await page.evaluate(() => (window as any).stallNextOpening());
+  // The project can finish restoring after the first picture has painted.
+  // The very same mounted canvas receives a new object with identical data.
+  await page.evaluate(() => { (window as any).stallOpenings(); (window as any).refreshStill('restore'); });
   const held = page.locator('[data-held]');
   await expect(held).toHaveAttribute('data-held', '1');
+  await expect(held).toHaveAttribute('data-painted', '2', { timeout: 8000 });
+  expect(await still.textContent()).toBe(normal);
+  await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
+
+  for (const mode of ['edit', 'paused']) {
+    await page.evaluate(mode => (window as any).refreshStill(mode), mode);
+    await expect(still).toHaveText('Pattern isolation startup deadline.', { timeout: 8000 });
+    await expect(held).toHaveAttribute('data-painted', '2');
+    await expect(still).toHaveAttribute('data-count', mode === 'paused' ? '0' : '553');
+  }
+  await page.evaluate(() => (window as any).refreshStill('fresh'));
+  await expect(held).toHaveAttribute('data-held', '4');
   await expect(still).toHaveAttribute('data-count', '0');
   await expect(still).toHaveAttribute('data-count', '553', { timeout: 8000 });
   expect(await still.textContent()).toBe(normal);
-  await expect(held).toHaveAttribute('data-held', '1');
+  await expect(held).toHaveAttribute('data-held', '4');
+  await expect(held).toHaveAttribute('data-painted', '3');
   await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
 });
 

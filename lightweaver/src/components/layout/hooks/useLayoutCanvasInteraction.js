@@ -1539,7 +1539,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // side 1 has a segment; its colours are copied onto the other sides below.
   // The grouping being looked at decides how the preview plays: each folder is
   // one line through its strips, in folder order.
-  const { projectId } = useProject();
+  const { projectId, projectLoading } = useProject();
   const [groupingState] = useGroupings(projectId, hardware);
   // A swatch the Swatches panel is only trying (the pointer rests on it) plays here in place of the real look.
   // It is never written: not to the project, not to history.
@@ -1582,7 +1582,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   }, [previewSegments, patchBoard, wiring, compiledWiring, sidesMirrored, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   const { store: layoutFrameStore, error: layoutPreviewError, retry: retryLayoutPreview } = usePlayingLayoutFrame(
-    frameInputs, { playing: previewPlaying, lit: showLight, covered: timelineCoversCanvas },
+    projectLoading ? null : frameInputs, { playing: previewPlaying, lit: showLight, covered: timelineCoversCanvas, projectId },
   );
 
   const stripSamples = useMemo(() => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPatternFrameService } from '../../../lib/patternFrameIsolation.js';
 import { renderIsolatedPixelFrame } from '../../../lib/isolatedFrameEngine.js';
 import { CUSTOM_PATTERNS_EVENT, WORKSPACE_ASSETS_EVENT } from '../../../lib/customPatterns.js';
-import { createLayoutFrameOwner } from './layoutFrameOwner.js';
+import { createLayoutFrameOwner, sameOpeningStill } from './layoutFrameOwner.js';
 import { mapLayoutPatternFrame } from './layoutFrameMapping.js';
 import { sampleSound } from '../../../lib/soundLevelStore.js';
 import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
@@ -71,21 +71,23 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
  * `lit` false shows the still of a dark canvas. `covered()` true means something else is on the
  * canvas (the Timeline), so the clock runs on but no frame is made for nobody.
  */
-export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) {
+export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, projectId = null }) {
   // The unlit canvas samples a different time. Never show those pixels as
   // the first paused Light frame while the renderer answers. Play and Pause
   // still share a store, so pausing holds the last picture.
-  const store = useMemo(() => createFrameStore(new Map()), [lit]);
+  const store = useMemo(() => createFrameStore(new Map()), [lit, projectId]);
   const [error, setError] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
   const ownerRef = useRef(null);
-  // Only the first unlit picture is an opening still. Pause and turning
-  // Light off again must retain the ordinary single-picture limits.
+  // A duplicate of the first unlit picture can arrive during restore. It
+  // gets a fresh owner and all the same source and visibility checks.
   const opening = useRef(true);
   const identity = useMemo(() => ({
-    inputs, sourceRevision, animated: playing && lit, openingStill: opening.current && !lit && !playing,
-  }), [inputs, sourceRevision, playing, lit]);
+    inputs, sourceRevision, projectId, animated: playing && lit,
+    openingStill: !lit && !playing
+      && (opening.current === true || sameOpeningStill(opening.current, { inputs, sourceRevision, projectId })),
+  }), [inputs, sourceRevision, projectId, playing, lit]);
   const identityRef = useRef(identity);
   identityRef.current = identity;
   const visibility = useRef(0);
@@ -93,7 +95,7 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => {
-    const changed = () => { visibility.current++; };
+    const changed = () => { visibility.current++; opening.current = false; };
     setWaiting(false);
     document.addEventListener('visibilitychange', changed);
     const owner = createLayoutFrameOwner({
@@ -101,8 +103,8 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
       isPreviewCurrent: (target, input) => target === identityRef.current && !document.hidden
         && input.visibility === visibility.current && !coveredRef.current?.(),
       renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
-      onFrame: frame => {
-        if (frame.size) opening.current = false;
+      onFrame: (frame, owner) => {
+        if (frame.size && opening.current === true) opening.current = owner?.openingStill ? owner : false;
         store.publish(frame);
       },
       onError: setError, onWaiting: setWaiting,
@@ -111,7 +113,8 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
     return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
   }, [store]);
   const requestRef = useRef(null);
-  requestRef.current = () => ownerRef.current?.request(
+  // The provider's placeholder is never a picture of the restored project.
+  requestRef.current = () => inputs && ownerRef.current?.request(
     { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current, visibility: visibility.current }, identity,
   );
   useEffect(() => {

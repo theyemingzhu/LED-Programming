@@ -1014,6 +1014,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
 
   // ── Auto-load from localStorage on mount ─────────────────────────────────
   const didLoadRef = useRef(false);
+  const [projectLoading, setProjectLoading] = useState(true);
   const onlineHandoffRef = useRef(false);
   const restoredFromLibraryRef = useRef(false);
   const recoveryBaselineRef = useRef(null);
@@ -1108,7 +1109,11 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
             ? lifecycleForRestoredProject(lifecycleRecord)
             : createProjectLifecycle(),
       });
-    } catch {}
+    } catch {} finally {
+      // Publish the selected project and readiness in the same render,
+      // including a new document or a startup with no recoverable copy.
+      setProjectLoading(false);
+    }
   }, [applyProject, cardDraft, initialProjectEnvelope, restoreOnlineCardHandoff]);
 
   // ── Debounced auto-save ───────────────────────────────────────────────────
@@ -1550,7 +1555,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       selectLayer,       selectPaths,
       togglePathSel,     clearLayoutSelection,
       renameLayoutSelection,
-      projectRevision,
+      projectRevision, projectLoading,
       projectLifecycle,
       projectLifecycleLabel: lifecycleLabel(projectLifecycle),
       projectHasUnsavedChanges: hasUnsavedChanges(projectLifecycle),
