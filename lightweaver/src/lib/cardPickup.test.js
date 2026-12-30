@@ -345,6 +345,31 @@ test('switching away preserves one unchanged pickup, but always keeps a separate
   assert.equal(snapshot.fresh(editor), false);
 });
 
+for (const variant of ['receipt only', 'no active record', 'another revision', 'different binding', 'changed artwork', 'two records', 'edit']) {
+  test(`a restored partial with a new verification receipt keeps its original copy safe: ${variant}`, async t => {
+    const snapshot = setupPickup(t);
+    const { status } = snapshot;
+    assert.equal((await snapshot.run(cardPartialOrigin(status.cardId))).ok, true);
+    const [record] = storage.listProjectLibraryRecords();
+    const opened = structuredClone(record.project);
+    // A partial browser record can predate Studio adding its installation receipt.
+    delete record.project.cardBinding;
+    storage.saveProjectLibraryRecord(record);
+    if (variant === 'two records') storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(record.project));
+    storage.writeActiveProjectLibraryRecordId(variant === 'no active record' ? '' : record.id);
+    const before = storage.listProjectLibraryRecords();
+    if (variant === 'another revision') opened.cardBinding.projectRevision++;
+    if (variant === 'different binding') opened.cardBinding.cardId = 'lw-111111111111';
+    if (variant === 'changed artwork') opened.layout.svgText = '<svg/>';
+    snapshot.mount(opened);
+    assert.equal(snapshot.fresh(opened), false);
+    assert.equal((await snapshot.saveOutgoing(opened, variant === 'edit' ? 1 : 0)).ok, true);
+    const after = storage.listProjectLibraryRecords();
+    assert.equal(after.length, before.length + (variant === 'receipt only' ? 0 : 1));
+    for (const row of before) assert.deepEqual(after.find(item => item.id === row.id), row);
+  });
+}
+
 test('repeated reads keep their original recovery timestamps, never reusing a changed record or ambiguous draft', async t => {
   const snapshot = setupPickup(t);
   const { status } = snapshot;
