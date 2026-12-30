@@ -392,6 +392,24 @@ for (const svgText of ['', '<svg/>']) {
   });
 }
 
+test('empty collections added at startup do not fork a partial, but a real count override does', async t => {
+  const snapshot = setupPickup(t);
+  const project = createDefaultProject();
+  project.origin = cardPartialOrigin(snapshot.status.cardId);
+  const { stripCountOverrides, stripDensities, sectionFamilies, ...layout } = project.layout;
+  storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord({ ...project, layout }));
+  const [record] = storage.listProjectLibraryRecords();
+  const opened = structuredClone(record.project);
+  Object.assign(opened.layout, { stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [] });
+  snapshot.mount(opened);
+  assert.equal((await snapshot.saveOutgoing(opened)).ok, true);
+  assert.deepEqual(storage.listProjectLibraryRecords(), [record]);
+  opened.layout.stripCountOverrides[opened.layout.strips[0].id] = 55;
+  snapshot.mount(opened);
+  assert.equal((await snapshot.saveOutgoing(opened)).ok, true);
+  assert.equal(storage.listProjectLibraryRecords().length, 2);
+});
+
 test('repeated reads keep their original recovery timestamps, never reusing a changed record or ambiguous draft', async t => {
   const snapshot = setupPickup(t);
   const { status } = snapshot;

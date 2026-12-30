@@ -1506,13 +1506,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       && pickup.revision === marker.revision && pickup.firstView === JSON.stringify(project);
     if (fresh && (!original || pickup.firstView !== projectFingerprintRef.current)) return false;
     const records = listProjectLibraryRecords();
-    const matches = matchingPickupRecords(original ? pickup.source : project, records);
+    const matches = matchingPickupRecords(original ? pickup.source : project, records, { leaving: !fresh });
     if (matches.length || fresh) return matches.length === 1;
-    // A layout-only backup strips SVG to null. An older copy may store
-    // the same absence as an empty string. This is a save check only.
-    if (!project.cardBinding && project.layout?.svgText === null) {
-      return matchingPickupRecords({ ...project, layout: { ...project.layout, svgText: '' } }, records).length === 1;
-    }
     // Opening an older partial directly can add its first verified binding.
     // After a reload this receipt alone must not fork the active document.
     // It never makes the unbound record a destination for future edits.
@@ -1520,7 +1515,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     const { cardBinding: binding, ...unbound } = project;
     if (!installed?.verified || !binding || binding.cardId !== project.origin.cardId
       || binding.cardId !== installed.cardId || binding.projectRevision !== installed.projectRevision) return false;
-    const prior = matchingPickupRecords(unbound, records);
+    const prior = matchingPickupRecords(unbound, records, { leaving: true });
     return prior.length === 1 && !prior[0].project.cardBinding && prior[0].id === readActiveProjectLibraryRecordId();
   }, [isProjectLifecycleMarkerCurrent]);
   // Reads the live lifecycle (not the render snapshot), so a caller that has

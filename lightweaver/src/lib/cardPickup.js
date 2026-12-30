@@ -10,7 +10,7 @@ const FINGERPRINT = /^[a-f0-9]{16,64}$/;
 // An embedded ID is not a library destination. A card can share that ID
 // with another card, a full Studio original and older drafts. Compare the
 // entire saved partial document, ignoring only when its provenance was read.
-export function matchingPickupRecords(project, records) {
+export function matchingPickupRecords(project, records, { leaving = false } = {}) {
   const id = project?.origin?.cardId;
   if (!id || !project.id || project.origin.kind !== 'card-partial') return [];
   const comparable = candidate => {
@@ -18,8 +18,14 @@ export function matchingPickupRecords(project, records) {
       || candidate.origin.cardId !== id || (candidate.cardBinding && candidate.cardBinding.cardId !== id)) return '';
     const copy = migrateProject(candidate);
     if (!copy?.origin) return '';
+    // Only the outgoing save check may equate defaults added at startup
+    // and the two empty SVG forms. Association and pickup stay exact.
+    const layout = leaving ? {
+      stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [], ...copy.layout,
+      ...(copy.layout.svgText === null && { svgText: '' }),
+    } : copy.layout;
     return canonicalProjectJson({
-      ...copy, origin: { ...copy.origin, at: 0 },
+      ...copy, layout, origin: { ...copy.origin, at: 0 },
       ...(copy.cardBinding && { cardBinding: { ...copy.cardBinding, at: 0 } }),
     });
   };
