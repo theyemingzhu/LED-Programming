@@ -6,9 +6,21 @@
     <meta name="theme-color" content="#1a1814" />
     <meta name="description" content="Control your Lightweaver installation." />
     <title>Lightweaver</title>
+    <style>
+      html { background: #15120f; color: #edece5; color-scheme: dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; }
+      #cl-opening { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; gap: 1rem; padding: 1.5rem; box-sizing: border-box; text-align: center; }
+      #cl-opening strong { font-size: 1.25rem; }
+      #cl-opening p { margin: 0 auto; max-width: 30ch; line-height: 1.5; color: #b0aba4; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main id="cl-opening" role="status">
+        <strong>Opening Lightweaver…</strong>
+        <p>If the controls don’t appear, check your internet connection and reload this page.</p>
+      </main>
+    </div>
     <script type="module" src="/src/client-main.jsx"></script>
   </body>
 </html>

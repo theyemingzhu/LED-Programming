@@ -366,6 +366,9 @@ h1, h2, h3 { letter-spacing: -.012em; font-weight: 600; overflow-wrap: anywhere;
 
 /* The Wi-Fi steps: the owner's guide (components/pieces/guide.css) in the player's colours. */
 .cl-wifi-open { margin: calc(var(--cl-pad) * 2) 0 0 var(--cl-pad); }
+.cl-wifi ol { margin: 0; padding-inline-start: 1.5em; text-align: left; line-height: 1.5; overflow-wrap: anywhere; }
+.cl-wifi li + li { margin-top: var(--cl-pad); }
+.cl-wifi li strong { display: block; }
 .cl-wifi {
   --text-hi: var(--cl-ink); --text-mid: var(--cl-dim); --text-lo: var(--cl-dim); --text-faint: var(--cl-dim);
   --guide-accent: var(--cl-gold);

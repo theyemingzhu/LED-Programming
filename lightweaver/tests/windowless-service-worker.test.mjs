@@ -68,6 +68,19 @@ test('generated public worker is deterministic, offline-first for shell, and nev
       },
     });
     const load = request => new Promise(resolve => listeners.fetch({ request, respondWith: resolve }));
+    const support = [];
+    const checkWait = () => new Promise(resolve => listeners.message({
+      data: { type: 'CHECK_CARD_WAIT_PAGE' },
+      ports: [{ postMessage: path => support.push(path) }], waitUntil: resolve,
+    }));
+    const previousWait = stored.get('/card-wait.html');
+    stored.delete('/card-wait.html');
+    await checkWait();
+    assert.deepEqual(support, []);
+    stored.set('/card-wait.html', new Response('Waiting'));
+    await checkWait();
+    assert.deepEqual(support, ['/card-wait.html']);
+    stored.set('/card-wait.html', previousWait);
     for (const [url, path] of [['/', '/index.html'], ['/mapper.html', '/mapper.html'], ['/studio-release.json', '/studio-release.json']]) {
       const request = { url: origin + url, method: 'GET', mode: url.endsWith('.json') ? 'cors' : 'navigate' };
       online = true;

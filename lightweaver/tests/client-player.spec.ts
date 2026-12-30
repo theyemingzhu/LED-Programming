@@ -278,6 +278,43 @@ test('shared installation link auto-connects only its exact card', async ({ page
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_client_pairing_v1') || '{}').cardId)).toBe(CARD);
 });
 
+test('the phone has a readable opening and recovery instructions without the player script', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.route('**/src/client-main.jsx*', route => route.abort());
+  await page.goto('/client.html');
+  const opening = page.getByRole('status');
+  await expect(opening).toContainText('Opening Lightweaver');
+  await expect(opening).toContainText('reload this page');
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(21, 18, 15)');
+  await expect(opening).toHaveCSS('font-family', /system-ui/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('the phone keeps the player and exact Wi-Fi steps if setup cannot download', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const state = await mockClientCard(page);
+  await page.route('http://lightweaver.local/api/**', route => route.abort());
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/src/client/ClientWifi.jsx*', async route => { await held; await route.abort(); });
+  await page.goto('/client.html#host=lightweaver.local&cardId=lw-b0fe81f61b44');
+  const open = page.getByTestId('player-wifi-open');
+  await open.click();
+  try {
+    await expect(page.getByRole('status')).toHaveText('Opening Wi-Fi setup…');
+  } finally { release(); }
+  const steps = page.getByRole('list', { name: 'Wi-Fi setup' });
+  await expect(steps.getByRole('listitem')).toHaveCount(5);
+  await expect(steps).toContainText('Join Lightweaver-1B44.');
+  await expect(steps).toContainText('2.4 GHz');
+  await expect(page.getByRole('button', { name: 'Find my lights' })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Lights unavailable' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await open.click();
+  await expect(steps).toHaveCount(0);
+  expect(state.controls).toHaveLength(0);
+});
+
 test('lights that do not answer offer the Wi-Fi steps, with their own network named, ending in another look for them', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let up = false;

@@ -27,7 +27,9 @@ async function openFromStudio(page: Page, how: 'page' | 'bridge' | 'search' | 's
 // the real navigation under the fixture's control so it can also be stalled.
 async function withWaitingPage(page: Page) {
   await page.addInitScript(() => Object.defineProperty(navigator.serviceWorker, 'controller', {
-    value: { state: 'activated' }, configurable: true,
+    value: { state: 'activated', postMessage(message: { type: string }, ports: MessagePort[]) {
+      if (message.type === 'CHECK_CARD_WAIT_PAGE') ports[0].postMessage('/card-wait.html');
+    } }, configurable: true,
   }));
 }
 
@@ -190,6 +192,34 @@ for (const how of ['setup', 'bridge', 'search'] as const) {
     expect(loads).toEqual([host + destination.search]);
   });
 }
+
+test('an older worker must not replace an offline Wi-Fi wait with a second Studio', async ({ page, baseURL }) => {
+  let up = false;
+  const loads: string[] = [];
+  await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => {
+    if (route.request().isNavigationRequest()) loads.push(route.request().url());
+    return up ? route.fulfill({ contentType: 'text/html', body: '<p>Wi-Fi setup</p>' }) : route.abort('internetdisconnected');
+  });
+  await installHttpsStudio(page, baseURL!);
+  await allowLocalNetwork(page);
+  await page.addInitScript(() => Object.defineProperty(navigator.serviceWorker, 'controller', {
+    value: { state: 'activated', postMessage() {} }, configurable: true,
+  }));
+  let requests = 0;
+  await page.context().route(`${STUDIO_ORIGIN}/card-wait.html`, route => {
+    requests++;
+    return route.fulfill({ contentType: 'text/html', body: '<h1>Previous Studio</h1>' });
+  });
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card`, { waitUntil: 'domcontentloaded' });
+  const popup = await openFromStudio(page, 'setup');
+  await expect(popup.locator('body')).toContainText('Looking for your card…');
+  await expect(popup.locator('body')).toHaveCSS('background-color', 'rgb(15, 13, 10)');
+  expect(requests).toBe(0);
+  expect(loads).toEqual([]);
+  up = true;
+  await expect(popup.locator('body')).toHaveText('Wi-Fi setup');
+  expect(loads).toEqual(['http://192.168.4.1/?wifiSetup=1']);
+});
 
 test('an offline wait in a reused named window hides the previous card controls', async ({ page, baseURL }) => {
   const oldHost = '192.168.18.21';
