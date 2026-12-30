@@ -244,6 +244,7 @@ for (const [phase, title] of [
   ['immediate', 'an external change after uploading the overlay still blocks configuration'],
   ['commit', 'a new project reported before the overlay commit reply stops the save with the same conflict'],
   ['read', 'a new project reported during overlay readback stops the save with the same conflict'],
+  ['release', 'a new project reported during overlay release stops the save with the same conflict'],
 ] as const) test(title, async ({ page }, info) => {
   const card = await installedWithComp(page);
   await expect.poll(() => card.state.projectStore?.head, { timeout: SETTLE_MS }).toBeTruthy();
@@ -251,18 +252,21 @@ for (const [phase, title] of [
   const head = '9'.repeat(64);
   const before = card.requests.length;
   const files = card.mediaFiles.size;
-  const release = card.holdNextReply(phase === 'read' ? '/api/media/read' : '/api/media/commit');
+  const heldPath = phase === 'release' ? '/api/media/abort' : phase === 'read' ? '/api/media/read' : '/api/media/commit';
+  const release = card.holdNextReply(heldPath);
   try {
     await page.getByTestId('layout-check-and-install').click();
     // Requests are logged before the simulated write latency. Change the
     // project after the file actually landed, with its receipt still held.
     await expect.poll(() => card.mediaFiles.size, { timeout: SETTLE_MS }).toBe(files + 1);
     expect(card.requests.slice(before).filter(r => r.path === '/api/media/commit')).toHaveLength(1);
-    if (phase === 'read') await expect.poll(() => card.requests.slice(before).some(r => r.path === '/api/media/read')).toBe(true);
+    if (phase === 'read' || phase === 'release') {
+      await expect.poll(() => card.requests.slice(before).some(r => r.path === heldPath)).toBe(true);
+    }
     expect(card.state.projectStore!.head).not.toBe(head);
     card.state.projectStore!.head = head;
     if (phase !== 'immediate') {
-      // An ordinary background status can arrive before either receipt.
+      // An ordinary background status can arrive before any of these replies.
       // Wait for its actual evidence while the simulator holds the reply.
       await expect.poll(() => page.evaluate(async () => {
         const { getSharedCardLink } = await import('/src/lib/cardLink.js');
@@ -282,6 +286,10 @@ for (const [phase, title] of [
     expect(mutations.map(r => r.path)).toEqual([]);
     expect(card.requests.slice(before).filter(r => r.path === '/api/media/commit')).toHaveLength(1);
     if (phase === 'commit') expect(card.requests.slice(before).filter(r => r.path === '/api/media/read')).toHaveLength(0);
+    if (phase === 'release') {
+      expect(card.requests.slice(before).filter(r => r.path === '/api/media/read')).toHaveLength(1);
+      expect(card.requests.slice(before).filter(r => r.path === '/api/media/abort')).toHaveLength(1);
+    }
     expect(configPosts(card)).toHaveLength(posted);
     expect(card.state.projectStore!.head).toBe(head);
   }

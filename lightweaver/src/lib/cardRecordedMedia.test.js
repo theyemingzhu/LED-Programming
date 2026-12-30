@@ -131,6 +131,36 @@ for (const phase of ['commit', 'read']) test(`permission loss alone is not evide
   }
 });
 
+for (const [changeAt, expected] of [
+  ['batch', ['batch', 'release']],
+  ['file', ['batch', 'file', 'cancel', 'release']],
+  ['chunk', ['batch', 'file', 'chunk', 'cancel', 'release']],
+  ['release', ['batch', 'file', 'chunk', 'commit', 'read', 'release']],
+]) test(`a conflicting project during ${changeAt} stops the upload and releases only the acquired resources`, async () => {
+  const f = fixture();
+  const request = f.authority.request;
+  const steps = [];
+  f.authority.request = async (path, options) => {
+    const reply = await request(path, options);
+    const { batchId, uploadId } = options.body;
+    const verb = path.slice('/api/media/'.length);
+    const step = verb === 'begin' ? (batchId ? 'file' : 'batch')
+      : verb === 'abort' ? (uploadId ? 'cancel' : 'release') : verb;
+    steps.push(step);
+    if (step !== 'batch') assert.equal(batchId, 'batch');
+    if (step === 'cancel') assert.equal(uploadId, 'file');
+    if (step === changeAt) {
+      // The ordinary status poll saw another project. A later read would
+      // return the old head, and the transport has not revoked the grant.
+      f.link = { ...f.link, readiness: { ...copied, projectHead: 'f'.repeat(64) } };
+    }
+    return reply;
+  };
+  await assert.rejects(f.run(), /changed after media upload/);
+  assert.deepEqual(steps, expected);
+  assert.equal(f.calls.some(([path]) => path === 'config'), false);
+});
+
 test('a changed target after media readback still stops configuration', async () => {
   for (const key of ['cardId', 'bootId', 'projectHead', 'projectId', 'projectRevision', 'projectFingerprint']) {
     const f = fixture();
@@ -140,6 +170,20 @@ test('a changed target after media readback still stops configuration', async ()
     assert.equal(f.calls.at(-1)[0], '/api/media/abort');
     assert.equal(f.calls.some(([path]) => path === 'config' || path.includes('delete')), false);
   }
+});
+
+test('a lost upload release reply is not replayed or treated as a project change', async () => {
+  const f = fixture();
+  const request = f.authority.request;
+  const failure = Object.assign(new Error('release reply missing'), { reason: 'transport-revoked' });
+  f.authority.request = async (path, options) => {
+    const reply = await request(path, options);
+    if (path === '/api/media/abort') throw failure;
+    return reply;
+  };
+  await assert.rejects(f.run(), error => error === failure);
+  assert.equal(f.calls.filter(([path]) => path === '/api/media/abort').length, 1);
+  assert.equal(f.calls.some(([path]) => path === 'config'), false);
 });
 
 // The last status after media can still be correct, with only the config

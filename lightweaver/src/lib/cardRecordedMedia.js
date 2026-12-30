@@ -162,10 +162,9 @@ export function mediaProjectChanged(cause) {
   return new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.', cause);
 }
 
-// A status check can see a replacement before the upload's commit reply
-// or its readback. Stop at that receipt even if a later check would show
-// the old project again. Losing permission alone proves no change.
-function changedDuringReceipt(before, after, identity, host) {
+// An ordinary status check may see a replacement anywhere in an upload.
+// Only a new reading of the same card and boot proves the head changed.
+function changedDuringUpload(before, after, identity, host) {
   const status = after?.readiness;
   return after?.state === 'connected-direct' && after.host === host
     && after.card?.id === identity.cardId && after.validatedBootId === identity.bootId
@@ -240,6 +239,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   let identity;
   let capability;
   let request;
+  let checkUpload;
   let checked;
   if (bridge) {
     const status = await readStatus({ host, transport });
@@ -307,23 +307,26 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
       authority = await authorityFactory({ host, expectedCardId: evidence.cardId });
       capability = await issue();
     }
-    request = async (verb, body = {}, timeoutMs = 10000) => {
-      const send = () => authority.request(`/api/media/${verb}`, {
-        method: 'POST', headers: authHeaders(identity, capability),
-        body: { ...authBody(identity, capability), ...body }, signal,
-      });
-      if (verb !== 'commit' && verb !== 'read') return send();
-      const before = linkState()?.readiness;
-      let reply;
+    const before = linkState()?.readiness;
+    checkUpload = cause => {
+      if (changedDuringUpload(before, linkState(), identity, authority.host)) throw mediaProjectChanged(cause);
+    };
+    request = async (verb, body = {}) => {
+      // Leave cleanup available with the original, bounded upload IDs.
+      if (verb !== 'abort') checkUpload();
       try {
-        reply = await send();
+        const reply = await authority.request(`/api/media/${verb}`, {
+          method: 'POST', headers: authHeaders(identity, capability),
+          body: { ...authBody(identity, capability), ...body }, signal,
+        });
+        // The caller checks reservations after collecting their cleanup IDs,
+        // and the final release after leaving the cleanup scope.
+        if (verb !== 'begin' && verb !== 'abort') checkUpload();
+        return reply;
       } catch (error) {
-        if (['transport-revoked', 'controller-changed'].includes(error?.reason)
-          && changedDuringReceipt(before, linkState(), identity, authority.host)) throw mediaProjectChanged(error);
+        if (['transport-revoked', 'controller-changed'].includes(error?.reason)) checkUpload(error);
         throw error;
       }
-      if (changedDuringReceipt(before, linkState(), identity, authority.host)) throw mediaProjectChanged();
-      return reply;
     };
   }
   if (!capability) throw new Error('The card did not grant short-lived recording install authority. Touch its control and retry.');
@@ -336,44 +339,45 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
     throw new Error('The card did not reserve a bounded upload for the exact Timeline recordings.');
   }
   try {
-  for (const asset of assets) {
-    cancelled(signal);
-    const bytes = isPositions(asset) ? asset.bytes : await readRecordedMedia(asset.mediaRef.sha256);
-    const begin = await request('begin', { batchId, file: asset.file, bytes: asset.byteLength,
-      sha256: assetSha(asset) });
-    let uploadId = String(begin?.uploadId || '');
-    try {
-      if (!begin?.alreadyPresent) {
-        if (!uploadId || begin?.chunkBytes !== CHUNK_BYTES) throw new Error('The card did not begin a bounded media upload.');
-        for (let offset = 0; offset < bytes.byteLength; offset += CHUNK_BYTES) {
-          cancelled(signal);
-          const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + CHUNK_BYTES));
-          const data = typeof Buffer !== 'undefined'
-            ? Buffer.from(slice).toString('base64')
-            : btoa(String.fromCharCode(...slice));
-          const reply = await request('chunk', { batchId, uploadId, offset, data });
-          if (reply?.received !== offset + slice.byteLength) throw new Error('The card did not confirm the recorded media chunk.');
-          onProgress({ file: asset.file, received: reply.received, total: bytes.byteLength });
+    checkUpload?.();
+    for (const asset of assets) {
+      cancelled(signal);
+      const bytes = isPositions(asset) ? asset.bytes : await readRecordedMedia(asset.mediaRef.sha256);
+      const begin = await request('begin', { batchId, file: asset.file, bytes: asset.byteLength,
+        sha256: assetSha(asset) });
+      const uploadId = String(begin?.uploadId || '');
+      try {
+        checkUpload?.();
+        if (!begin?.alreadyPresent) {
+          if (!uploadId || begin?.chunkBytes !== CHUNK_BYTES) throw new Error('The card did not begin a bounded media upload.');
+          for (let offset = 0; offset < bytes.byteLength; offset += CHUNK_BYTES) {
+            cancelled(signal);
+            const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + CHUNK_BYTES));
+            const data = typeof Buffer !== 'undefined'
+              ? Buffer.from(slice).toString('base64')
+              : btoa(String.fromCharCode(...slice));
+            const reply = await request('chunk', { batchId, uploadId, offset, data });
+            if (reply?.received !== offset + slice.byteLength) throw new Error('The card did not confirm the recorded media chunk.');
+            onProgress({ file: asset.file, received: reply.received, total: bytes.byteLength });
+          }
         }
         assertReceipt(await request('commit', { batchId, uploadId }), asset);
-      } else {
-        assertReceipt(await request('commit', { batchId, uploadId }), asset);
+        cancelled(signal);
+        const readback = await request('read', { batchId, file: asset.file, uploadId });
+        assertReceipt(readback, asset);
+        verified.push(readback);
+      } catch (error) {
+        if (uploadId) await request('abort', { batchId, uploadId }).catch(() => {});
+        throw error;
       }
-      cancelled(signal);
-      const readback = await request('read', { batchId, file: asset.file, uploadId });
-      assertReceipt(readback, asset);
-      verified.push(readback);
-    } catch (error) {
-      if (uploadId) await request('abort', { batchId, uploadId }).catch(() => {});
-      throw error;
     }
-  }
-  const closed = await request('abort', { batchId });
-  if (closed?.ok !== true) throw new Error('The card did not release the recorded media upload lease. Timeline configuration was not changed.');
-  return { installed: verified.length, verified, ...checked, cardId: identity.cardId,
-    bootId: identity.bootId, projectHead: identity.expectedHead };
   } catch (error) {
     await request('abort', { batchId }).catch(() => {});
     throw error;
   }
+  const closed = await request('abort', { batchId });
+  if (closed?.ok !== true) throw new Error('The card did not release the recorded media upload lease. Timeline configuration was not changed.');
+  checkUpload?.();
+  return { installed: verified.length, verified, ...checked, cardId: identity.cardId,
+    bootId: identity.bootId, projectHead: identity.expectedHead };
 }
