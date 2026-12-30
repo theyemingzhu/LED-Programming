@@ -746,6 +746,9 @@ export function createHttpFrameTransport(host = '', {
         wireSequence = Number.isSafeInteger(reportedNext) && reportedNext > wireSequence
           ? reportedNext
           : wireSequence + 1;
+        // Remember every confirmed chunk. Only the one outstanding
+        // request can advance an unnamed preview without a reply.
+        if (studioPriority && !named) nextSequence = wireSequence;
       }
       nextSequence = wireSequence;
       return last;
@@ -771,9 +774,8 @@ export function createHttpFrameTransport(host = '', {
     async sendFrame(pixels, seg, options = {}) {
       // One lost reply leaves this side and the card disagreeing about the next
       // sequence, and a busy card can let its lease lapse before the
-      // frame arrives; either way the card answers 409. A caller that names no
-      // sequence takes a fresh lease and sends the frame again, a few times,
-      // before the failure is reported.
+      // frame arrives. A sequence refusal is distinct from an empty lease.
+      // Only the latter needs a new lease on a card that reports ownership.
       let reconciling = false;
       for (let attempt = 0; ; attempt += 1) {
         try {
@@ -814,7 +816,18 @@ export function createHttpFrameTransport(host = '', {
             // A WebSocket source can be active even with both labels empty.
             const vacant = expired && !lease?.lostReply && !owner.studioStream && !owner.streamWindow && !owner.streamScreen;
             if (!sameStream && !vacant) stopUnverifiedPreview();
-            if (sameStream && lease.lostReply) reconciling = true;
+            if (sameStream) {
+              // A status reply can be out of date as soon as we read it.
+              // Keep the original lease so the card still rejects a handoff.
+              // We already tried the last confirmed number. Only a refusal
+              // of that number after one lost reply proves it advanced.
+              if (attempt || nextSequence >= 0xffffffff) stopUnverifiedPreview();
+              if (lease.lostReply) {
+                nextSequence++;
+                reconciling = true;
+              }
+              continue;
+            }
           }
           lease = null;
         }

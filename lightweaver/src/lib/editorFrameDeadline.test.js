@@ -9,7 +9,7 @@ import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
   at = 9, body = false, moving = true, priority = true, editorFollow = true,
-  conflict = 'sequence is not nextSequence', refusal = null } = {}) {
+  conflict = 'sequence is not nextSequence', refusal = null, takeAfterStatus = '', repeatRefusal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
     for (let n = 0; n < ms; n += 10) {
@@ -31,16 +31,28 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   const status = { cardId: id, bootId, capabilities: { exactWrites: { version: 1 },
     physicalFrameOrder: { version: 1 }, studioStreamPriority: priority ? 1 : 0 } };
   const calls = [], frames = [], states = [];
+  let replacement = false, tookAt = 0;
   let leases = 0, next = 1, waiting, session, ready = true, value = 0;
   const fetchImpl = async (url, { body: data, headers, signal }) => {
     const path = new URL(url).pathname;
     calls.push(path);
-    if (path === '/api/status') return Response.json(status);
+    if (path === '/api/status') {
+      const reply = Response.json(status);
+      if (takeAfterStatus && !tookAt && frames.length === at + 1) {
+        // The answer is already on its way. A new editor takes the
+        // preview before the old one can act on that answer.
+        tookAt = frames.length;
+        replacement = true;
+        if (takeAfterStatus === 'different') status.streamWindow = 'another';
+      }
+      return reply;
+    }
     assert.equal(headers.get('X-Lightweaver-Card-Id'), id);
     assert.equal(headers.get('X-Lightweaver-Boot-Id'), bootId);
     const payload = JSON.parse(data);
     if (path === '/api/exact/v1/owner/capability') return Response.json({ cardId: id, bootId, capability: 'practice' });
     if (path === '/api/exact/v1/stream/lease') {
+      replacement = false;
       next = 1;
       status.streamWindow = payload.windowId;
       status.streamScreen = payload.screen;
@@ -48,11 +60,14 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     }
     if (path === '/api/exact/v1/stream/stop') return Response.json({ ok: true });
     assert.equal(path, '/api/exact/v1/stream/frame');
+    if (replacement) return Response.json({ error: 'stream lease binding changed' }, { status: 409 });
     assert.equal(payload.leaseId, 'l' + leases);
     assert.equal(payload.lwPhysical, 1);
-    const frame = { value: atob(payload.rgbBase64).charCodeAt(2), seq: payload.sequence, time: Date.now() };
+    const frame = { value: atob(payload.rgbBase64).charCodeAt(2), seq: payload.sequence, start: payload.start, time: Date.now() };
     frames.push(frame);
-    if (frame.seq !== next) return Response.json({ error: conflict }, { status: 409 });
+    if (frame.seq !== next || (repeatRefusal && frames.length > at)) {
+      return Response.json({ error: conflict }, { status: 409 });
+    }
     const success = () => ({ ok: true, nextSequence: ++next, expiresInMs: 6000 });
     if (frames.length !== at) return Response.json(success());
     if (refusal) {
@@ -86,8 +101,33 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   for (let n = 0; frames.length < at && n < 100; n++) await tick(10);
   assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
   return { tick, frames, calls, states, waiting, status, claim, session, director,
-    invalidate: () => { ready = false; }, leases: () => leases };
+    tookAt: () => tookAt, invalidate: () => { ready = false; }, leases: () => leases };
 }
+
+for (const takeAfterStatus of ['same', 'different']) {
+  test('a late status reply cannot take a replacement preview back with ' + takeAfterStatus + ' labels', async t => {
+    const { tick, frames, calls, director, session, leases, tookAt } = await preview(t, {
+      screen: 'layout', applied: true, count: 553, takeAfterStatus,
+    });
+    await tick(5000);
+    assert.equal(tookAt(), 10, 'a newer editor took over after the sequence refusal');
+    assert.equal(leases(), 1, 'a status snapshot cannot authorize a new lease');
+    assert.equal(frames.length, tookAt(), 'no more pictures reached the card');
+    assert.equal(director.getState().state, 'stood-down');
+    assert.equal(session.deliveryStats().sequenceRecoveries, 0);
+    assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+  });
+}
+
+test('a second sequence refusal stops rather than advancing the picture number again', async t => {
+  const { tick, frames, leases, calls, director, session } = await preview(t, { applied: true, repeatRefusal: true });
+  await tick(5000);
+  assert.deepEqual(frames.slice(8).map(frame => frame.seq), [9, 9, 10]);
+  assert.equal(leases(), 1);
+  assert.equal(director.getState().state, 'stood-down');
+  assert.equal(session.deliveryStats().sequenceRecoveries, 0);
+  assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+});
 
 for (const applied of [false, true]) {
   test('a missing editor reply does not block a fresh picture past the stall threshold, applied=' + applied, async t => {
@@ -101,8 +141,8 @@ for (const applied of [false, true]) {
     assert.ok(frames[9].value > frames[8].value + 1, 'only the newest picture can go next');
     assert.ok(frames[9].time - frames[7].time < LEAN_STALL_MS);
     assert.equal(frames[9].seq, frames[8].seq, 'never guess if the card advanced');
-    assert.equal(leases(), applied ? 2 : 1);
-    if (applied) assert.equal(frames[10].seq, 1);
+    assert.equal(leases(), 1);
+    if (applied) assert.equal(frames[10].seq, frames[9].seq + 1, 'one accepted frame on the original lease');
     assert.ok(states.every(s => !s.stalledMs));
     const stats = session.deliveryStats();
     assert.equal(stats.timeouts, 1);
@@ -133,6 +173,31 @@ for (const [label, options] of [
   });
 }
 
+function useFrameDeadlines(t) {
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('Frame deadline', 'TimeoutError')), ms);
+    return controller.signal;
+  });
+}
+
+test('a lost reply to the second chunk keeps the last confirmed sequence and restarts the picture', async t => {
+  useFrameDeadlines(t);
+  const { tick, waiting, frames, leases, session } = await preview(t, {
+    count: 702, screen: 'layout', applied: true, at: 10,
+  });
+  await tick(2100);
+  assert.equal(waiting.signal.aborted, false);
+  await tick(1400);
+  assert.equal(waiting.signal.reason.name, 'TimeoutError');
+  assert.equal(leases(), 1);
+  assert.deepEqual(frames.slice(8, 13).map(f => [f.seq, f.start]), [
+    [9, 0], [10, 640], [10, 0], [11, 0], [12, 640],
+  ]);
+  assert.equal(frames[11].value, frames[12].value);
+  assert.equal(session.deliveryStats().sequenceRecoveries, 1);
+});
+
 for (const [label, options, changed, resume] of [
   ['same screen and sequence refusal', {}, {}, true],
   ['different screen in the same window', {}, { streamScreen: 'pattern' }, false],
@@ -142,11 +207,7 @@ for (const [label, options, changed, resume] of [
   test('the full frame deadline during a response body checks ownership on ' + label, async t => {
     // The response headers arrived. Chromium rejects the body with AbortError
     // while the request's own deadline signal carries TimeoutError.
-    t.mock.method(AbortSignal, 'timeout', ms => {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(new DOMException('Frame deadline', 'TimeoutError')), ms);
-      return controller.signal;
-    });
+    useFrameDeadlines(t);
     const { tick, waiting, frames, leases, calls, status, director, session } = await preview(t,
       { screen: 'layout', count: 553, applied: true, body: true, ...options });
     const sent = frames.length;
@@ -159,7 +220,8 @@ for (const [label, options, changed, resume] of [
     assert.equal(session.deliveryStats().sequenceRecoveries, resume ? 1 : 0);
     assert.equal(frames[sent].seq, frames[sent - 1].seq);
     if (resume) {
-      assert.equal(leases(), 2);
+      assert.equal(leases(), 1);
+      assert.equal(frames[sent + 1].seq, frames[sent].seq + 1);
       assert.equal(director.getState().state, 'live');
       assert.ok(frames.length > sent + 1);
     } else {
@@ -245,7 +307,9 @@ for (const [label, error, change, resume, priority = true] of [
       screen: 'layout', count: 553, priority, refusal: { error, change },
     });
     await tick(9900);
-    assert.equal(leases(), resume ? 2 : 1);
+    const retryCurrent = resume && error === 'sequence is not nextSequence';
+    assert.equal(leases(), resume && !retryCurrent ? 2 : 1);
+    if (retryCurrent) assert.equal(frames[9].seq, frames[8].seq, 'no lost reply, no advance');
     assert.equal(director.getState().state, resume ? 'live' : 'stood-down');
     if (resume) assert.ok(frames.length > 10);
     else assert.equal(frames.length, 9, 'the refused frame must be the last write');
