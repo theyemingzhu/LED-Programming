@@ -3,6 +3,7 @@
 // picked, and what the browser specs read an LED's colour from. Two shapes per light that
 // nobody sees cost as much as two that everybody does, so they exist only for those.
 
+import { memo } from 'react';
 import { activeLedCoreAlpha, ledCssColor, restingLedAlpha } from '../../../lib/previewVisuals.js';
 
 export const LED_DOTS_READABLE = import.meta.env?.VITE_LW_TEST_SERVER === '1';
@@ -22,7 +23,17 @@ function ledPickRadius(pixels, i, reach, floor) {
   return Math.min(reach, Math.max(floor, gap / 2));
 }
 
-export function LedDots({
+// A card status change recreates the canvas callbacks. Only the active ones
+// affect these targets. Keep them fresh without rebuilding thousands of
+// unchanged SVG nodes between frames.
+export function LedDots({ restingColor, onFirstLedPick, onKaleidoscopeLedPick, ...props }) {
+  return <StripDots {...props}
+    restingColor={props.lit ? null : restingColor}
+    onFirstLedPick={props.firstLedPicker ? onFirstLedPick : null}
+    onKaleidoscopeLedPick={props.kaleidoscopeEditor ? onKaleidoscopeLedPick : null}/>;
+}
+
+const StripDots = memo(function StripDots({
   strip: s, leds, selected, lit: effectiveShowLight, litActive, glowMode: effectiveGlowMode, restingColor,
   scale: annotationScale, vbScale, selectedRadius: selectedDotRadius,
   firstLedPicker, onFirstLedPick, kaleidoscopeEditor, onKaleidoscopeLedPick,
@@ -106,4 +117,4 @@ export function LedDots({
     </g>
   )
   );
-}
+});
