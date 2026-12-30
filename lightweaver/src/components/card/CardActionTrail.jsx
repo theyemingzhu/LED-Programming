@@ -6,7 +6,7 @@ import {
 import './card-action-trail.css';
 
 const titles = {
-  switch: 'Card switch', pattern: 'Pattern change', composition: 'Composition change', group: 'Group playback', save: 'Save to card',
+  switch: 'Card switch', pattern: 'Pattern change', composition: 'Composition change', 'layout-edit': 'Layout edit', group: 'Group playback', save: 'Save to card',
   usb: 'USB check', install: 'Software installation', restore: 'Project restore', release: 'Release control',
 };
 
@@ -31,7 +31,7 @@ function SaveTiming({ timing }) {
       <strong>{timingHeading(timing)}</strong>
       <p>{title && title + ' · '}Card {timing.cardId}</p>
       <dl>
-        <div><dt>First frame</dt><dd>{durationLabel(timing.firstFrameMs)}</dd></div>
+        {timing.firstFrameMs != null && <div><dt>First frame</dt><dd>{durationLabel(timing.firstFrameMs)}</dd></div>}
         <div><dt>Wait before save</dt><dd>{durationLabel(timing.untilWriteMs)}</dd></div>
         {timing.pausedMs > 0 && <div><dt>Paused</dt><dd>{durationLabel(timing.pausedMs)}</dd></div>}
         <div><dt>Save step</dt><dd>{durationLabel(timing.completionMs)}</dd></div>
@@ -39,7 +39,7 @@ function SaveTiming({ timing }) {
       {!timing.verified && <p>{timing.result}</p>}
       {timing.pauseCount > 0 && <p>{pauseText(timing)}</p>}
       {timing.pausedMs > 0 && <p>Pauses in the final countdown are part of the wait before saving.</p>}
-      {timing.reset && <p>{timing.reset} · {durationLabel(timing.resetAt)} after selection.</p>}
+      {timing.reset && <p>{timing.reset} · {durationLabel(timing.resetAt)} after {timing.kind === 'layout-edit' ? 'edit' : 'selection'}.</p>}
       {timing.counts && <>
         <p>Final preview · {frameCountText(timing.counts)}</p>
         {timing.counts.frameTimeouts > 0 && <p>{frameTimeoutText(timing.counts)}</p>}

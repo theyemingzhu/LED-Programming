@@ -95,12 +95,14 @@ test('timer durations are bounded numbers on the deadline only', () => {
   }
 });
 
-function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false, pause = false } = {}) {
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false, pause = false, layoutEdit = false } = {}) {
   const b = bench(), t = b.trail;
   const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
-  const pattern = composition ? t.begin('composition', target) : t.begin('pattern', { ...target, patternId: 'aurora' });
+  if (layoutEdit) target.screen = 'layout';
+  const pattern = layoutEdit ? t.begin('layout-edit', target)
+    : composition ? t.begin('composition', target) : t.begin('pattern', { ...target, patternId: 'aurora' });
   b.advance(450);
-  t.finish(pattern, 'ok', { code: 'frame-accepted' });
+  if (!layoutEdit) t.finish(pattern, 'ok', { code: 'frame-accepted' });
   t.timer(pattern, 'timer-set');
   if (pause) {
     b.advance(2050);
@@ -128,6 +130,46 @@ function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, ot
   } else t.finish(save, outcome, { code: 'unconfirmed' });
   return b.load().read();
 }
+
+test('Layout tracks an edit and its own automatic save without attributing an earlier frame or pattern to Undo', () => {
+  const counts = { accepted: 95, missed: 1, timeouts: 1, httpErrors: 0, gaps: 1 };
+  const log = quietSave({ layoutEdit: true, pause: true, counts });
+  const timing = recentSaveTiming(log);
+  assert.equal(timing?.kind, 'layout-edit');
+  assert.equal(timing.firstFrameMs, undefined);
+  assert.equal(timing.untilWriteMs, 148376);
+  assert.equal(timing.verified, true);
+  assert.deepEqual(timing.counts, counts);
+  assert.match(timing.reset, /reconnects/);
+  const summary = formatCardActionTrail(log);
+  assert.match(summary, /Layout edit to verification/);
+  assert.match(summary, /2 pauses since edit/);
+  assert.match(summary, /95 frames accepted/);
+  assert.doesNotMatch(summary, /First frame|frame-accepted|private-|aurora|undefined/);
+  for (const changed of [{ cardId: 'another' }, { bootId: 'other' }, { projectId: 'other' },
+    { revision: 4 }, { transport: 'bridge' }, { screen: 'pattern' }]) {
+    assert.equal(recentSaveTiming(quietSave({ layoutEdit: true, changed })), null);
+  }
+  for (const options of [{ delay: 3000 }, { otherPress: true }, { manual: true }]) {
+    assert.equal(recentSaveTiming(quietSave({ layoutEdit: true, ...options })), null);
+  }
+});
+
+test('Layout explains a missing save deadline with bounded, private notes even before a write', () => {
+  const b = bench(), t = b.trail;
+  const edit = t.begin('layout-edit', { screen: 'layout', projectId: 'private-piece', raw: 'secret' });
+  t.timer(edit, 'no-deadline');
+  t.timer(edit, 'no-deadline');
+  t.timer(edit, 'unexpected input');
+  assert.match(formatCardActionTrail(b.load().read()), /Changes pending with no save deadline/);
+  assert.equal(t.read().recent.length, 2);
+  for (let i = 0; i < 25; i++) { t.timer(edit, 'timer-set'); t.timer(edit, 'frame-wait'); }
+  assert.equal(b.load().read().recent.length, 13);
+  assert.doesNotMatch(b.raw(), /private-piece|secret|unexpected input/);
+  t.begin('switch');
+  t.timer(edit, 'timer-due');
+  assert.equal(t.read().recent.at(-1).kind, 'switch');
+});
 
 test('all reported pauses span resets but duration covers only the last countdown', () => {
   const log = quietSave({ composition: true, pause: true });

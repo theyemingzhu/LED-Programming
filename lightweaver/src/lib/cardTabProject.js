@@ -3,6 +3,9 @@ import { isCardLinkConnected } from './cardConnectionFlow.js';
 import { cardProjectFingerprintVariants, matchesCardProjectEvidence, resolveCardProject } from './cardProjectResolver.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
+import { readKeepOwed } from './keepOnPiece.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+import { LAYOUT_BACKUP_KIND } from './cardLayoutBackup.js';
 
 // A card can identify a drawing but cannot distinguish two library records
 // with the same embedded ID. Require the settled record and its fresh read to
@@ -22,7 +25,7 @@ function sameOnlineProject(online, remote, snapshot) {
 // copy. A null result keeps the ordinary library open path.
 export function openVerifiedTabCopy({
   remote, link, saved, online, readBrowserProjects, openPieceItem, onMatchedProjectVerified,
-  canApply, stillCurrent, verifyTarget,
+  canApply, stillCurrent, verifyTarget, readLayout, openLayout,
 }) {
   const status = link?.readiness;
   const projectId = installedProjectIdFromCardStatus(status);
@@ -43,12 +46,35 @@ export function openVerifiedTabCopy({
   if (!fingerprints[0] || fingerprints.includes(evidence.projectFingerprint)) return null;
   const resolve = () => resolveCardProject({ evidence, browserProjects: readBrowserProjects() });
   const match = resolve();
+  // The same ID in the library can be an earlier drawing with different
+  // output settings. A deliberate tab switch may use the card's exact,
+  // independently saved layout when there is no matching local record.
+  if (match.status === 'none' && readLayout && openLayout && saved?.ok && current?.project?.id
+    && current.project.id !== projectId && link.state === 'connected-direct'
+    && status.knownGoodProject && status.commandReady && status.outputReady && !status.safeMode
+    && !status.provisionalSetup && !wifiJoinPending(status.wifi) && /^[a-f0-9]{64}$/.test(status.projectHead)
+    && status.projectHead !== status.projectFingerprint && !readKeepOwed().includes(projectId)) return tryLayout();
   if (match.status !== 'match' || !match.recordId) return null;
   const { origin, cardBinding } = match.project;
   if (origin?.kind === ARTWORK_READONLY_KIND || (origin?.cardId && origin.cardId !== evidence.cardId)
     || (cardBinding?.cardId && cardBinding.cardId !== evidence.cardId)) return null;
   const snapshot = { recordId: match.recordId, record: match.candidate };
   return open();
+
+  async function tryLayout() {
+    const changed = { ok: false, reason: 'card-project-mismatch' };
+    const valid = () => canApply() && stillCurrent() && !readKeepOwed().includes(projectId) && resolve().status === 'none';
+    if (!valid()) return changed;
+    const found = await readLayout(link);
+    if (!valid()) return changed;
+    const copy = found?.project;
+    if (!copy || found.head !== evidence.projectHead || found.projectId !== projectId
+      || copy.backup?.kind !== LAYOUT_BACKUP_KIND || copy.origin?.kind === ARTWORK_READONLY_KIND
+      || (copy.origin?.cardId && copy.origin.cardId !== evidence.cardId)
+      || (copy.cardBinding?.cardId && copy.cardBinding.cardId !== evidence.cardId)
+      || !matchesCardProjectEvidence(copy, evidence)) return null;
+    return openLayout(found, link, valid, saved);
+  }
 
   async function open() {
     // The device opener validates and associates the browser record under

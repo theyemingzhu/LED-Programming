@@ -191,7 +191,7 @@ export const GUIDE_COMPUTER = {
 export const GUIDE_WIFI_STEPS = [
   { id: 'wait', art: 'wifi-wait', headline: 'Plug it in. Wait a minute.', line: 'It lights up, then opens its own Wi-Fi.' },
   { id: 'join', art: 'wifi-join', headline: 'Join Lightweaver-…', line: 'In your Wi-Fi list. No password.' },
-  { id: 'page', art: 'wifi-page', headline: 'Its page opens.', line: 'Press Change network.' },
+  { id: 'page', art: 'wifi-page', headline: 'Its page opens.', line: 'If you see Join Wi-Fi, continue. Otherwise press Change network.' },
   { id: 'choose', art: 'wifi-choose', headline: 'Choose your Wi-Fi.', line: 'Type the password. 2.4 GHz networks only.' },
   { id: 'save', art: 'wifi-done', headline: 'Press Save and join Wi-Fi.', line: 'Then join your home Wi-Fi again.' },
 ];

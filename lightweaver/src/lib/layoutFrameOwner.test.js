@@ -1,9 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayoutFrameOwner } from '../components/layout/hooks/layoutFrameOwner.js';
+import { createLayoutFrameOwner, sameOpeningStill } from '../components/layout/hooks/layoutFrameOwner.js';
 import { getPatternById } from './patternRegistry.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
+test('only the unaltered opening Layout, sources and project can repeat a still', () => {
+  const first = {
+    openingStill: true, sourceRevision: 2, projectId: 'one',
+    inputs: {
+      options: {
+        patternId: 'plasma', strips: [{ id: 's1', pts: [{ x: 1, y: 2 }] }],
+        perStripPalettes: new Map([['s1', [[100, 75, 10]]]]), gammaLUT: new Uint8Array([0, 25, 90]),
+      },
+      mapping: { renderSegments: [{ id: 's1', pixels: [{ stripId: 's1', sourceLed: 0 }] }] },
+    },
+  };
+  assert.equal(sameOpeningStill(first, structuredClone(first)), true);
+  assert.equal(sameOpeningStill({ ...first, openingStill: false }, first), false);
+  for (const edit of [
+    next => { next.projectId = 'two'; },
+    next => { next.sourceRevision++; },
+    next => { next.inputs.options.strips[0].pts[0].x++; },
+    next => { next.inputs.options.patternId = 'ocean'; },
+    next => { next.inputs.options.perStripPalettes.get('s1')[0][0]++; },
+    next => { next.inputs.options.perStripPalettes.clear(); },
+    next => { next.inputs.options.gammaLUT[1]++; },
+    next => { next.inputs.mapping.renderSegments[0].pixels[0].sourceLed++; },
+    next => { next.inputs.mapping.hidden = { s1: true }; },
+  ]) {
+    const next = structuredClone(first);
+    edit(next);
+    assert.equal(sameOpeningStill(first, next), false, String(edit));
+  }
+});
+
 function harness() {
   const calls = [], frames = [], errors = [], services = [];
   const owner = createLayoutFrameOwner({

@@ -42,6 +42,7 @@ test('the Wi-Fi walk is five cards in the order of the real steps, each with a d
     assert.ok(step.headline && step.line);
   }
   const text = GUIDE_WIFI_STEPS.map(step => `${step.headline} ${step.line}`).join('\n');
+  assert.match(GUIDE_WIFI_STEPS[2].line, /Join Wi-Fi.*Otherwise.*Change network/);
   for (const fact of ['Lightweaver-', 'No password', 'Change network', '2.4 GHz', 'Save and join Wi-Fi']) assert.ok(text.includes(fact), fact);
 });
 

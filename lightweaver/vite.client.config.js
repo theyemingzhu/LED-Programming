@@ -21,6 +21,9 @@ export default defineConfig({
   build: {
     outDir: '.pages/lightweaver-client',
     emptyOutDir: true,
+    // The player serves fonts only from its own origin. Even the small
+    // language subsets must remain files under the existing content policy.
+    assetsInlineLimit: file => file.endsWith('.woff2') ? false : undefined,
     rollupOptions: { input: fileURLToPath(new URL('./client.html', import.meta.url)) },
   },
 });

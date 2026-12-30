@@ -39,6 +39,11 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === 'CHECK_CARD_WAIT_PAGE' && event.ports?.[0]) {
+    event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.match('/card-wait.html'))
+      .then(page => { if (page?.ok) event.ports[0].postMessage('/card-wait.html'); })
+      .catch(() => {}));
+  }
 });
 
 async function cacheFirst(request) {

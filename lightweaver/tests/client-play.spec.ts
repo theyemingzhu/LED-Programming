@@ -43,6 +43,19 @@ async function mockCard(page: Page, capabilities: Record<string, unknown>) {
 
 const channels = (frames: string[][]) => frames.flat().flatMap(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)));
 
+test('the phone keeps its controls if Play cannot download', async ({ page }) => {
+  const { frames, calls } = await mockCard(page, { clientFrameStream: 1 });
+  await page.route('**/src/client/ClientPlay.jsx*', route => route.abort());
+  await page.goto('/client.html');
+  await expect(page.getByText('Lights connected', { exact: true })).toBeVisible();
+  await page.getByTestId('player-tab-play').click();
+  await expect(page.getByRole('alert')).toContainText('Play could not load');
+  await expect(page.getByText('Lights connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Brightness' })).toBeEnabled();
+  expect(frames).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
 test('Play paints under a finger, never past the brightness setting, and stops when asked', async ({ page }) => {
   const { frames, calls } = await mockCard(page, { clientFrameStream: 1 });
   await page.goto('/client.html');

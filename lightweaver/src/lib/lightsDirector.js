@@ -659,17 +659,18 @@ export function createLightsDirector({
       && snapshot.state === 'live' && snapshot.delivered === true);
   }
 
-  // Read only. A delayed frame in a still-live Patterns session can pause
-  // a quiet save. A closed or replaced connection cannot lend it time.
-  function patternDelivery({ host, cardId, bootId, projectId, controllerGeneration }) {
+  // A delay can pause the active editor's quiet save only while its own
+  // picture is on the same live stream. Permission renewal is Patterns-only.
+  function patternDelivery({ host, cardId, bootId, projectId, controllerGeneration }, screen = 'pattern') {
     const driver = claims.get(snapshot.driver);
     if (!cardId || !bootId || !projectId || !Number.isSafeInteger(controllerGeneration)
       || !driver?.livePreview || !driver.editorFollow || driver.level !== LIGHTS_LEVEL.screen
-      || frontScreen !== 'pattern' || pickWinner() !== driver || parked || current?.stopping
+      || (screen !== 'pattern' && screen !== 'layout') || frontScreen !== screen
+      || pickWinner() !== driver || parked || current?.stopping
       || snapshot.state !== 'live' || current?.delivery?.turn !== turn || sessionKey !== keyOf(driver)
       || driver.host !== host || driver.cardId !== cardId || driver.bootId !== bootId
       || driver.projectId !== projectId || driver.controllerGeneration !== controllerGeneration
-      || acknowledged?.screen !== 'pattern' || !driver.source || acknowledged.source !== driver.source
+      || acknowledged?.screen !== screen || !driver.source || acknowledged.source !== driver.source
       || driver.validate?.() !== true) return null;
     const ageMs = now() - acknowledged.ackAt;
     if (ageMs < 0 || (snapshot.delivered ? ageMs > LEAN_STALL_MS : !(snapshot.stalledMs > 0))) return null;

@@ -1,5 +1,32 @@
 import { createPreviewRecovery } from '../../../lib/previewRecovery.js';
 
+// Project restoration can rebuild the unlit canvas's immutable input objects
+// after its first picture. Compare only that still, never animation ticks.
+// JSON alone would lose per-strip palettes, typed gamma values and undefined.
+function sameStillData(a, b, depth = 0) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 32
+    || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  if (a instanceof Map) {
+    if (a.size !== b.size) return false;
+    for (const [key, value] of a) {
+      if (!b.has(key) || !sameStillData(value, b.get(key), depth + 1)) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(a) || a instanceof Uint8Array) {
+    if (a.length !== b.length) return false;
+  } else if (Object.getPrototypeOf(a) !== Object.prototype) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(key => Object.hasOwn(b, key) && sameStillData(a[key], b[key], depth + 1));
+}
+
+export function sameOpeningStill(first, { inputs, sourceRevision, projectId }) {
+  return first?.openingStill === true && first.projectId === projectId && first.sourceRevision === sourceRevision
+    && sameStillData(first.inputs, inputs);
+}
+
 // A worker can return arbitrary text. Display only known local failure
 // categories, also on devices where the title is never shown.
 export function layoutPreviewNotice(error) {
@@ -79,7 +106,7 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
         }
       } catch (error) { fail(error); return; }
       recovery.painted(currentGeneration, owner, look);
-      onFrame(frame); ready(); drain();
+      onFrame(frame, owner); ready(); drain();
     }, fail);
   }
   return {

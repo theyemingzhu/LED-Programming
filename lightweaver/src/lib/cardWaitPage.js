@@ -20,8 +20,29 @@ export function canAskCardFirst(win = globalThis.window) {
 
 const firstDocuments = new WeakSet();
 
+// An older worker may still control the newly loaded Studio. It serves the
+// Studio index for unknown pages offline. Until the exact controller confirms
+// its cached page, keep the first document without delaying the gesture.
+let waitingPageWorker = null;
+function checkWaitingPage() {
+  try {
+    const workers = window.navigator.serviceWorker;
+    const current = workers?.controller;
+    if (!current) return;
+    const { port1, port2 } = new MessageChannel();
+    const close = setTimeout(() => port1.close(), 2500);
+    port1.onmessage = event => {
+      clearTimeout(close);
+      port1.close();
+      if (event.data === CARD_WAIT_PAGE && workers.controller === current) waitingPageWorker = current;
+    };
+    current.postMessage({ type: 'CHECK_CARD_WAIT_PAGE' }, [port2]);
+  } catch { /* Storage or the worker may be unavailable. */ }
+}
+if (typeof window !== 'undefined') checkWaitingPage();
+
 function hasOfflineWorker(win) {
-  try { return Boolean(win.navigator?.serviceWorker?.controller); }
+  try { return !!waitingPageWorker && waitingPageWorker === win.navigator?.serviceWorker?.controller; }
   catch { return false; }
 }
 

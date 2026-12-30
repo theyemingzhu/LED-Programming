@@ -73,6 +73,86 @@ test('a tab leaves the library path intact for identical, unproved, ambiguous or
   }
 });
 
+function withLayout() {
+  const { options, records, calls } = tab();
+  const status = options.link.readiness;
+  status.projectHead = 'b'.repeat(64);
+  const project = structuredClone(records[0].project);
+  project.backup = { kind: 'layout-only' };
+  const copy = { project, projectId: status.projectId, head: status.projectHead };
+  records[0].project.devices.standaloneController.defaultLook.patternId = 'fire';
+  options.saved = { ok: true, snapshot: { project: { id: 'another' } } };
+  options.readLayout = async () => copy;
+  options.openLayout = async (found, selected, current) => {
+    assert.equal(selected, options.link);
+    if (!current()) return { ok: false, reason: 'card-project-mismatch' };
+    calls.push(found);
+    return { ok: true, source: 'backup' };
+  };
+  return { options, records, calls, copy };
+}
+
+test('a deliberate switch may open an exact verified layout without associating the same-ID cloud drawing', async () => {
+  const { options, calls, copy } = withLayout();
+  const original = structuredClone(options.remote);
+  assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+  assert.deepEqual(calls, [copy]);
+  assert.deepEqual(options.remote, original);
+});
+
+test('the card store is not a substitute for unsaved work, an ambiguous library or unverified playback', async () => {
+  for (const change of [
+    ({ options }) => { options.saved.ok = false; },
+    ({ options }) => { options.saved.snapshot.project.id = options.link.readiness.projectId; },
+    ({ options }) => { options.link.validatedBootId = 'old'; },
+    ({ options }) => { options.link.readiness.projectHead = ''; },
+    ({ options }) => { options.link.readiness.projectRevision = null; },
+    ({ options }) => { options.link.readiness.commandReady = false; },
+    ({ options }) => { options.link.readiness.safeMode = true; },
+    ({ options }) => { options.link.readiness.wifi = { transitionPending: true }; },
+    ({ copy }) => { copy.head = 'c'.repeat(64); },
+    ({ copy }) => { copy.projectId = 'other'; },
+    ({ copy }) => { copy.project.origin.cardId = 'other'; },
+    ({ copy }) => { copy.project.cardBinding.cardId = 'other'; },
+    ({ copy }) => { copy.project.backup.kind = 'full'; },
+    ({ copy }) => { copy.project.devices.standaloneController.defaultLook.patternId = 'fire'; },
+    ({ records, copy }) => { records.splice(0, 1, ...['one', 'two'].map(id => ({ id, project: copy.project }))); },
+  ]) {
+    const fixture = withLayout();
+    change(fixture);
+    assert.equal(await openVerifiedTabCopy(fixture.options), null, String(change));
+    assert.deepEqual(fixture.calls, []);
+  }
+});
+
+test('a pending edit of the installed design never opens its older card copy', async () => {
+  const { options, calls } = withLayout();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const getItem = key => key === 'lw_keep_on_piece_v1' ? JSON.stringify([options.link.readiness.projectId]) : null;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem } });
+  try {
+    options.readLayout = () => assert.fail('a pending local edit cannot start a fallback read');
+    assert.equal(await openVerifiedTabCopy(options), null);
+    assert.deepEqual(calls, []);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('a new switch, edit or browser match during the card store read blocks the replacement', async () => {
+  for (const change of [
+    options => { options.changed = true; },
+    (_, records, copy) => { records[0].project = copy.project; },
+  ]) {
+    const { options, records, calls, copy } = withLayout();
+    options.canApply = () => !options.changed;
+    options.readLayout = async () => { change(options, records, copy); return copy; };
+    assert.equal((await openVerifiedTabCopy(options))?.ok, false);
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('edits to the browser record or the workspace during a tab open cancel before replacement', async () => {
   for (const mutate of [
     (_, [local]) => { local.project.layout.backgroundImage = 'new drawing'; },

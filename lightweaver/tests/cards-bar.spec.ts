@@ -51,6 +51,7 @@ async function studio(page: Page, baseURL: string, {
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
   mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
+  mandalaBackup = null as typeof mandala | null,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
@@ -86,6 +87,11 @@ async function studio(page: Page, baseURL: string, {
     for (const card of Object.values(cards)) Object.assign(card.state, { ledType: sharedProject.devices.standaloneController.led.type });
   }
   if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
+  if (mandalaBackup) {
+    const copy = createProjectEnvelope(layoutBackupFromProject(mandalaBackup, { at: 1 }),
+      { source: { kind: 'card', cardId: MANDALA_CARD } });
+    cards.mandala.state.projectStore = { projectId: copy.projectId, head: copy.contentHash, text: canonicalProjectJson(copy) };
+  }
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
   await installHttpsStudio(page, baseURL, { reuseModules: true });
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
@@ -338,6 +344,47 @@ test('a card tab opens the one installed browser copy over a same-ID online draf
     .devices?.standaloneController?.defaultLook?.patternId);
   await expect.poll(openLook).toBe('ocean');
   expect(library.projects.get('c-mandala')).toEqual(original);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+});
+
+test('a card tab opens the verified installed layout when the online drawing and browser copy are older', async ({ page, baseURL }) => {
+  const online = createDefaultProject();
+  online.id = mandala.id;
+  online.name = mandala.name;
+  online.layout.starterPending = false;
+  online.devices.standaloneController.defaultLook.patternId = 'aurora';
+  const installed = structuredClone(online);
+  installed.devices.standaloneController.defaultLook.patternId = 'plasma';
+  installed.devices.standaloneController.led.brightnessLimit = 0.53;
+  const earlier = structuredClone(online);
+  earlier.devices.standaloneController.defaultLook.patternId = 'fire';
+  await page.addInitScript(project => {
+    if (window.top !== window || localStorage.getItem('lw_project_library_v1')) return;
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({
+      version: 1, records: [{ id: 'prior-copy', name: project.name, createdAt: 1, updatedAt: 1,
+        projectVersion: project.version, project }],
+    }));
+  }, earlier);
+  const fingerprint = cardProjectFingerprint(installed);
+  expect(fingerprint).not.toBe(cardProjectFingerprint(online));
+  const { cards, library } = await studio(page, baseURL!, {
+    installedMandala: fingerprint, mandalaDocument: online, mandalaBackup: installed, durablePair: true,
+    realTiming: defaultTimingName() === 'real',
+  });
+  const original = structuredClone(library.projects.get('c-mandala'));
+  const previous = structuredClone(cards.mandala.state.projectStore);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await press(page, MANDALA_CARD);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
+  await expect.poll(() => openId(page)).toBe(mandala.id);
+  await expect.poll(() => page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3')!);
+    const controller = project.devices.standaloneController;
+    return [project.origin?.kind, project.origin?.cardId, controller.defaultLook.patternId, controller.led.brightnessLimit];
+  })).toEqual(['card-partial', MANDALA_CARD, 'plasma', 0.53]);
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
+  expect(library.projects.get('c-mandala')).toEqual(original);
+  expect(cards.mandala.state.projectStore).toEqual(previous);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
