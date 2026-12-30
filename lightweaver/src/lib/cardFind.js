@@ -366,9 +366,31 @@ export async function findAndConnectCard({
     while (canAsk && current() && !await cardPageAnswers(host, { signal: stopped })) {
       if (current()) await pauseForCard(1_250, stopped);
     }
-    if (!current() || winner || (!explicitPage && permission && permission.state !== 'granted')) return;
-    bridgeSearch = startCardBridgeSearch({ openHost: host });
+    const canOpen = () => current() && !winner && !bridgeSearch && !getCardBridgeState().handoffCorrelation
+      && (explicitPage || !permission || permission.state === 'granted');
+    if (!canOpen()) return;
+    // Safari already tried in the original click. Never open a second
+    // window automatically when the first one was refused.
+    if (!pageRefused) bridgeSearch = startCardBridgeSearch({ openHost: host });
     pageRefused = !bridgeSearch;
+    if (!pageRefused || !current()) return;
+    // Keep the direct search, its deadline and its selection. Only a new
+    // gesture can try the same page again. A direct winner cancels this wait.
+    await new Promise(resolve => {
+      const done = () => {
+        stopped.removeEventListener('abort', done);
+        resolve();
+      };
+      stopped.addEventListener('abort', done, { once: true });
+      onProgress('The card page did not open. Allow pop-ups for Studio and try again. Looking for your card on Wi-Fi.', () => {
+        if (!canOpen()) return;
+        bridgeSearch = startCardBridgeSearch({ openHost: host });
+        if (!bridgeSearch) return;
+        pageRefused = false;
+        onProgress('Looking for your card on Wi-Fi.');
+        done();
+      });
+    });
   };
   const disposeBridge = () => bridgeSearch?.finish(winner?.how === 'card-page' || winner?.transport === 'bridge');
   stopped.addEventListener('abort', disposeBridge, { once: true });
@@ -388,7 +410,9 @@ export async function findAndConnectCard({
     const directWork = direct();
     if (!exactWritesRequired && !link.handoffCorrelation && !getCardBridgeState().handoffCorrelation) {
       // Safari has to open the page inside the click itself.
-      bridgeSearch = startCardBridgeSearch({ openHost: bridgeFirst && directProbingBlocked() ? host : '' });
+      const openHost = bridgeFirst && directProbingBlocked() ? host : '';
+      bridgeSearch = startCardBridgeSearch({ openHost });
+      pageRefused = Boolean(openHost && !bridgeSearch);
     }
     const bridgeWork = runBridge();
     const reachCheck = reachWork.then(async ({ state, permission }) => {

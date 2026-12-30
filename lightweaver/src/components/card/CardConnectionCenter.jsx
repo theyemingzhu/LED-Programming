@@ -492,8 +492,11 @@ export function CardConnectionCenter({
         explicitPage,
         offerCardId: firstWifiSearch && canSuggestCardId,
         signal: controller.signal,
-        onProgress: progress => {
-          if (connectRun.current === controller && !controller.signal.aborted) setConnectProgress(progress);
+        onProgress: (progress, retryPage) => {
+          if (connectRun.current !== controller || controller.signal.aborted) return;
+          setConnectProgress(progress);
+          setDirectSearch(search => search?.controller === controller && search.retryPage !== retryPage
+            ? { ...search, retryPage } : search);
         },
       });
       if (connectRun.current !== controller || controller.signal.aborted || result.reason === 'cancelled') return;
@@ -995,6 +998,9 @@ export function CardConnectionCenter({
       )}
 
       <CardLoadingStatus className="card-connection-loading">{loadingMessage}</CardLoadingStatus>
+      {directSearch?.retryPage && !usbInspection && (
+        <button type="button" className="btn" onClick={directSearch.retryPage}>Open the card’s own page</button>
+      )}
       {boardCheck}
 
       {showDirectConnect && (

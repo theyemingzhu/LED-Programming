@@ -530,8 +530,10 @@ test('setup-network route opens 192.168.4.1 only after the worker confirms joini
   ]);
 });
 
-for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as const) {
+for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'blocked popup', 'Safari blocked popup'] as const) {
   test('setup Wi-Fi keeps the network question in Studio · ' + decision, async ({ page, baseURL }, info) => {
+    const safari = decision.startsWith('Safari');
+    const blocked = decision.endsWith('blocked popup');
     const setup = 'http://192.168.4.1';
     const popups: string[] = [];
     let present = false, reads = 0, writes = 0, documents = 0;
@@ -555,8 +557,13 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as
       }
       return route.abort('addressunreachable');
     });
-    if (decision === 'Safari') await page.addInitScript(() => {
+    if (safari) await page.addInitScript(() => {
       Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
+    });
+    if (blocked) await page.addInitScript(() => {
+      const open = window.open.bind(window);
+      (window as any).attempts = 0;
+      window.open = (...args) => ++(window as any).attempts === 1 ? null : open(...args);
     });
     await page.addInitScript(state => {
       const question = Object.assign(new EventTarget(), { state });
@@ -573,9 +580,9 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as
     await page.getByTestId('setup-connect-card').click();
     const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
     await panel.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
-    if (decision === 'Safari') present = true;
+    if (safari) present = true;
     await panel.getByRole('button', { name: 'Continue after joining' }).click();
-    if (decision !== 'deny' && decision !== 'Safari') {
+    if (decision !== 'deny' && !safari) {
       await expect(panel).toContainText('Allow local network access if asked');
       await expect.poll(() => reads).toBeGreaterThan(0);
       // Let the first unsuccessful round finish under the open question.
@@ -593,7 +600,26 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as
       await page.waitForTimeout(350);
       expect(popups).toEqual([]);
       present = true;
-      if (decision === 'allow') {
+      if (blocked) {
+        const attempts = () => page.evaluate(() => (window as any).attempts);
+        await expect.poll(attempts, { timeout: 6500 }).toBe(1);
+        const status = panel.getByRole('status').filter({ hasText: 'The card page did not open' });
+        await expect(status).toBeVisible({ timeout: 1500 });
+        await expect(status).toContainText('Allow pop-ups');
+        await expect(panel.getByRole('alert')).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath('blocked.png') });
+        expect(await attempts()).toBe(1);
+        expect(documents).toBe(0);
+        expect(popups).toEqual([]);
+        const retry = panel.getByRole('button', { name: 'Open the card’s own page', exact: true });
+        await retry.click();
+        await expect(retry).toBeHidden();
+        await expect(status).toBeHidden();
+        await expect.poll(() => documents).toBe(1);
+        await expect.poll(() => popups.length).toBe(1);
+        expect(await attempts()).toBe(2);
+        await expect(panel).toBeVisible();
+      } else if (decision === 'allow') {
         await expect.poll(() => documents, { timeout: 6500 }).toBe(1);
         await expect.poll(() => popups.length).toBe(1);
         await expect(panel).toBeVisible();
@@ -603,7 +629,7 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as
       }
     }
     await page.screenshot({ path: info.outputPath('setup-decision.png') });
-    if (decision !== 'allow' && decision !== 'Safari') {
+    if (decision !== 'allow' && !safari && !blocked) {
       expect(popups).toEqual([]);
       expect(documents).toBe(0);
     }
