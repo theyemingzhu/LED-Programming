@@ -1,5 +1,5 @@
 import { retainCardPhysicalVerification } from '../lib/cardVerificationRetention.js';
-import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, useReducer, useSyncExternalStore } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, useReducer, useSyncExternalStore } from 'react';
 import { useWled } from '../hooks/useWled.js';
 import { useUsbLed } from '../hooks/useUsbLed.js';
 import { samplePath } from '../lib/mapper.js';
@@ -1199,7 +1199,10 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     portRoles,
   ]);
 
-  useEffect(() => {
+  // Commit the edited revision with the render that changed the document.
+  // Otherwise pagehide can see a newer lifecycle ref than the exit handler
+  // and correctly reject the stale handler before its replacement exists.
+  useLayoutEffect(() => {
     const fingerprint = JSON.stringify(serializeProject());
     const previous = projectFingerprintRef.current;
     const baselineChanged = observedBaselineRef.current !== baselineRevision;

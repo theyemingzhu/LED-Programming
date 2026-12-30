@@ -2254,7 +2254,8 @@ test('losing the session at the replacement prompt keeps the current draft', asy
   }
 });
 
-async function reloadBeforeSave(page: Page, change: 'none' | 'new-head' | 'changed-content' | 'legacy' | 'partial') {
+async function reloadBeforeSave(page: Page, change: 'none' | 'new-head' | 'changed-content' | 'legacy' | 'partial',
+  reloadOnInput = false) {
   const fixture = new LibraryFixture('worker');
   const project = fixture.seed('Tree');
   await fixture.install(page);
@@ -2280,10 +2281,22 @@ async function reloadBeforeSave(page: Page, change: 'none' | 'new-head' | 'chang
   // The browser captures the current project at pagehide, before the 900 ms
   // online save. Pause the next read so the pre-save state can be asserted.
   fixture.holdRead(project.id);
-  await page.getByLabel('Project name').fill('Just changed here');
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await fixture.delayedReadStarted;
   try {
+    const name = page.getByLabel('Project name');
+    if (reloadOnInput) {
+      // Start an actual navigation in the edit's own task, before a second
+      // automation round trip can let the deferred lifecycle render catch up.
+      await page.evaluate(() => window.addEventListener('input', () => location.reload(), { once: true }));
+      await Promise.all([page.waitForEvent('domcontentloaded'), name.fill('Just changed here')]);
+    } else {
+      await name.fill('Just changed here');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+    }
+    // Losing the association can prevent the remote read altogether. Check
+    // both local copies first so a missing edit reports its actual value.
+    expect(await page.evaluate(() => ['lw_autosave_v3', 'lw_autosave_v3_backup']
+      .map(key => JSON.parse(localStorage.getItem(key) || '{}').name))).toEqual(['Just changed here', 'Just changed here']);
+    await fixture.delayedReadStarted;
     expect(fixture.updateCount).toBe(0);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name)).toBe('Just changed here');
   } finally {
@@ -2292,8 +2305,9 @@ async function reloadBeforeSave(page: Page, change: 'none' | 'new-head' | 'chang
   return { fixture, project };
 }
 
-test('an immediate reload resumes an unsent local edit against the verified unchanged online head', async ({ page }) => {
-  const { fixture, project } = await reloadBeforeSave(page, 'none');
+for (const reloadOnInput of [false, true]) test('an immediate reload resumes an unsent local edit against the verified unchanged online head'
+  + (reloadOnInput ? ' during the input event' : ''), async ({ page }) => {
+  const { fixture, project } = await reloadBeforeSave(page, 'none', reloadOnInput);
   await expect(page.getByTestId('project-online-status')).toHaveText('Saved online', { timeout: 6500 });
   await expect(page.getByLabel('Project name')).toHaveValue('Just changed here');
   expect(fixture.updateCount).toBe(1);
