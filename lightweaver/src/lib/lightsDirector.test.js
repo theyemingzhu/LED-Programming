@@ -122,6 +122,39 @@ for (const screen of ['pattern', 'layout']) test('only an accepted, exact ' + sc
   assert.equal(proof(), null);
 });
 
+test('quiet saves need a frame prepared after their wait, even if an older reply arrives late', async () => {
+  const { director, sessions, clock } = setup({ undelivered: true });
+  director.setFrontScreen('layout');
+  const target = { ...editorTarget, controllerGeneration: 8 };
+  const claim = claimOf(director, 'editor', '#abba11', { ...editorClaim, ...target,
+    screen: 'layout', source: 'Layout', validate: () => true });
+  await director.whenSettled();
+  const session = sessions[0];
+  const ack = tag => session.emit({ state: 'live', delivered: true, frameTag: tag });
+  ack(session.tag);
+  await clock.advance(60);
+  const inFlight = session.tag;
+  let confirmed = 0;
+  const count = () => { confirmed++; };
+  director.afterNextEditorFrame(count);
+  ack(inFlight);
+  await settleMicrotasks();
+  assert.equal(confirmed, 0, 'reply after the deadline to a frame prepared before it');
+  await clock.advance(60);
+  const fresh = session.tag;
+  ack(fresh);
+  ack(fresh);
+  await settleMicrotasks();
+  assert.equal(confirmed, 1);
+  const cancel = director.afterNextEditorFrame(count);
+  await clock.advance(60);
+  ack(session.tag);
+  cancel();
+  await settleMicrotasks();
+  assert.equal(confirmed, 1, 'cleaned up before the callback');
+  claim.release();
+});
+
 test('losing the foreground grant during handoff never asks for new frame permission', async () => {
   let current = true;
   const { director, sessions, log } = setup({ director: {

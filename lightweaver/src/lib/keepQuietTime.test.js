@@ -107,6 +107,21 @@ test('a session has five seconds per delivery gap and thirty paused seconds in t
   assert.equal(follow(88), 208);
 });
 
+test('a quiet deadline without a prior stall still belongs to its original editor stream', () => {
+  const stream = {};
+  const due = { stream, resumedAt: null };
+  assert.equal(quietDeliveryCurrent(due, receipt(stream, 120045)), true);
+  for (const stale of [null, receipt({}, 120045), receipt(stream, 119000, 2000)]) {
+    assert.equal(quietDeliveryCurrent(due, stale), false);
+  }
+  // The edit can render before the first receipt from its new source.
+  const opening = nextKeepQuietTime(null, { scope, who: 'patterns', state: 'follows',
+    due: true, now: 0, quietMs: KEEP_QUIET_MS, delivery: null });
+  assert.equal(quietDeliveryCurrent(opening, null), false);
+  assert.equal(quietDeliveryCurrent(opening, receipt(stream, 120045)), true);
+  assert.equal(quietDeliveryCurrent({ stream: null }, null), true, 'ordinary saves without a live stream');
+});
+
 test('a resumed deadline needs another fresh acceptance from the same stream', () => {
   const stream = {};
   const next = (prev, now, delivery) => nextKeepQuietTime(prev, {

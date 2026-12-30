@@ -431,6 +431,49 @@ test('a resumed 12-light Plasma comp keeps its grant through one 800ms renderer 
   expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(config|projects|wiring|control|update|wifi|reboot)\b/.test(r.path))).toEqual([]);
 });
 
+test('a quiet save cannot rely on a picture accepted before a second editor took over', async ({ page }) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, status, menu } = await openSeparateDraft(page, true, true);
+  const cell = page.getByTestId('comp-cell-c1-whole');
+  const chip = page.getByTestId('installed-project-chip');
+  await cell.click();
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect(status).toContainText('Live preview only');
+  await page.locator('header').getByTestId('pattern-install-on-card').click();
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await expect.poll(() => card.state.projectStore?.head, { timeout: 12_000 }).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ripple');
+  const boot = card.state.bootId, head = card.state.projectStore!.head;
+  await cell.click();
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(chip).toHaveText('Save pending');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  const count = card.frames.length;
+  const release = card.holdNextReply('/api/stream/frame');
+  try {
+    await expect.poll(() => card.frames.length).toBeGreaterThan(count);
+    const lease = card.httpLeaseLog.at(-1)!;
+    expect(lease.windowId).toBeTruthy();
+    expect(lease.screen).toBe('pattern');
+    // Even two windows with matching labels have different leases. The
+    // held receipt was earned by the old one before the handoff.
+    card.takeLeaseAs(String(lease.windowId), String(lease.screen));
+    // Cross this fixture's 900 ms save deadline inside the 1.5 s stall grace.
+    await page.waitForTimeout(1050);
+  } finally {
+    release();
+  }
+  const configs = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  await expect.poll(async () => configs().length > 1 || await menu.getAttribute('data-state') === 'view').toBe(true);
+  expect(configs()).toHaveLength(1);
+  await expect(menu).toHaveAttribute('data-state', 'view');
+  expect(card.state.bootId).toBe(boot);
+  expect(card.state.projectStore?.head).toBe(head);
+  await expect(cell).toHaveAttribute('data-swatch-id', 'ocean');
+});
+
 test('a changed physical output explains a blocked quiet save without writing or opening a setup screen', async ({ page }, info) => {
   await page.setViewportSize({ width: 1340, height: 890 });
   const { card, status } = await openSeparateDraft(page, true, true);
