@@ -535,6 +535,7 @@ test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys 
   await expect(back).toBeDisabled();
   for (const [index, headline] of WIFI_HEADLINES.entries()) {
     await expect(card).toHaveCount(1);
+    await expect(card).toHaveCSS('animation-name', 'none');
     await expect(guide.getByRole('heading', { name: headline })).toBeVisible();
     await expect(guide.getByRole('img')).toHaveCount(1);
     await expect(guide.getByTestId(`owner-guide-dot-${index + 1}`)).toHaveAttribute('aria-current', 'step');

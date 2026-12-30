@@ -325,8 +325,26 @@ test('lights that do not answer offer the Wi-Fi steps, with their own network na
   await page.getByRole('button', { name: 'Put it on your Wi-Fi' }).click();
   const steps = page.getByTestId('player-wifi');
   await expect(steps.getByRole('heading', { name: 'Plug it in. Wait a minute.' })).toBeVisible();
+  // Capture the actual first document update. A visibility assertion can
+  // pass on an empty-looking card with zero opacity or after the fade.
+  await steps.evaluate(panel => {
+    const samples: string[] = [];
+    (window as any).__wifiFirstPaint = samples;
+    let current = panel.querySelector('.guide-slide');
+    new MutationObserver(() => {
+      const slide = panel.querySelector('.guide-slide');
+      if (slide && slide !== current) {
+        current = slide;
+        samples.push(getComputedStyle(slide).opacity);
+      }
+    }).observe(panel, { subtree: true, childList: true });
+  });
   await steps.getByRole('button', { name: 'Next' }).click();
   await expect(steps.getByRole('heading', { name: 'Join Lightweaver-1B44.' })).toBeVisible();
+  await steps.getByRole('button', { name: 'Next' }).click();
+  await steps.getByRole('button', { name: 'Back' }).click();
+  await expect(steps.getByRole('heading', { name: 'Join Lightweaver-1B44.' })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__wifiFirstPaint)).toEqual(['1', '1', '1']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await steps.getByRole('button', { name: 'Step 5 of 5' }).click();
   up = true;
