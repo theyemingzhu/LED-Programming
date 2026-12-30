@@ -1840,8 +1840,8 @@
    still on the right, and being :has()-qualified they outranked the plain
    placement rules that came later. */
 .plab-workspace:has(.plab-journey) { grid-template-rows: minmax(0, 1fr) auto; }
-.plab-workspace:has(.plab-journey) > .plab-preview { grid-row: 1; grid-column: 2; }
-.plab-workspace:has(.plab-journey) > .plab-journey { grid-row: 2; grid-column: 2; }
+.plab-workspace:has(.plab-journey) .plab-preview { grid-row: 1; grid-column: 2; }
+.plab-workspace:has(.plab-journey) .plab-journey { grid-row: 2; grid-column: 2; }
 .plab-workspace:has(.plab-journey) > .plab-controls { grid-row: 1 / -1; grid-column: 1; }
 
 .plab-journey {
@@ -1941,8 +1941,8 @@
 
 @media (max-width: 900px) {
   .plab-workspace:has(.plab-journey) { grid-template-rows: none; }
-  .plab-workspace:has(.plab-journey) > .plab-preview,
-  .plab-workspace:has(.plab-journey) > .plab-journey,
+  .plab-workspace:has(.plab-journey) .plab-preview,
+  .plab-workspace:has(.plab-journey) .plab-journey,
   .plab-workspace:has(.plab-journey) > .plab-controls {
     grid-row: auto;
     grid-column: auto;
@@ -1959,8 +1959,8 @@
 @media (min-width: 901px) and (min-height: 820px) {
   .plab-workspace { grid-template-columns: 320px minmax(0, 1fr); }
   .plab-workspace > .plab-controls { grid-column: 1; grid-row: 1 / -1; border-right: 1px solid var(--border-soft); }
-  .plab-workspace > .plab-preview { grid-column: 2; grid-row: 1; border-right: 0; }
-  .plab-workspace:has(.plab-journey) > .plab-journey { grid-column: 2; grid-row: 2; border-right: 0; }
+  .plab-workspace .plab-preview { grid-column: 2; grid-row: 1; border-right: 0; }
+  .plab-workspace:has(.plab-journey) .plab-journey { grid-column: 2; grid-row: 2; border-right: 0; }
 }
 
 /* ── Masthead kicker + the pinned card verdict ───────────────────────────── */

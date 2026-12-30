@@ -6,7 +6,7 @@ import {
   saveWorkspace, snapshotFor, switchWorkspace, workspaceNames, writeWorkspaces,
 } from './workspaces.js';
 import { runDockCommand } from './PanelDock.jsx';
-import { readTimelineWide, setTimelineWide, useTimelineWide } from '../../../../lib/timelineWide.js';
+import { readSideLeft, readTimelineWide, setSideLeft, setTimelineWide, useSideLeft, useTimelineWide } from '../../../../lib/timelineWide.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
 import { TOOLS_PLACE_EVENT, readToolsPlace } from '../../../../lib/toolsPlace.js';
 
@@ -77,6 +77,7 @@ export function WindowMenu({ toolsAvailable = false }) {
   const [workspaces, setWorkspaces] = useState(() => readWorkspaces(window.localStorage));
   const [dialog, setDialog] = useState(null); // { kind: 'save' } or { kind: 'delete', name }
   const timelineWide = useTimelineWide();
+  const sideLeft = useSideLeft();
   const buttonRef = useRef(null);
   const listRef = useRef(null);
   const typeAhead = useRef({});
@@ -118,6 +119,7 @@ export function WindowMenu({ toolsAvailable = false }) {
     if (!snapshot) return;
     runDockCommand(() => normaliseDock(snapshot.dock));
     setTimelineWide(Boolean(snapshot.timeWide));
+    setSideLeft(Boolean(snapshot.sideLeft));
     try { window.dispatchEvent(new CustomEvent(SIDE_WIDTH_EVENT, { detail: { width: snapshot.sideW } })); } catch { /* No window: a test. */ }
   };
   const switchTo = name => {
@@ -127,7 +129,7 @@ export function WindowMenu({ toolsAvailable = false }) {
     applySnapshot(snapshot);
   };
   const saveAs = name => {
-    keepWorkspaces(saveWorkspace(workspaces, name, readDock(), readSideWidth(), readTimelineWide()));
+    keepWorkspaces(saveWorkspace(workspaces, name, readDock(), readSideWidth(), readTimelineWide(), readSideLeft()));
     setDialog(null);
   };
   const removeWorkspace = name => {
@@ -176,6 +178,10 @@ export function WindowMenu({ toolsAvailable = false }) {
           <button type="button" role="menuitemcheckbox" className="arr-item dock-window-item" data-testid="dock-window-timeline-wide"
                   aria-checked={timelineWide} tabIndex={-1} onClick={() => { close(true); setTimelineWide(!timelineWide); }}>
             <span>Timeline full width</span><span className="dock-window-check" aria-hidden="true">{timelineWide ? '✓' : ''}</span>
+          </button>
+          <button type="button" role="menuitemcheckbox" className="arr-item dock-window-item" data-testid="dock-window-side-left"
+                  aria-checked={sideLeft} tabIndex={-1} onClick={() => { close(true); setSideLeft(!sideLeft); }}>
+            <span>Panels on the left</span><span className="dock-window-check" aria-hidden="true">{sideLeft ? '✓' : ''}</span>
           </button>
           <span className="dock-window-sep" role="separator"/>
           <button type="button" role="menuitem" className="arr-item" data-testid="dock-window-reset" tabIndex={-1}

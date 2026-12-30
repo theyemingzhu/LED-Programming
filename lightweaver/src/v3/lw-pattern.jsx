@@ -216,7 +216,8 @@ import './patterns-workspace.css';
 import '../styles/project-stacks.css';
 import './patterns-studio.css';
 import './patterns-page.css';
-import { PANES_QUERY, PaneDock, PanesMenu } from './PaneDock.jsx';
+import { PaneDock, PanesMenu, usePanesFit } from './PaneDock.jsx';
+import { PATTERN_PANES } from '../lib/panePages.js';
 import { PaceLine } from '../components/layout/layers/PatternPanel.jsx';
 import { SwatchFilter } from '../components/layout/layers/SwatchFilter.jsx';
 import { matchesFilters, matchesSearch, swatchFacets } from '../lib/swatchFilter.js';
@@ -690,7 +691,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const paneTab = roomTab === 'ideas' ? roomTab : '';
     const layersMode = layerRows.length > 0 && (!editingLayoutSection || Boolean(paneTab));
     const onPhone = useMediaMatch('(max-width: 760px)');
-    const panesOn = useMediaMatch(PANES_QUERY) && layersMode;
+    const panesOn = usePanesFit() && layersMode;
     // A piece with no comp yet offers its rows here, as Layout does; the first change makes the comp.
     const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
     useEffect(() => {
@@ -5070,7 +5071,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
               <div className="pm-actions">
-                {panesOn && <PanesMenu/>}
+                {panesOn && <PanesMenu set={PATTERN_PANES}/>}
                 <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
@@ -5859,7 +5860,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 </div>
 
               </aside>
-              {panesOn && <PaneDock/>}
+              {panesOn && <PaneDock set={PATTERN_PANES}/>}
             </div>
           </div>
         </div>

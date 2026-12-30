@@ -1767,4 +1767,15 @@ button with four small pictures sets a ready arrangement or puts everything back
   across the bottom.
 - **Panels on a phone or a narrow window.** The page keeps its own order there.
 
-**Open:** one tree for one page. The other pages follow.
+**Later the same day, the other pages:** Adrian asked for "this resize on all the pages like that".
+Look designer, Full Lab and Live show use the same tree with two panels (the piece and Controls);
+Home's menu can only be sized. Which panels a page has is one list, `lib/panePages.js`. Layout keeps
+its own dock and gets two moves on top of it (`LayoutSides.jsx`): the side panels to the left or the
+right, the Timeline under the piece or all the way across.
+
+**Rejected, with reasons:**
+- **Layout on the same tree.** Its dock already has folding, tabs, floating and saved workspaces, and
+  people have arrangements saved in it. Two moves cover what was missing.
+- **Panels on the Card page.** It is one column of facts; there is nothing beside it to size.
+
+**Open:** not tried on Adrian's own screen.

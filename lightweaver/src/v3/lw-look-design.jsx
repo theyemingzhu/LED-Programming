@@ -5,6 +5,8 @@ import { LookDesignerControl } from '../components/layout/modes/LookDesignerCont
 import { LookDesignerTouch, useLookDesignerClock } from '../components/layout/canvas/LookDesignerTouch.jsx';
 import { useLookDesigner } from '../components/layout/canvas/lookDesignerStore.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
+import { PaneBar, PaneDock, PanesMenu, usePanesFit } from './PaneDock.jsx';
+import { LOOK_DESIGN_PANES } from '../lib/panePages.js';
 import '../components/layout/divide-strip.css';
 import '../components/layout/placed-look.css';
 import './look-design.css';
@@ -60,6 +62,7 @@ export function LookDesignScreen({ active = true }) {
   // same size on screen whatever the piece measures.
   const svgRef = useRef(null);
   const spaceRef = useRef(false);
+  const panesFit = usePanesFit();
   const [scale, setScale] = useState(1);
   const [startRequest, setStartRequest] = useState(0);
   // A press is spent once the designer is on, so a later remount of the
@@ -84,6 +87,7 @@ export function LookDesignScreen({ active = true }) {
       <RoomSlot name="status" active={active}>
         <span className="look-design-status">{on ? 'Trying a look in Studio' : 'Design a look on your piece'}</span>
       </RoomSlot>
+      {panesFit && <RoomSlot name="primary" active={active}><PanesMenu set={LOOK_DESIGN_PANES}/></RoomSlot>}
       <div className="look-design-stage">
         {shown.length ? (
           <svg ref={svgRef} className="look-design-svg" data-testid="look-design-stage"
@@ -129,10 +133,12 @@ export function LookDesignScreen({ active = true }) {
         )}
       </div>
       <aside className="look-design-side side" aria-label="Look designer controls">
+        {panesFit && <PaneBar name="Controls"/>}
         {shown.length > 0 && (
           <LookDesignerControl strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre} startRequest={startRequest}/>
         )}
       </aside>
+      {panesFit && <PaneDock set={LOOK_DESIGN_PANES}/>}
     </div>
   );
 }

@@ -29,6 +29,8 @@ import { HomeOnlineFooter, HomeRecentlyDeleted, HomeSignedOut, HomeSyncNotices }
 import { useHomeItems } from './useHomeItems.js';
 import { useHomeActions } from './useHomeActions.js';
 import { describeAssociation } from './homeEvents.js';
+import { PaneDock, usePanesFit } from '../../v3/PaneDock.jsx';
+import { HOME_PANES } from '../../lib/panePages.js';
 import './home.css';
 
 const VIEW_KEY = 'lw_home_view_v1';
@@ -104,6 +106,7 @@ export function HomeScreen({
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = connectedCardOf(cardLink)?.id || '';
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
+  const panesFit = usePanesFit();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [hasArtwork, setHasArtwork] = useState(false);
@@ -582,6 +585,7 @@ export function HomeScreen({
 
         {!libraryFirst && pageBody}
       </div>
+      {panesFit && <PaneDock set={HOME_PANES}/>}
       <HomeDialogs actions={actions} library={library} />
     </section>
   );

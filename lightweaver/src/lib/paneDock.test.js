@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PANES, PRESETS, dropAt, dropPane, dropWords, freeEdge, leavesOf, moveEdge, placePanes, readTree, shapeOf, snapEdge } from './paneDock.js';
+import { dropAt, leavesOf, shapeOf, snapEdge } from './paneDock.js';
+import { HOME_PANES, LAB_PANES, LOOK_DESIGN_PANES, PATTERN_PANES, SHOW_PANES } from './panePages.js';
+
+const { first: DEFAULT_PANES, presets: PRESETS, dropPane, dropWords, freeEdge, moveEdge, placePanes, readTree } = PATTERN_PANES;
 
 const box = { left: 0, top: 0, width: 1408, height: 727 };
 const place = (tree, at = box) => placePanes(tree, at);
@@ -82,4 +85,19 @@ test('What plays is as tall as its rows until it is given a height', () => {
 
 test('a broken or old store opens the usual arrangement', () => {
   for (const value of [null, 'x', {}, { dir: 'row', kids: [{ id: 'library' }] }, { dir: 'row', kids: [{ id: 'library' }, { id: 'library' }, { id: 'piece' }, { id: 'plays' }] }]) assert.equal(readTree(value), DEFAULT_PANES);
+});
+
+test('every page fills its room in every ready arrangement, and its controls can cross to the other side', () => {
+  for (const set of [HOME_PANES, LAB_PANES, LOOK_DESIGN_PANES, SHOW_PANES]) {
+    for (const { tree } of set.presets) {
+      const { panes } = set.placePanes(tree, box);
+      assert.deepEqual(Object.keys(panes).sort(), [...set.ids].sort());
+      assert.ok(Object.values(panes).reduce((sum, pane) => sum + area(pane), 0) > box.width * box.height * 0.99, set.key);
+    }
+    assert.equal(set.readTree(PRESETS[0].tree), set.first, 'another page\'s arrangement is not taken over');
+  }
+  const { panes } = LAB_PANES.placePanes(LAB_PANES.first, box);
+  assert.equal(panes.controls.width, 300);
+  const drop = dropAt({ panes, box, id: 'controls', x: 1400, y: 300, gap: LAB_PANES.gap });
+  assert.equal(shapeOf(LAB_PANES.dropPane(LAB_PANES.first, 'controls', drop)), 'row(piece,controls)');
 });
