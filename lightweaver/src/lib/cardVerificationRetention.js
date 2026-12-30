@@ -4,6 +4,13 @@ const canonical = value => JSON.stringify(value, (_key, item) => item && typeof 
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 const runPhysical = ({ verified, name, label, ...run }) => run;
 const outputPhysical = output => ({ id: output?.id, pin: output?.pin, pixels: output?.pixels ?? output?.pixelCount });
+// Saving a look may update the encoder playlist even when every pin stays put.
+// Compare all other fields, including any control mappings added in the future.
+const controlsForVerification = controls => {
+  if (!Array.isArray(controls?.encoder?.patternCycleIds)) return controls;
+  const { patternCycleIds, ...encoder } = controls.encoder;
+  return { ...controls, encoder };
+};
 
 // These are existing browser-project checks, not portable card-backed proof.
 // Keep the legacy gate's shape; never manufacture evidence from an RGB fallback
@@ -25,7 +32,7 @@ export function retainCardPhysicalVerification({ wiring, nextWiring, standaloneC
   const priorOutputs = standaloneController?.outputs || [];
   const nextOutputs = nextStandaloneController?.outputs || [];
   const sameType = standaloneController?.led?.type === nextStandaloneController?.led?.type;
-  const sameControls = canonical(standaloneController?.controls) === canonical(nextStandaloneController?.controls);
+  const sameControls = canonical(controlsForVerification(standaloneController?.controls)) === canonical(controlsForVerification(nextStandaloneController?.controls));
   const sameOutputs = canonical(priorOutputs.map(outputPhysical)) === canonical(nextOutputs.map(outputPhysical));
   const unchangedRun = run => {
     const priorRun = wiring?.runs?.find(item => item.id === run.id);
