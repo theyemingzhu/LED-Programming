@@ -37,6 +37,8 @@
 .pm-studio[data-panes] .pt-tab { cursor: inherit; }
 
 /* The line between two panels: nothing at rest, lit when it can be taken, brighter when it clicks into place. */
+/* A menu opened inside a panel lies over the lines between the panels and over its neighbors. */
+.pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside):has([role="menu"]) { z-index: 6; }
 .pdk { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .pdk-edge { position: absolute; pointer-events: auto; touch-action: none; cursor: col-resize; }
 .pdk-edge[data-dir="col"] { cursor: row-resize; }
