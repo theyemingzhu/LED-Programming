@@ -45,17 +45,18 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 // The flyout's box. Its right edge touches the rail (railLeft); its top lines up
 // with the icon where that fits, and it never leaves the viewport.
 // { left, top, width, height, maxHeight }; height is null for "as tall as the content, up to maxHeight".
-export function flyoutRect({ id, iconTop, railLeft, viewport, width = 320, dock = null }) {
+export function flyoutRect({ id, iconTop, railLeft, railRight = null, viewport, width = 320, dock = null }) {
   const vw = Number.isFinite(viewport?.width) ? viewport.width : FALLBACK_W;
   const vh = Number.isFinite(viewport?.height) ? viewport.height : FALLBACK_H;
-  const room = Math.max(FLYOUT_MIN_W, railLeft - FLYOUT_MARGIN);
+  // The panels can stand on the left; then it opens on the rail's other side. `railRight` is given only there.
+  const room = Math.max(FLYOUT_MIN_W, (railRight == null ? railLeft : vw - railRight) - FLYOUT_MARGIN);
   const w = Math.round(clamp(width, FLYOUT_MIN_W, Math.min(room, vw)));
   const wanted = isTall(id) ? null : dockedHeight(dock, id);
   const least = Math.min(wanted ?? FLYOUT_TALL_MIN_H, vh - FLYOUT_MARGIN * 2);
   const top = Math.round(clamp(iconTop, FLYOUT_MARGIN, Math.max(FLYOUT_MARGIN, vh - FLYOUT_MARGIN - least)));
   const maxHeight = Math.max(0, vh - FLYOUT_MARGIN - top);
   return {
-    left: Math.round(railLeft - w), top, width: w,
+    left: Math.round(railRight ?? railLeft - w), top, width: w,
     height: wanted == null ? null : Math.min(wanted, maxHeight), maxHeight,
   };
 }

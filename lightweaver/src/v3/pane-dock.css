@@ -1,0 +1,91 @@
+/* The Patterns page's panels on a computer: placed by PaneDock.jsx. Loaded after
+   patterns-page.css; everything here holds only while the page has data-panes. */
+.pl-stage { display: contents; }
+
+.pm.pm-workspace.pm-studio[data-panes] .pm-grid { position: relative; display: block; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-piece-col { display: contents; }
+.pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside) { position: absolute; isolation: isolate; box-sizing: border-box; min-width: 0; max-height: none; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: var(--r-md); background: var(--bg-panel); outline: 1px solid var(--border-soft); outline-offset: -1px; }
+.pm.pm-workspace.pm-studio[data-panes] .pl-stage { display: flex; flex-direction: column; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-aside { overflow: hidden auto; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-target .pm-preview-pane { min-height: 0; flex-basis: 0; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-target { display: flex; flex-direction: column; margin: 0; padding: 0; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-browse { border: 0; }
+/* What plays fills its panel, however tall that is made. */
+.pm-studio[data-panes] .pl-comps .cg { block-size: 100%; border: 0; }
+.pm-studio[data-panes] .pl-comps .cg-scroll { block-size: 100%; max-height: none; }
+/* Adjust, wide: its rows stand in columns, so a slider is never as long as the page. */
+.pm-studio[data-panes] .pm-aside { container: adjust-pane / inline-size; }
+@container adjust-pane (min-width: 720px) {
+  .pd-panel .adj { display: block; columns: 340px 4; column-gap: var(--space-8); padding: var(--space-2) var(--space-4); }
+  .pd-panel .adj > * { break-inside: avoid; margin-block-end: var(--space-1); }
+}
+
+/* The bars a panel is carried by: the small dots of Layout's panels. */
+.pm-studio[data-panes] :is(.pt-tabs, .pd-bar, .cg-gutter--bar, .pl-caption) { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pm-studio[data-panes] :is(.pt-tabs, .pd-bar, .cg-gutter--bar, .pl-caption)::before, .pdk-bar::before { content: ''; flex: none; align-self: center; width: var(--space-2); height: var(--space-3); margin-inline: var(--space-1); background: radial-gradient(circle at center, var(--text-lo) 0.8px, transparent 1.2px) 0 0 / var(--space-1) var(--space-1) repeat; pointer-events: none; }
+.pm-studio[data-panes] .cg-gutter--bar::before { margin-inline-end: 0; }
+.pm-studio[data-panes] .pl-caption button { cursor: pointer; }
+.pm-studio[data-panes] .pt-tab { cursor: inherit; }
+
+/* The line between two panels: nothing at rest, lit when it can be taken, brighter when it clicks into place. */
+.pdk { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.pdk-edge { position: absolute; pointer-events: auto; touch-action: none; cursor: col-resize; }
+.pdk-edge[data-dir="col"] { cursor: row-resize; }
+.pdk-edge::after { content: ''; position: absolute; inset: 0 calc(50% - 1px); border-radius: var(--r-sm); background: var(--accent-hi); opacity: 0; transition: opacity 120ms ease-out; }
+.pdk-edge[data-dir="col"]::after { inset: calc(50% - 1px) 0; }
+.pdk-edge:hover::after, .pdk-edge[data-active]::after, .pdk-edge:focus-visible::after { opacity: 0.7; }
+.pdk-edge:focus-visible { outline: none; }
+.pdk-edge[data-snapped]::after { inset-inline: calc(50% - 2px); opacity: 1; }
+.pdk-edge[data-dir="col"][data-snapped]::after { inset-inline: 0; inset-block: calc(50% - 2px); }
+
+/* Where a carried panel lands: its real box there, and the place in words. */
+.pdk-drop { position: absolute; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--accent-hi); border-radius: var(--r-md); background: color-mix(in oklch, var(--accent-hi) 24%, transparent); transition: left 130ms ease-out, top 130ms ease-out, width 130ms ease-out, height 130ms ease-out; }
+.pdk-drop[data-stays] { border-color: var(--border); background: color-mix(in oklch, var(--bg-canvas) 40%, transparent); }
+.pdk-drop span { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: 600 var(--text-control)/1.2 var(--font-ui); text-align: center; }
+.pdk-ghost { position: absolute; margin-inline-start: var(--space-3); transform: translateY(calc(-100% - var(--space-2))); padding: var(--space-1) var(--space-3); border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-hi); font: 600 var(--text-small)/1.4 var(--font-ui); white-space: nowrap; }
+body.is-pane-dragging, body.is-pane-dragging * { cursor: grabbing !important; user-select: none; }
+body.is-pane-sizing-row, body.is-pane-sizing-row * { cursor: col-resize !important; user-select: none; }
+body.is-pane-sizing-col, body.is-pane-sizing-col * { cursor: row-resize !important; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .pdk-drop, .pdk-edge::after { transition: none; } }
+
+/* The page bar's button and its pictures. */
+.pdk-menu { position: relative; }
+[data-room-slot] > .pdk-menu { display: inline-block; vertical-align: middle; margin-inline-start: var(--space-2); }
+.pdk-menu > .btn { padding-inline: var(--space-2); }
+.pdk-menu > .btn svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.4; }
+.pdk-list { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 90; display: grid; grid-template-columns: repeat(2, 150px); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); box-shadow: 0 var(--space-2) var(--space-6) color-mix(in srgb, var(--bg-canvas) 70%, transparent); }
+.pdk-list button { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: 400 var(--text-small)/1.3 var(--font-ui); text-align: left; cursor: pointer; }
+.pdk-list button:hover { border-color: var(--border); color: var(--text-hi); }
+.pdk-list button[aria-checked="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.pdk-list button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.pdk-list svg { width: 100%; fill: none; stroke: currentColor; stroke-width: 14; }
+.pdk-list rect { fill: var(--bg-canvas); }
+.pdk-list rect[data-pane="plays"] { fill: color-mix(in oklch, var(--live) 45%, var(--bg-canvas)); }
+.pdk-list p { grid-column: 1 / -1; margin: 0; color: var(--text-mid); font: 400 var(--text-small)/1.3 var(--font-ui); }
+
+/* Pages with the piece and one panel (joined: a hairline between them), and Home's menu. */
+[data-pane-host="joined"][data-pane-host][data-pane-host] { display: block; background: var(--border-soft); }
+[data-pane-host="joined"]:not(.home) { position: relative; }
+[data-pane-host="joined"][data-pane-host] > [data-pane][data-pane] { position: absolute; box-sizing: border-box; min-width: 0; min-height: 0; width: auto; border-inline: 0; }
+[data-pane-host="joined"] > .home-main { background: var(--bg-app); }
+[data-pane-host="joined"] > .home-side { background: var(--bg-app); }
+.plab-piece { display: contents; }
+.plab-toolbar > .pdk-menu { order: 5; align-self: center; margin-inline: var(--space-2); }
+[data-pane-host] > .plab-piece { display: flex; flex-direction: column; background: var(--bg-panel); }
+[data-pane-host] > .plab-piece > .plab-preview { flex: 1 1 0; }
+[data-pane-host] > .plab-piece > .plab-journey { flex: none; }
+/* The bar of a panel that has no bar of its own. */
+.pdk-bar { position: sticky; top: 0; z-index: 4; display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: calc(var(--space-1) * 6); padding-inline: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--text-hi); font: 500 var(--text-small)/1 var(--font-ui); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.look-design-side[data-pane][data-pane] { padding-block-start: 0; }
+.look-design-side > .pdk-bar { margin: 0 calc(var(--space-2) * -1) var(--space-3); }
+/* Controls made wide stand in columns, so a slider is never as long as the page. */
+[data-pane-host] > [data-pane="controls"] { container: controls-pane / inline-size; }
+@container controls-pane (min-width: 720px) {
+  .plab-controls .plab-creative { display: block; columns: 300px; column-gap: var(--space-6); }
+  .plab-controls .plab-creative > * { break-inside: avoid; margin-block-end: var(--space-3); }
+  .plab-controls .plab-context-heading { break-after: avoid; }
+  .sh .sh-insp-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+}
+
+/* Layout's two big parts are carried over the whole window. */
+.pdk--window { position: fixed; z-index: 90; }

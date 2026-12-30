@@ -151,13 +151,13 @@
     overflow: hidden;
     border-right: 1px solid var(--border-soft);
   }
-  .plab-screen .plab-workspace > .plab-preview {
+  .plab-screen .plab-workspace .plab-preview {
     grid-column: 2;
     grid-row: 1;
     grid-template-rows: auto minmax(0, 1fr) auto;
     border-right: 0;
   }
-  .plab-screen .plab-workspace > .plab-preview:has(.plab-listen-note) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .plab-screen .plab-workspace .plab-preview:has(.plab-listen-note) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 
   /* ── Name bar above the lights ──────────────────────────────────────── */
   .plab-screen .plab-preview-bar {
@@ -499,7 +499,7 @@
   }
 
   /* ── The journey under the lights (Evolve) ──────────────────────────── */
-  .plab-screen .plab-workspace:has(.plab-journey) > .plab-journey { grid-column: 2; grid-row: 2; border-right: 0; }
+  .plab-screen .plab-workspace:has(.plab-journey) .plab-journey { grid-column: 2; grid-row: 2; border-right: 0; }
 }
 
 

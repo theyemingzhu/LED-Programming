@@ -1746,3 +1746,36 @@ On a phone the piece has the top half and one drawer (Comps, Timeline, Layers) h
 
 **Open:** the find box must not wait for idle time (`useDeferredValue`): the pictures never leave any on a
 slow machine. Not seen on a real phone or card.
+
+## 2026-12-30 - Panels that can sit anywhere, starting with Patterns
+
+**Topic:** Adrian wants to size the panels of the Patterns page, and to put What plays all the
+way across the bottom with the others above it, with snapping as good as other programs have.
+
+**Decision:** The panels are a tree of rows and columns, as in After Effects and VS Code
+(`lib/paneDock.js`, `v3/PaneDock.jsx`). An outer edge of the page means all the way across, a side
+of a panel means beside it, its middle means they change places. While a panel is carried, a lit
+area shows its real box after the drop, in words too. A line between two panels sizes both and
+clicks into its usual place or level with another line. The piece takes the room that is left. A
+button with four small pictures sets a ready arrangement or puts everything back.
+
+**Rejected, with reasons:**
+- **Tabs when a panel is dropped on another's middle.** All four panels are used together; a tab
+  would hide one. They change places.
+- **Moving the panels in the page.** It would restart the piece's picture. Only their boxes change.
+- **Layout's dock on this page.** It stacks panels in one column at the side and cannot put one
+  across the bottom.
+- **Panels on a phone or a narrow window.** The page keeps its own order there.
+
+**Later the same day, the other pages:** Adrian asked for "this resize on all the pages like that".
+Look designer, Full Lab and Live show use the same tree with two panels (the piece and Controls);
+Home's menu can only be sized. Which panels a page has is one list, `lib/panePages.js`. Layout keeps
+its own dock and gets two moves on top of it (`LayoutSides.jsx`): the side panels to the left or the
+right, the Timeline under the piece or all the way across.
+
+**Rejected, with reasons:**
+- **Layout on the same tree.** Its dock already has folding, tabs, floating and saved workspaces, and
+  people have arrangements saved in it. Two moves cover what was missing.
+- **Panels on the Card page.** It is one column of facts; there is nothing beside it to size.
+
+**Open:** not tried on Adrian's own screen.

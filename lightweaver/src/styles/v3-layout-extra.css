@@ -909,7 +909,16 @@
   /* Window menu, Timeline full width: the Comps bar and Timeline run under the side panels too. */
   .la.la--time-wide { grid-template-areas: "tool tool" "body side" "time time"; }
   .la:not(.specs-open) .side { padding-left: var(--la-side-extra, 0px); }
+  /* The panels on the left (dragged there by their tabs, or from the Window menu): the same grid, mirrored. */
+  .la.la--side-left { grid-template-areas: "tool tool" "side body" "side time"; }
+  .la.la--side-left.la--time-wide { grid-template-areas: "tool tool" "side body" "time time"; }
+  .la.la--side-left:not(.specs-open) { grid-template-columns: calc(var(--la-side-w, 320px) + var(--la-side-extra, 0px)) minmax(0, 1fr); }
+  .la.la--side-left > .side { border-left: 0; border-right: 1px solid var(--border-hair); }
+  .la.la--side-left > .la-side-resize { justify-self: end; margin-left: 0; margin-right: -6px; }
+  .la--side-left .side-collapse[data-testid="layout-side-collapse"] svg { transform: scaleX(-1); }
 }
+/* What the side panels and the Timeline are carried by. */
+.la:not(.la--stage) > .side .lyr-modes, .la:not(.la--stage) > .la-bottom :is(.cg-gutter--bar, .tl-bar) { cursor: grab; }
 .la .side { position: relative; }
 /* A 12 px target centred on the panel's edge (a grid item over the panel's column, because the panel clips its overflow), with a 2 px line on hover, drag or keyboard focus. The panel's own
    border is the quiet divider the rest of the time. Above the dock and the rail, so nothing covers it. */
@@ -917,7 +926,8 @@
 .la.la--side-hidden > .la-side-resize, .la.la--panels-hidden > .la-side-resize { display: none; }
 @media (max-width: 900px) { .la-side-resize { display: none; } }
 .la-side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: transparent; transition: background 0.12s; }
-.la-side-resize:hover::after, .la-side-resize:active::after, .la-side-resize:focus-visible::after { background: var(--accent-line); }
+.la-side-resize[data-snapped]::after { background: var(--accent-hi); }
+.la-side-resize:hover:not([data-snapped])::after, .la-side-resize:active::after, .la-side-resize:focus-visible::after { background: var(--accent-line); }
 body.is-side-resizing, body.is-side-resizing * { cursor: col-resize !important; user-select: none; }
 .la-side-resize:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { .la-side-resize::after { transition: none; } }

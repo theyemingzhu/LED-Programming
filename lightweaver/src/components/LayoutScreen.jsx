@@ -33,7 +33,8 @@ import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
-import { useTimelineWide } from '../lib/timelineWide.js';
+import { useSideLeft, useTimelineWide } from '../lib/timelineWide.js';
+import { LayoutSides } from './layout/LayoutSides.jsx';
 import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { BuildPanel } from './layout/build/BuildPanel.jsx';
 import { resolveStack } from '../lib/woodStack.js';
@@ -928,6 +929,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   // A second dock column beside the side panel widens the panel's grid column by its width, so the canvas gives way (and keeps its scale).
   const secondExtra = useDockSecondWidth(!phone && !installerSetup && !specsOpen && layersAvailable && showLayers && !sideRail.on);
   const timelineWide = useTimelineWide();
+  const sideLeft = useSideLeft();
   // A saved workspace sets the side panel's width.
   useEffect(() => {
     const onWidth = event => {
@@ -1313,10 +1315,11 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   // The width the side panel may take: 280 to 720, and never so wide the canvas is squeezed under 360.
   const sideWidthLimit = () => Math.max(280, Math.min(720, window.innerWidth - 360 - secondExtra));
   const SIDE_KEY_STEP = 16;
+  const [SIDE_USUAL_W, SIDE_SNAP] = [320, 8];
   const sideEl = handle => handle.closest('.la').querySelector(':scope > .side');
   const onSideResizeKey = event => {
-    // The handle is on the panel's left edge: left grows the panel, right shrinks it.
-    const delta = event.key === 'ArrowLeft' ? SIDE_KEY_STEP : event.key === 'ArrowRight' ? -SIDE_KEY_STEP : 0;
+    // The handle is on the panel's canvas edge: towards the canvas grows the panel, away from it shrinks it.
+    const delta = (event.key === 'ArrowLeft' ? SIDE_KEY_STEP : event.key === 'ArrowRight' ? -SIDE_KEY_STEP : 0) * (sideLeft ? -1 : 1);
     if (!delta) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1338,11 +1341,17 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
     // The live width goes straight to the grid, so a drag redraws the canvas and nothing else; the state takes it at the end.
     document.body.classList.add('is-side-resizing');
     const move = e => {
-      latest = Math.round(Math.max(280, Math.min(limit, start + startX - e.clientX)));
+      const by = (startX - e.clientX) * (sideLeft ? -1 : 1);
+      latest = Math.round(Math.max(280, Math.min(limit, start + by)));
+      // It clicks into its usual width when it comes close.
+      const usual = Math.abs(latest - SIDE_USUAL_W) <= SIDE_SNAP;
+      if (usual) latest = SIDE_USUAL_W;
+      handle.toggleAttribute('data-snapped', usual && by !== 0);
       root.style.setProperty('--la-side-w', `${latest}px`);
     };
     const up = () => {
       document.body.classList.remove('is-side-resizing');
+      handle.removeAttribute('data-snapped');
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
@@ -1512,7 +1521,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
 
   return (
     <div className="screen">
-      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed && !drawerOn ? ' inspector-collapsed' : ''}${drawerOn ? ' la--drawer' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${sideLeft && !phone ? ' la--side-left' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed && !drawerOn ? ' inspector-collapsed' : ''}${drawerOn ? ' la--drawer' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined} data-drawer={drawerOn ? drawer || '' : undefined}
            style={drawerOn && drawerHeight ? { '--drawer-h': `${drawerHeight}px` } : !phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
@@ -1632,9 +1641,10 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
             sets its own, so the handle is only there with the full panel. */}
         {!phone && !sideRail.on && !specsOpen && <div className="la-side-resize" data-testid="layout-side-resize" role="separator" aria-orientation="vertical"
              aria-label="Resize the side panel" title="Drag to resize. Double-click to reset." tabIndex={0}
-             aria-valuemin={280} aria-valuemax={sideWidthLimit()} aria-valuenow={sideWidth || 320}
+             aria-valuemin={280} aria-valuemax={sideWidthLimit()} aria-valuenow={sideWidth || SIDE_USUAL_W}
              onPointerDown={startSideResize} onKeyDown={onSideResizeKey}
              onMouseDown={event => event.stopPropagation()} onDoubleClick={() => saveSideWidth(0)}/>}
+      {!phone && !stageOpen && !installerSetup && <LayoutSides/>}
       <aside data-drawer-room={drawerOn && drawer === 'layers' ? '' : undefined} className={`side${inspectorCollapsed && !drawerOn ? ' is-collapsed' : ''}`}>
         {!phone && sideRail.rail}
         {!phone && sideSwitch}
