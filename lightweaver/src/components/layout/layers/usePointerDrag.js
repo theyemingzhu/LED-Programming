@@ -242,6 +242,9 @@ export function usePointerDrag({ resolve, allows, commit, hoverKey, onHoverOpen,
       if (current.y < top + EDGE_PX) step = -SCROLL_MAX_PX * Math.min(1, (top + EDGE_PX - current.y) / EDGE_PX);
       else if (current.y > bottom - EDGE_PX) step = SCROLL_MAX_PX * Math.min(1, (current.y - (bottom - EDGE_PX)) / EDGE_PX);
       if (!step) return;
+      // A touch can start in the edge band. Lifting toward the middle
+      // must not scroll the list away from the intended drop position.
+      if (current.hold && (step > 0 ? current.y <= current.startY : current.y >= current.startY)) return;
       const before = scroller.scrollTop;
       scroller.scrollTop = before + (step < 0 ? Math.min(step, -1) : Math.max(step, 1));
       // The rows moved under a still pointer, so what is under it changes.
