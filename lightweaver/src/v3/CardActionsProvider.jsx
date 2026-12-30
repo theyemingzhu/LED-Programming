@@ -161,8 +161,8 @@ export function CardActionsProvider({ deps, children }) {
   // Open the library project the connected card plays: the signed-in library's
   // record whose embedded project id is the card's installed project id. The
   // current work is saved first. A differing online draft still opens unless
-  // the card tab found one verified installed copy in this browser.
-  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent, switchCheck, preferInstalled = false } = {}) => {
+  // the card tab found a verified installed copy here or on the card.
+  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent, switchCheck, preferInstalled = false, readLayout, openLayout } = {}) => {
     const app = depsRef.current;
     const link = getCardLinkState();
     const readiness = link?.readiness || {};
@@ -192,7 +192,7 @@ export function CardActionsProvider({ deps, children }) {
     const canApply = switchCheck ? () => switchCheck.current() && (!starterCurrent || starterCurrent()) : starterCurrent;
     const openInstalledCopy = preferInstalled && !cloudId && switchCheck
       ? (remote, beforeReplace, sessionCurrent, online) => openVerifiedTabCopy({
-        remote, link, saved, online, readBrowserProjects: app.readBrowserProjects,
+        remote, link, saved, online, readLayout, openLayout, readBrowserProjects: app.readBrowserProjects,
         openPieceItem: app.openPieceItem, onMatchedProjectVerified: app.onMatchedProjectVerified,
         canApply: () => beforeReplace() && (starterCurrent ? true : Boolean(saved?.snapshot && app.isProjectSwitchSnapshotCurrent(saved.snapshot))),
         stillCurrent: () => sessionCurrent() && switchCheck.current() && isCardLinkConnected(getCardLinkState()),
@@ -201,7 +201,7 @@ export function CardActionsProvider({ deps, children }) {
     const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify, openInstalledCopy });
     if (result?.replacementCommitted) return result;
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
-    if (result.source === 'browser') return result;
+    if (result.source === 'browser' || result.source === 'backup') return result;
     if (result.source === 'current' && (!canApply() || !app.isProjectSwitchSnapshotCurrent(saved.snapshot))) {
       return { ok: false, reason: 'card-project-mismatch' };
     }

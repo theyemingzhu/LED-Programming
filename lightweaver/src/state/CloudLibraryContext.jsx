@@ -2062,8 +2062,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
             && !hasOnlineCardHandoffDraft() && acknowledgedMarkerRef.current
             && markerKey(acknowledgedMarkerRef.current) === markerKey(capturedMarker)
             ? { active: activeRemoteRef.current, projects: projectsByStateRef.current.active } : null;
-          const chosen = options.openInstalledCopy(remote, beforeReplace, sessionCurrent, online);
-          if (chosen) return await chosen;
+          const chosen = await options.openInstalledCopy(remote, beforeReplace, sessionCurrent, online);
+          if (chosen) return chosen;
+          // An offline layout read can decline the match asynchronously.
+          // A superseded switch must not fall through to the cloud drawing.
+          if (!beforeReplace()) return { ok: false, reason: 'superseded' };
         }
       }
       const changedDuringRead = !isProjectLifecycleMarkerCurrent(capturedMarker);

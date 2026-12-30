@@ -203,26 +203,29 @@ export function useOpenCardProject() {
       return { ok: true };
     };
     // The card's offline layout copy: strips and wiring, no artwork.
-    const openBackup = async (found, selected = getCardLinkState()) => {
+    const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
       if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
       const cardId = String(selected?.card?.id || '').trim();
       const lifecycle = readProjectLifecycle();
       const before = { generation: lifecycle.generation, revision: lifecycle.editedRevision };
-      const current = () => (!starterCurrent || starterCurrent()) && targetCurrent(selected) && isProjectLifecycleMarkerCurrent(before);
+      const current = () => (!tabCurrent || tabCurrent()) && (!starterCurrent || starterCurrent())
+        && targetCurrent(selected) && isProjectLifecycleMarkerCurrent(before);
       if (!current() || (!asCopy && (found.projectId !== installedProjectIdFromCardStatus(selected.readiness)
         || found.project.id !== found.projectId || (selected.readiness.projectHead && found.head !== selected.readiness.projectHead)))) {
         return { ok: false, reason: 'card-project-mismatch' };
       }
-      const recovery = preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
+      const recovery = !tabCurrent && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
         ? await verifiedTabRecovery({ link: selected, backup: found, records: listProjectLibraryRecords,
           inspect: cardActions.adoptCardProject, current }) : null;
       const canApply = () => current() && (!recovery || recovery.unchanged());
       if (!canApply()) return { ok: false, reason: 'card-project-mismatch' };
       // Saving an empty starter would turn it into a library project and
       // defeat the untouched-starter check. Owner-initiated switches still save.
-      const saved = starterCurrent ? null : await cardActions.saveBeforeSwitch?.();
+      // The online lookup already passed the same save barrier. Its
+      // snapshot must remain current all the way through replacement.
+      const saved = starterCurrent ? null : tabSaved || await cardActions.saveBeforeSwitch?.();
       if (!starterCurrent && !saved?.ok) {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: saved?.reason || 'save-failed' };
@@ -260,7 +263,8 @@ export function useOpenCardProject() {
     // Rebuilding straight strips from the card is the fallback, or the explicit
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
-      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck, preferInstalled });
+      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck, preferInstalled,
+        readLayout: readInstalledBackup, openLayout: openBackup });
       if (fromLibrary.ok) return { ok: true, source: fromLibrary.source || 'library' };
       if (fromLibrary.replacementCommitted || fromLibrary.reason === 'card-read-timeout'
         || fromLibrary.reason === 'card-project-mismatch') return fromLibrary;
