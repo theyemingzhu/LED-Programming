@@ -4233,6 +4233,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       />
       <CardControlDrawer
         open={cardControlOpen}
+        patternsActive={view === 'pattern'}
         link={cardLink}
         lifecycle={cardLifecycle}
         host={cardLink.host || cardStatus.host}

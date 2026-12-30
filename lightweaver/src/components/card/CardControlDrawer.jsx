@@ -12,6 +12,7 @@ import { deriveCardSessionView } from '../../lib/cardSessionView.js';
 import { isUncertainCardWriteFailure } from '../../lib/cardTransientFailure.js';
 import { deriveCardLifecycle } from '../../lib/cardLifecycle.js';
 import { supportsExactCardWrites } from '../../lib/cardExactWrites.js';
+import { getSharedCardLink } from '../../lib/cardLink.js';
 import { confirmsInstalledLook, withInstalledLook } from '../../lib/installedLook.js';
 import { readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import { preparePlaceLook } from '../../lib/placeLook.js';
@@ -31,7 +32,7 @@ function patternOptionLabel(patterns, index) {
   return `${label} · ${position}`;
 }
 
-export function CardControlDrawer({ open, link, lifecycle = null, host, onClose, onAdvanced, onReconnect, onManageCards }) {
+export function CardControlDrawer({ open, patternsActive = false, link, lifecycle = null, host, onClose, onAdvanced, onReconnect, onManageCards }) {
   const panelRef = useRef(null);
   const restoreFocusRef = useRef(null);
   const cardContextGeneration = useRef(0);
@@ -205,7 +206,13 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
       try { updateEditor = preparePlaceLook(piece, patch.patternId); } catch { /* The editor is optional. */ }
       const confirm = () => {
         proof.confirm(view.patterns.find(pattern => pattern.id === patch.patternId));
-        updateEditor?.();
+        if (updateEditor) updateEditor();
+        else if (patternsActive && piece.exact) {
+          // Patterns may still be loading. Bring forward the normal status
+          // read for this exact connection so it opens on fresh playback.
+          // Never replay the command or apply it to a later editor.
+          getSharedCardLink().checkForController(link);
+        }
       };
       const response = await withInstalledLook(piece, write).catch(error => {
         if (error?.reason === 'installed-look-uncertain' && confirm && commandIsCurrent()) {
