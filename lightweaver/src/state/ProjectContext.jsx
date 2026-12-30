@@ -450,7 +450,9 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return new Promise(resolve => { replacementResolutionRef.current = resolve; });
   }, []);
 
-  useEffect(() => {
+  // The first visible replacement prompt must already own the keyboard.
+  // A file read can finish between frames, before a passive effect runs.
+  useLayoutEffect(() => {
     if (!pendingReplacement) return undefined;
     keepEditingRef.current?.focus();
     const backdrop = replacementBackdropRef.current;

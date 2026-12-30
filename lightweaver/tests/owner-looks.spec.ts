@@ -109,6 +109,8 @@ for (const [device, size] of [['phone', { width: 393, height: 852 }], ['desktop'
     expect(configs(card)).toHaveLength(0);
     await page.getByTestId('make-keep').click();
     await expect(page.getByTestId('owner-put')).toContainText('1 to add');
+    // The badge reflects the local edit before the account accepts the PUT.
+    await expect.poll(() => stored()?.added?.map((look: any) => look.name)).toEqual(['Sunset waves']);
     const [made] = stored().added;
     expect(made.name).toBe('Sunset waves');
     // Changing it makes it another look in the same place.

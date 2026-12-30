@@ -1175,6 +1175,19 @@ test('top-bar file import Escape preserves the active browser-library record', a
   await openPreferences(page);
   await page.getByRole('textbox', { name: 'Project name' }).fill('Current Mandala edited');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
+  // Capture the first committed dialog, before waiting for any later focus change.
+  await page.evaluate(() => {
+    const observe = new MutationObserver(() => {
+      const dialog = document.querySelector('.project-replacement-dialog');
+      if (!dialog) return;
+      observe.disconnect();
+      (window as any).firstReplacement = {
+        keepEditing: dialog.querySelector('button') === document.activeElement,
+        backgroundInert: document.querySelector<HTMLElement>('.app')?.inert,
+      };
+    });
+    observe.observe(document.body, { childList: true, subtree: true });
+  });
   await importSeededProjectFileThroughTopBar(page, 'incoming-record');
   // The import helper returns as soon as the file is handed over; the app then
   // reads it and raises the replacement dialog a tick later. The sibling test
@@ -1188,6 +1201,9 @@ test('top-bar file import Escape preserves the active browser-library record', a
   await expect(replacement).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(replacement).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).firstReplacement)).toEqual({
+    keepEditing: true, backgroundInert: true,
+  });
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Current Mandala edited');
   await expect(page.locator('.crumb .proj')).toHaveText('Current Mandala edited');
   expect(await readBrowserFallbackStorage(page)).toEqual(browserFallbackBefore);
