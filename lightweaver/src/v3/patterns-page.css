@@ -11,7 +11,7 @@
 .pm-new-layout p { margin: 0; font-size: var(--text-body); color: var(--text-mid); }
 
 /* ── No letterspaced mono capitals on this page ─────────────────────────── */
-.pm.pm-workspace.pm-studio :is(.sec-h .t, .sec-h .m, .chip, .pm-saved, .pt-count, .pm-ledmode button, .pm-bank-scope, .pm-preview-meta .t, .pm-preview-meta .m, .pm-piece-toggle, .pmcard-nm, .mixtag, .pm-showall, .pm-section-footer, .pm-cardholds, .pmcard-pl-lab, .stack-library-tabs button) {
+.pm.pm-workspace.pm-studio :is(.sec-h .t, .sec-h .m, .chip, .pm-saved, .pm-ledmode button, .pm-bank-scope, .pm-preview-meta .t, .pm-preview-meta .m, .pm-piece-toggle, .pmcard-nm, .mixtag, .pm-showall, .pm-section-footer, .pm-cardholds, .pmcard-pl-lab, .stack-library-tabs button) {
   font-family: var(--font-ui);
   letter-spacing: 0;
   text-transform: none;
@@ -31,11 +31,10 @@
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips { flex-wrap: wrap; overflow: visible; gap: var(--space-1); }
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips .chip { padding: 0 var(--space-1); }
 .pm.pm-workspace.pm-studio .chip { height: var(--pl-chip-h); padding: 0 var(--space-2); font-size: var(--text-small); }
-.pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { margin: 0 0 0 auto; font-size: var(--text-caption); color: var(--text-faint); text-align: right; }
 .pm.pm-workspace.pm-studio .project-stack-library-head { display: flex; align-items: center; gap: var(--space-2); }
 
 /* Compact tiles: the ring picture, the name under it, a small star. */
-.pm.pm-workspace.pm-studio[data-library] .pm-cards, .pm.pm-workspace.pm-studio[data-library] .pm-cards.is-square { grid-template-columns: repeat(auto-fill, minmax(var(--pl-tile-min-w), 1fr)); gap: var(--space-1); }
+.pm.pm-workspace.pm-studio[data-library] .pm-cards, .pm.pm-workspace.pm-studio[data-library] .pm-cards.is-square { grid-template-columns: repeat(auto-fill, minmax(var(--pl-tile-min-w), 1fr)); gap: var(--space-1); padding-right: 0; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap { position: relative; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard { width: 100%; height: var(--pl-tile-h); padding: 0; gap: 0; background: var(--bg-canvas); border: 1px solid transparent; border-radius: var(--r-md); overflow: hidden; align-items: stretch; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard:hover { border-color: var(--border); }
@@ -101,6 +100,7 @@
 .pd { display: flex; flex-direction: column; min-width: 0; }
 .pd-panel { min-width: 0; }
 .pd-bar { cursor: default; }
+@media (pointer: fine) and (min-width: 601px) { .pd-bar { height: var(--dock-bar-h); } }
 
 /* A tablet: the Adjust panel under the piece. */
 @media (min-width: 761px) and (max-width: 1100px) and (pointer: coarse) {

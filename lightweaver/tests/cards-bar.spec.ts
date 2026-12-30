@@ -1553,7 +1553,7 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       const commands = choices(a).length;
       if (id === MANDALA_CARD) await whole.click({ timeout: 5_000 });
       else await expect(page.getByTestId('section-target-all')).toHaveAttribute('aria-pressed', 'true');
-      await page.getByPlaceholder('Search patterns').fill(pattern, { timeout: 5_000 });
+      await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(pattern, { timeout: 5_000 });
       const chosen = Date.now();
       await page.getByTestId('pattern-tile-' + pattern).click({ timeout: 5_000 });
       if (id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', pattern);

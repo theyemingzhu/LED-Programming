@@ -3,7 +3,7 @@
 
 /* ── Zoom readout and its menu ─────────────────────────────────────────── */
 .lw-zoom-menu { position: relative; display: inline-flex; }
-.la .lw-zoom-readout {
+:is(.la, .sb-canvas) .lw-zoom-readout {
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   color: var(--text-mid);
@@ -12,8 +12,8 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.la .lw-zoom-readout:hover { color: var(--text-hi); }
-.la .lw-zoom-readout:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 1px; }
+:is(.la, .sb-canvas) .lw-zoom-readout:hover { color: var(--text-hi); }
+:is(.la, .sb-canvas) .lw-zoom-readout:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 1px; }
 .lw-zoom-menu-list {
   position: absolute;
   top: calc(100% + var(--space-1));

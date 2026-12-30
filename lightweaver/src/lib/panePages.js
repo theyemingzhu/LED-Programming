@@ -8,7 +8,7 @@ const col = (...kids) => split('col', kids);
 
 export const PATTERN_PANES = paneSet({
   key: 'lw_patterns_panes_v1',
-  gap: 8,
+  gap: 1,
   ids: ['piece', 'library', 'adjust', 'plays'],
   names: { library: 'Library', piece: 'the piece', plays: 'What plays', adjust: 'Adjust' },
   usual: { library: { row: 460, col: 260 }, piece: { row: 480, col: 360 }, adjust: { row: 320, col: 260 }, plays: { row: 420, col: 152 } },

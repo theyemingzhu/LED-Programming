@@ -602,6 +602,14 @@ export function setFolded(state, id, value) {
   return { ...state, folded };
 }
 
+// A panel that shares its frame with other tabs never closes the frame for them.
+export const restsAlone = (state, id) => visibleTabs(state, id).length < 2;
+// The state as drawn while some panels have nothing to show (`rests`: { [id]: 'resting' | 'woken' }).
+export function withRests(state, rests) {
+  const hosts = Object.keys(rests).filter(id => rests[id] === 'resting' && restsAlone(state, id)).map(id => hostOf(state, id));
+  return hosts.length ? { ...state, folded: { ...state.folded, ...Object.fromEntries(hosts.map(host => [host, true])) } } : state;
+}
+
 // ---- the column ----
 
 // A frame has a height of its own to trade unless the panel it shows is only a bar (Comps).

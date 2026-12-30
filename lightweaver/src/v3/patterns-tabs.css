@@ -1,7 +1,7 @@
 /* The left panel of Patterns: tabs like the ones on Layout's panels, the shelf
    of your own patterns, and Ideas. Every size is a token (v3-styles.css). */
-.pm.pm-workspace.pm-studio .pt-tabs { display: flex; flex: none; align-items: stretch; box-sizing: content-box; height: var(--control-h); padding: 0; border-bottom: 1px solid var(--border); background: var(--bg-elev-2); }
-.pt-tab { flex: none; padding: 0 var(--space-4); border-top: 2px solid transparent; color: var(--text-mid); font: 500 var(--text-control)/1 var(--font-ui); }
+.pm.pm-workspace.pm-studio .pt-tabs { display: flex; flex: none; align-items: stretch; box-sizing: border-box; height: var(--dock-bar-h); padding: 0; border-bottom: 1px solid var(--border); background: var(--bg-elev-2); }
+.pt-tab { flex: none; padding: 0 var(--space-3); border-top: 2px solid transparent; color: var(--text-mid); font: 500 var(--text-small)/1 var(--font-ui); }
 .pt-tab:hover { color: var(--text-hi); }
 .pt-tab[aria-selected="true"] { margin-bottom: -1px; border-top-color: var(--accent); background: var(--bg-panel); color: var(--text-hi); }
 .pt-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
@@ -36,8 +36,11 @@
 .pt-foot { display: flex; flex: none; justify-content: flex-end; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-soft); }
 .pt-name { flex: 1 1 0; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: 400 var(--text-small)/1 var(--font-ui); }
 
+@media (max-width: 760px), (pointer: coarse) {
+  .pm.pm-workspace.pm-studio .pt-tabs { height: var(--lw-tap); }
+}
 @media (max-width: 760px) {
-  .pt-tab { flex: 1 1 0; padding: 0 var(--space-1); }
+  .pt-tab { flex: 1 1 0; padding: 0 var(--space-1); font-size: var(--text-control); }
   .pt-name { font-size: var(--text-touch-input); }
 }
 .pt-empty { margin: 0; padding: var(--space-4); color: var(--text-mid); font: 400 var(--text-small)/1.4 var(--font-ui); }

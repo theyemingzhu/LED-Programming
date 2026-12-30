@@ -50,8 +50,8 @@ test('any panel can go to any edge or side and none is ever lost', () => {
         if (drop.side === 'bottom' || drop.side === 'top') assert.equal(mine.width, 1408); else assert.equal(mine.height, 727);
       } else {
         const on = panes[drop.on];
-        if (drop.side === 'left') assert.equal(mine.left + mine.width + 8, on.left);
-        if (drop.side === 'bottom') assert.equal(on.top + on.height + 8, mine.top);
+        if (drop.side === 'left') assert.equal(mine.left + mine.width + PATTERN_PANES.gap, on.left);
+        if (drop.side === 'bottom') assert.equal(on.top + on.height + PATTERN_PANES.gap, mine.top);
       }
     }
   }

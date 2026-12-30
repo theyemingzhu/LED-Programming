@@ -1759,14 +1759,15 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  /* One height on every tab, so the tabs never move when you press one. */
-  box-sizing: border-box; min-height: calc(var(--control-h) + var(--space-2) + 1px);
-  padding: 0 var(--space-6);
+  /* One height and one shade on every page (Card's and Layout's bars), so nothing moves between them. */
+  box-sizing: border-box; flex: none; min-height: var(--control-bar-h);
+  padding: 0 var(--space-3);
+  background: var(--bg-panel);
   border-bottom: 1px solid var(--border-soft);
 }
 .room-tabs { display: flex; gap: var(--space-1); align-self: flex-end; }
 .room-tab {
-  height: var(--control-h);
+  height: calc(var(--control-bar-h) - 1px);
   padding: 0 var(--space-3);
   border: 0;
   border-bottom: 2px solid transparent;
@@ -1808,7 +1809,18 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
 .room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
 .room-slot-status .pm-journey-chip { white-space: nowrap; }
 .room-header .room-slots { flex: 1 1 auto; }
-.room-header .room-slot-status { margin-right: auto; padding-left: var(--space-4); }
+.room-header .room-slot-status { margin-right: auto; padding-left: 0; }
+.room-tabs + .room-slots .room-slot-status { padding-left: var(--space-4); }
+@media (min-width: 641px) {
+  .room-header .btn, .room-header .pl-target-comp { height: var(--mode-row-h); min-height: 0; padding-block: 0; font-size: var(--text-small); }
+}
+
+/* A page fades in under its bars; the bars themselves stay as they are. */
+@keyframes page-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .card-workspace-body > :not(.card-workspace-header), .room-body,
+  .screen > .la :is(.stage, .side, .la-bottom) { animation: page-in 180ms ease-out; }
+}
 
 /* Artworks: one compact line per artwork, grouped by place. Owner controls sit behind Edit. */
 .place-panel { display: flex; flex-direction: column; gap: var(--space-2); }

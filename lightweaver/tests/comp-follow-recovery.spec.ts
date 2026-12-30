@@ -162,7 +162,7 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
     await page.keyboard.press('Enter');
   }
   const pick = async (name: string) => {
-    await page.getByPlaceholder('Search patterns').fill(name);
+    await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(name);
     await page.locator('.pmcard').first().click();
   };
   await pick(wholePlasma ? 'Plasma' : 'Forge');
@@ -1165,7 +1165,7 @@ test('three late Aurora replies give way to a fresh comp picture without a new c
 test('spaced Ripple delays retire the late renderer and label previous frames while waiting', async ({ page }) => {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const { card, follows } = await tree(page, undefined, { wholePlasma: true });
-  await page.getByPlaceholder('Search patterns').fill('Ripple');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('Ripple');
   await page.getByTestId('pattern-tile-ripple').click();
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'ripple');
   await follows();

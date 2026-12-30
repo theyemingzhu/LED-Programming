@@ -1029,6 +1029,7 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
           actions={cardTabActions}
         />
       </div>
+      <div className="sb-canvas" data-canvas-status="" />
 
       <OfflineStatusControl state={offlineUpdateState} onActivate={onActivateOfflineUpdate} />
 

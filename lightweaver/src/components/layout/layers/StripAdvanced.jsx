@@ -6,7 +6,7 @@ import { stripFacingAngle } from '../../../lib/stripFacing.js';
 import { EmptyHint } from './EmptyHint.jsx';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
-import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle, useDockFold, useDockRest } from './dock/PanelDock.jsx';
 
 // Advanced: the strip settings that are not on the strip's row or in the
 // Pattern panel, as a fold at the foot of the side panel. It replaces the
@@ -80,6 +80,7 @@ function IconButton({ icon, label, testId, onClick, disabled, danger = false }) 
 export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0, actionsRef, update, wiringLocked = false, onCutPreview = null, reveal = 0 }) {
   // The dock holds the fold; in Wiring, outside the dock, it is remembered under its old key.
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
+  useDockRest(!strip);
   const sectionRef = useRef(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');

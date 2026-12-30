@@ -204,7 +204,6 @@
 .pm.pm-workspace .pm-bank-filters .search { flex: 0 1 220px; min-width: 145px; max-width: none; margin: 0; }
 .pm.pm-workspace .pm-bank-filters .pt-tools { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; }
 .pm.pm-workspace .pm-bank-filters .pt-tools .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-.pm.pm-workspace .pm-bank-filters .pt-count { flex: none; white-space: nowrap; }
 .pm.pm-workspace .pm-cards .pmcard {
   padding: 0 0 var(--space-2);
   gap: var(--space-1);

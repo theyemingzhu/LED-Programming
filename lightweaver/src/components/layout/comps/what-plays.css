@@ -4,6 +4,8 @@
   background: var(--bg-elev-2); color: var(--text-hi);
 }
 .wp-open { white-space: nowrap; font-size: var(--text-caption); color: var(--accent-hi); }
+/* The strip's name, said the way the Timeline under it says its own. */
+@media (min-width: 641px) { .wp-open { padding: 0 var(--space-1); border-color: transparent; background: none; color: var(--text-hi); font-size: var(--text-small); } }
 .wp-panel button { min-height: var(--control-h); }
 .wp-open:hover, .wp-panel button:hover { border-color: var(--accent-line); }
 .wp-open:focus-visible, .wp-panel :focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }

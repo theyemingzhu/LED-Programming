@@ -6,6 +6,7 @@ import { swatchOf, updateSwatch } from '../lib/groupings.js';
 import { readAdjust, shortSwatchName } from '../lib/adjust.js';
 import { freeName, playIdea, recipeFor, tileIdOf, yoursOf } from '../lib/rework.js';
 import { IDEA_WAYS, ideasFor } from '../lib/ideas.js';
+import { SHOW_MOODS } from '../lib/showMoods.js';
 import { registerBuiltPatterns } from '../lib/builtPatternRegistry.js';
 import { recolouredPreviewId } from '../lib/lookPalette.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
@@ -44,15 +45,28 @@ function Picture({ patternId, palette = null, colors, piece, live = false }) {
   return piece ? <PatternShapeTile patternId={shown} palette={colors} piece={piece} live={live} fallback={strip}/> : strip;
 }
 
-function Tile({ name, on, testId, onClick, ...picture }) {
+function Tile({ name, title = name, on, testId, onClick, ...picture }) {
   const [over, setOver] = useState(false);
   return (
-    <button type="button" className="pt-tile" aria-pressed={on} data-testid={testId} title={name} onClick={onClick}
+    <button type="button" className="pt-tile" aria-pressed={on} data-testid={testId} title={title} onClick={onClick}
             onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}>
       <span className="pt-tile-pic"><Picture {...picture} live={on || over}/></span>
       <span className="pt-tile-name">{name}</span>
     </button>
   );
+}
+
+// What a show made carries the show's name in front ("Hearth body"). Under that
+// name as a heading, the tile says only which one it is.
+const showOf = name => SHOW_MOODS.find(mood => name.startsWith(`${mood.name} `))?.name || '';
+const withoutShow = (name, show) => { const rest = name.slice(show.length + 1); return rest[0].toUpperCase() + rest.slice(1); };
+function shelvesOf(entries) {
+  const shelves = new Map();
+  for (const entry of entries) {
+    const show = showOf(entry.name);
+    shelves.set(show, [...(shelves.get(show) || []), entry]);
+  }
+  return [...shelves].map(([show, items]) => ({ show, items })).sort((a, b) => Boolean(a.show) - Boolean(b.show));
 }
 
 /** Library's first shelf: the patterns made here: kept from Ideas or Adjust, or built in Layout. */
@@ -63,13 +77,15 @@ export function YoursShelf({ groupings, selectedId, piece, query = '', onPick })
   if (!entries.length) return null;
   return (
     <section className="pt-yours" data-testid="patterns-yours" aria-label="Yours">
-      <h3 className="pt-kicker">Yours</h3>
+      {shelvesOf(entries).map(({ show, items }) => <React.Fragment key={show}>
+      <h3 className="pt-kicker">{show || 'Yours'}</h3>
       <div className="pt-tiles">
-        {entries.map(entry => (
-          <Tile key={entry.id} name={entry.name} on={entry.id === selectedId} testId={`yours-${entry.id}`}
+        {items.map(entry => (
+          <Tile key={entry.id} name={show ? withoutShow(entry.name, show) : entry.name} title={entry.name} on={entry.id === selectedId} testId={`yours-${entry.id}`}
                 patternId={entry.patternId} palette={entry.palette?.stops} colors={entry.pattern.pal} piece={piece} onClick={() => onPick(entry.id)}/>
         ))}
       </div>
+      </React.Fragment>)}
     </section>
   );
 }

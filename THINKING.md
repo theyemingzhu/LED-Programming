@@ -1779,3 +1779,24 @@ right, the Timeline under the piece or all the way across.
 - **Panels on the Card page.** It is one column of facts; there is nothing beside it to size.
 
 **Open:** not tried on Adrian's own screen.
+
+## 2026-12-30 (later) - One frame for every page
+
+**Topic:** Adrian asked for fifteen small layout changes so that the pages "flow together better", saw
+them as before and after pictures and said to do all of them.
+
+**Decision:** What the pages share keeps its place: the search box, the second row, the Card and
+Workshop tabs, the title bars and the right panel. Only the middle changes, with a short fade. A thing
+is said once: Layout's zoom, selection and counts moved to the bottom bar, the pattern count is in the
+search box, a show's name is the heading over its patterns. Panels with nothing to show rest as their
+bar (`withRests` in `dock/panelDock.js`) and that is never stored.
+
+**Rejected, with reasons:**
+- **Centering the search box in the window.** Layout's own buttons would sit under it. Its usual place
+  there is the one that fits every page.
+- **Resting panels by writing the saved fold.** A person's own arrangement would change by clicking
+  on empty canvas.
+- **The same frame on a phone.** The phone has its own order and keeps it.
+
+**Open:** on a window narrower than 1240 px Layout still puts Play and Light on a row of their own,
+so its second row starts lower there.

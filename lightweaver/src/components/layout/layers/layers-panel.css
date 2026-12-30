@@ -799,6 +799,11 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .lyr-foot.lyr-foot-arrange { height: 26px; min-height: 26px; }
 .lyr-foot-arrange .lyr-icon { width: 24px; height: 24px; }
 .lyr-foot-count:has(+ .lyr-foot-sub) { flex: none; }
+/* A computer says the LED count once, on the bottom bar. */
+@media (min-width: 901px) {
+  .lyr-foot-arrange .lyr-foot-count[data-testid="layer-totals"] { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lyr-foot-arrange .lyr-foot-sub { margin-left: 0; }
+}
 .lyr-foot-sub { flex: 1; min-width: 0; margin-left: var(--space-2); overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
 .lyr-foot-arrange .lyr-foot-count { gap: 4px; }
 .lyr-foot-arrange .lyr-foot-count [data-testid="layer-total-leds"] { color: var(--text-hi); font-variant-numeric: tabular-nums; }
@@ -1113,8 +1118,6 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .ptn-tool:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .ptn-tool:disabled { opacity: 0.4; }
 .ptn-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-/* The reserved Recent row says what it is for until the first swatch is used. */
-.ptn-recent-row:empty::before { content: "Swatches you use show up here"; grid-column: 1 / -1; align-self: center; color: var(--text-faint); font-size: var(--text-small); }
 
 /* A twin's row sits under its source: no LEDs of its own, so the count column says "parallel". */
 .lyr-row-twin .lyr-name { color: var(--text-mid); }

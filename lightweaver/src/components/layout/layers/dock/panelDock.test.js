@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { withRests,
   DOCKED_DEFAULT_H, DOCK_IDS, DOCKED_MIN_H, DOCK_KEY, DOCK_KEY_V3, DOCK_KEY_V4, LEGACY_FOLD_KEYS, NOT_GROUPABLE, PATTERN_TAB_KEY,
   clampDivider, clampFloating, closePanel, defaultDock, dockedOrder, dockPanel, fillerHost, floatPanel, floatRectOf, frameHeight, frameIds,
   groupOf, hostOf, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, leaveStack, migrateDock, moveDocked, neighbourBelow,
@@ -739,4 +739,14 @@ test('heights from before panels made room are let go of once, and later ones st
   assert.equal(first.heights.layers, undefined);
   assert.equal(first.heights.swatches, 210);
   assert.equal(letGoOnce(old, storage).heights.layers, 420);
+});
+
+test('a panel with nothing to show rests as its bar, and nothing of that is kept', () => {
+  const state = defaultDock();
+  assert.equal(withRests(state, {}), state);
+  assert.equal(withRests(state, { motion: 'woken' }), state, 'opened by hand: it stays open');
+  const drawn = withRests(state, { motion: 'resting' });
+  assert.equal(isFolded(drawn, 'motion'), true);
+  assert.equal(isFolded(state, 'motion'), false, 'the saved state is untouched');
+  assert.equal(withRests(state, { swatches: 'resting' }), state, 'a tab group shows another panel too');
 });
