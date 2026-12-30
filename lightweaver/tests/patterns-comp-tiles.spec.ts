@@ -50,9 +50,28 @@ test('tiles say Timeline and open in Layout', async ({ page }) => {
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.activeId).toBe('g1');
 });
 
+test('a single picture click points to the right Preview button without changing the look', async ({ page }) => {
+  await seed(page);
+  const tile = page.getByTestId('comp-chip').filter({ hasText: 'Flowing' });
+  const preview = tile.getByRole('button', { name: /Preview the comp/ });
+  const art = tile.getByTestId('comp-art');
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await art.scrollIntoViewIfNeeded();
+  const rect = (await art.boundingBox())!;
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await expect(preview).toBeFocused();
+  await expect(tile.getByText('Click the name to preview', { exact: true })).toBeVisible();
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  expect((await saved(page)).layout.groupings.activeId).toBe('g1');
+  await page.keyboard.press('Enter');
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile.getByText('Click the name to preview', { exact: true })).toBeHidden();
+  await expect.poll(async () => (await saved(page)).layout.groupings.activeId).toBe('g2');
+});
+
 test('double-click on the art opens the comp in Layout', async ({ page }) => {
   await seed(page);
-  await page.getByTestId('comp-chip').filter({ hasText: 'Flowing' }).getByTestId('comp-art').dblclick({ force: true });
+  await page.getByTestId('comp-chip').filter({ hasText: 'Flowing' }).getByTestId('comp-art').dblclick();
   await expect(page).toHaveURL(/screen=layout/);
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.activeId).toBe('g2');
 });

@@ -295,6 +295,23 @@
 .pm.pm-workspace.pm-studio .project-stack-empty { grid-column: 1 / -1; }
 .pm.pm-workspace.pm-studio .comp-shelf { margin: 0 0 8px; }
 .pm.pm-workspace.pm-studio .comp-chip.is-active { grid-column: 1 / -1; }
+.pm.pm-workspace.pm-studio .comp-chip > .project-stack-art { position: relative; pointer-events: auto; cursor: pointer; }
+.comp-chip .comp-preview-hint { display: none; }
+.comp-chip .project-stack-name-button:focus {
+  outline: 2px solid var(--stack-action-ink, currentColor);
+  outline-offset: -2px;
+}
+.comp-chip .project-stack-name-button:focus + .project-stack-art .comp-preview-hint {
+  display: block;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 4px 6px;
+  background: var(--pm-stage-ink);
+  color: var(--text-hi);
+  text-align: center;
+  font-size: var(--text-small);
+  pointer-events: none;
+}
 .pm.pm-workspace.pm-studio .comp-chip > .project-stack-card-actions { grid-template-columns: minmax(0, 1fr); }
 .comp-players { order: 5; display: grid; gap: 4px; margin: 0; padding: 6px 9px 8px; list-style: none; border-top: 1px solid var(--border-hair, rgba(255,255,255,.08)); }
 .comp-player { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: center; gap: 6px; font-size: 12px; }

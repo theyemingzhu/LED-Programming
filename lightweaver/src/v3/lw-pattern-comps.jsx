@@ -216,9 +216,13 @@ export function CompShelf({
                 <strong>{title}</strong>
                 {compReactsToSound(groupings, grouping.id, columnId) && <SoundMark inline/>}
               </button>
-              <div className="project-stack-art" aria-hidden="true"  data-testid="comp-art">
+              {/* A first click can belong to a double-click for Layout.
+                  Point to Preview without playing or storing a different look. */}
+              <div className="project-stack-art" aria-hidden="true" data-testid="comp-art" title="Double-click to open in Layout"
+                   onClick={event => event.currentTarget.previousElementSibling?.focus({ preventScroll: true })}>
                 <LookArtwork segments={withTwinSegments(art, twins)} viewBox={viewBox}
                              colorsForTarget={id => mixed?.get(id) || art.find(segment => (segment.targetId || segment.id) === id)?.palette || null}/>
+                {!selected && <span className="comp-preview-hint">Click the name to preview</span>}
               </div>
               {top && <p className="comp-note comp-overlay-note" data-testid="comp-overlay-note">{OVERLAY_CARD_NOTE}</p>}
               <div className="project-stack-card-actions">
