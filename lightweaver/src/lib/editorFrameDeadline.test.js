@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createTransportAuthority } from './cardTransport.js';
+import { createCardFrameStream } from './cardFrameStream.js';
+import { createLightsDirector } from './lightsDirector.js';
+import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.js';
+
+// Run the actual director, pump, lease and exact-write path against a local
+// double. Losing a reply need not mean the card lost that picture.
+async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
+  at = 9, body = false, moving = true, priority = true, editorFollow = true,
+  conflict = 'sequence is not nextSequence' } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
+  const tick = async ms => {
+    for (let n = 0; n < ms; n += 10) {
+      t.mock.timers.tick(Math.min(ms - n, 10));
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+  const host = 'card.local', id = 'lw-000000000001', bootId = 'start';
+  globalThis.location = { hash: '#screen=' + screen };
+  t.after(() => { delete globalThis.location; });
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const pairing = JSON.stringify({ version: 1, id, address: host, exactWritesRequired: true });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: key => key === 'lw_card_identity_v1' ? pairing : null } });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  });
+  const status = { cardId: id, bootId, capabilities: { exactWrites: { version: 1 },
+    physicalFrameOrder: { version: 1 }, studioStreamPriority: priority ? 1 : 0 } };
+  const calls = [], frames = [], states = [];
+  let leases = 0, next = 1, waiting, session, ready = true, value = 0;
+  const fetchImpl = async (url, { body: data, headers, signal }) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === '/api/status') return Response.json(status);
+    assert.equal(headers.get('X-Lightweaver-Card-Id'), id);
+    assert.equal(headers.get('X-Lightweaver-Boot-Id'), bootId);
+    const payload = JSON.parse(data);
+    if (path === '/api/exact/v1/owner/capability') return Response.json({ cardId: id, bootId, capability: 'practice' });
+    if (path === '/api/exact/v1/stream/lease') {
+      next = 1;
+      status.streamWindow = payload.windowId;
+      status.streamScreen = payload.screen;
+      return Response.json({ leaseId: 'l' + ++leases, nextSequence: next, maxRgbBase64Pixels: 640, expiresInMs: 6000 });
+    }
+    if (path === '/api/exact/v1/stream/stop') return Response.json({ ok: true });
+    assert.equal(path, '/api/exact/v1/stream/frame');
+    assert.equal(payload.leaseId, 'l' + leases);
+    assert.equal(payload.lwPhysical, 1);
+    const frame = { value: atob(payload.rgbBase64).charCodeAt(2), seq: payload.sequence, time: Date.now() };
+    frames.push(frame);
+    if (frame.seq !== next) return Response.json({ error: conflict }, { status: 409 });
+    const success = () => ({ ok: true, nextSequence: ++next, expiresInMs: 6000 });
+    if (frames.length !== at) return Response.json(success());
+    const result = applied ? success() : null;
+    const hold = () => new Promise((resolve, reject) => {
+      waiting = { signal, finish: () => {
+        const response = result || success();
+        resolve(body ? response : Response.json(response));
+      } };
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    return body ? { ok: true, json: hold } : hold();
+  };
+  const authority = createTransportAuthority({ host, transport: 'direct-lna', card: { id }, status, fetchImpl });
+  await authority.issueOwnerCapability({ commissioningProof: 'practice' });
+  const target = { host, cardId: id, bootId, projectId: 'example', controllerGeneration: 1 };
+  const director = createLightsDirector({
+    createSession: options => (session = createLeanLightsSession({ ...options, authority,
+      createStream: opts => createCardFrameStream({ ...opts, ownershipCoordinator: null }) })),
+  });
+  director.setFrontScreen(screen);
+  director.subscribe(() => states.push(director.getState()));
+  const claim = director.claim({ ...target, screen, id: 'edit', source: 'example', level, livePreview: true,
+    editorFollow, validate: () => ready,
+    getFrame: () => Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
+  await director.whenSettled();
+  for (let n = 0; !waiting && n < 100; n++) await tick(10);
+  assert.ok(waiting, 'reached the deliberately delayed reply');
+  return { tick, frames, calls, states, waiting, status, claim, session, director,
+    invalidate: () => { ready = false; }, leases: () => leases };
+}
+
+for (const applied of [false, true]) {
+  test('a missing editor reply does not block a fresh picture past the stall threshold, applied=' + applied, async t => {
+    const { tick, frames, waiting, leases, session, states } = await preview(t,
+      { applied, count: applied ? 553 : 12, screen: applied ? 'layout' : 'pattern' });
+    await tick(700);
+    assert.equal(frames.length, 9);
+    await tick(LEAN_STALL_MS - 800);
+    assert.ok(waiting.signal.aborted, 'a newer picture is still queued behind the unanswered preview');
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.ok(frames[9].value > frames[8].value + 1, 'only the newest picture can go next');
+    assert.ok(frames[9].time - frames[7].time < LEAN_STALL_MS);
+    assert.equal(frames[9].seq, frames[8].seq, 'never guess if the card advanced');
+    assert.equal(leases(), applied ? 2 : 1);
+    if (applied) assert.equal(frames[10].seq, 1);
+    assert.ok(states.every(s => !s.stalledMs));
+    const stats = session.deliveryStats();
+    assert.equal(stats.timeouts, 1);
+    assert.equal(stats.frameTimeouts, 1);
+    assert.equal(stats.newerFrameTimeouts, 1);
+    assert.equal(stats.missed, 1);
+    assert.equal(stats.gaps, 0);
+    assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
+  });
+}
+
+for (const [label, options] of [
+  ['first request', { at: 1 }], ['strip check', { level: 'test' }], ['other tool', { editorFollow: false }],
+  ['unchanged picture', { moving: false }], ['multi-part picture', { count: 702 }],
+  ['older firmware', { priority: false }], ['waiting for body', { body: true }],
+]) {
+  test('a slow ' + label + ' keeps the original deadline', async t => {
+    const { tick, frames, waiting, session } = await preview(t, options);
+    const before = frames.length;
+    await tick(1300);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(frames.length, before, 'a second frame was sent before the reply');
+    waiting.finish();
+    await tick(160);
+    assert.equal(session.deliveryStats().missed, 0);
+    assert.ok(frames.length > before);
+  });
+}
+
+test('a changed source during a wait cannot speed up its old frame or credit the new look', async t => {
+  const { tick, claim, frames, waiting, session } = await preview(t);
+  claim.setSource('different');
+  await tick(1200);
+  assert.equal(waiting.signal.aborted, false);
+  waiting.finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.deliveryStats().accepted, 8);
+  await tick(160);
+  assert.ok(frames.length > 9);
+});
+
+test('stopping still drains an outstanding write without sending a replacement', async t => {
+  const { tick, session, waiting, frames } = await preview(t);
+  await tick(750);
+  const done = session.stop();
+  await tick(550);
+  assert.equal(waiting.signal.aborted, false);
+  assert.equal(session.status().state, 'stopping');
+  waiting.finish();
+  await done;
+  assert.equal(frames.length, 9);
+});
+
+test('a rival that took control during a lost reply keeps the lights', async t => {
+  const { tick, frames, leases, status, states, calls } = await preview(t, { applied: true });
+  status.streamWindow = 'someone-else';
+  await tick(1800);
+  assert.equal(leases(), 1);
+  assert.equal(frames.length, 10, 'the refused frame was repeated');
+  assert.ok(states.some(s => s.state === 'stood-down' && s.otherWindow));
+  assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+});
+
+for (const [cause, patch] of [
+  ['unconfirmed window', { streamWindow: '' }], ['different card', { cardId: 'lw-000000000002' }],
+  ['different boot', { bootId: 'restarted' }],
+  ['same window ID but different screen', { streamScreen: 'layout' }],
+]) {
+  test('no new lease after a lost editor reply and ' + cause, async t => {
+    const { tick, frames, leases, status, calls, director } = await preview(t, { applied: true });
+    Object.assign(status, patch);
+    await tick(9900);
+    assert.equal(leases(), 1);
+    assert.equal(frames.length, 10, 'the refused frame must be the last write');
+    assert.equal(director.getState().state, 'stood-down');
+    assert.match(director.getState().error.message, /verify the preview/);
+    assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+  });
+}
+
+test('a reused window and screen do not prove that the lease is still ours', async t => {
+  const { tick, frames, leases, director } = await preview(t, { applied: true, conflict: 'stream lease binding changed' });
+  await tick(9900);
+  assert.equal(leases(), 1);
+  assert.equal(frames.length, 10);
+  assert.equal(director.getState().state, 'stood-down');
+});
+
+test('an invalid editor cannot accelerate the request or send a replacement', async t => {
+  const { tick, frames, waiting, invalidate, leases } = await preview(t);
+  invalidate();
+  await tick(1200);
+  assert.equal(waiting.signal.aborted, false);
+  waiting.finish();
+  await tick(180);
+  assert.equal(frames.length, 9);
+  assert.equal(leases(), 1);
+});

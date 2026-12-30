@@ -291,6 +291,20 @@ test('frame timeout details only describe the measured interval and never expose
   }
 });
 
+test('show only the measured early frame deadlines, bounded by missing headers', () => {
+  const start = { accepted: 1, missed: 1, timeouts: 1, httpErrors: 0, gaps: 0,
+    frameTimeouts: 1, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 1 };
+  const end = { ...start, accepted: 74, missed: 6, timeouts: 6, frameTimeouts: 6, afterHeaders: 2, newerFrameTimeouts: 4 };
+  const counts = frameCountDelta(start, end);
+  assert.equal(counts.newerFrameTimeouts, 3);
+  assert.match(formatCardActionTrail(quietSave({ counts })), /3 timed out early with a newer picture ready/);
+  for (const value of [-1, 4, 1.5, 'private', undefined]) {
+    const report = formatCardActionTrail(quietSave({ counts: { ...counts, newerFrameTimeouts: value } }));
+    assert.match(report, /5 frame timeouts/);
+    assert.doesNotMatch(report, /newer picture|private/);
+  }
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });

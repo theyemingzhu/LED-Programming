@@ -58,14 +58,18 @@ function timerDetails(reason, ms, counts, pauseCount) {
   const keys = measured ? [...counterKeys, ...gapKeys] : [...counterKeys];
   if (bounded(counts.timeoutGaps) && counts.timeoutGaps <= Math.min(counts.gaps, counts.timeouts)) keys.push('timeoutGaps');
   if (bounded(counts.frameTimeouts) && counts.frameTimeouts > 0 && counts.frameTimeouts <= counts.timeouts
-    && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) keys.push(...frameTimeoutKeys);
+    && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) {
+    keys.push(...frameTimeoutKeys);
+    if (bounded(counts.newerFrameTimeouts) && counts.newerFrameTimeouts > 0
+      && counts.newerFrameTimeouts <= counts.frameTimeouts - counts.afterHeaders) keys.push('newerFrameTimeouts');
+  }
   if (counts.gaps > 0 && bounded(counts.longestGapMs) && counts.longestGapMs >= 1500) keys.push('longestGapMs');
   return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys]
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts']
     .filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   // An earlier edit may have had a longer gap. If the new interval is
@@ -91,10 +95,11 @@ export function frameCountText(counts) {
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 
-export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission }) {
+export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts }) {
   return [frameTimeouts + (frameTimeouts === 1 ? ' frame timeout' : ' frame timeouts'),
     afterHeaders + ' after headers', withStatus + ' overlapped a status check',
-    withPermission + ' overlapped a permission request'].join(' · ');
+    withPermission + ' overlapped a permission request',
+    newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready'].filter(Boolean).join(' · ');
 }
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',

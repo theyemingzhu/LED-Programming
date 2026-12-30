@@ -19,7 +19,7 @@ const TREE_ID = 'lw-012345667788';
 // real compositor, isolation service and HTTP frame protocol against a local
 // practice card. For the quiet-save checks, install the original on an
 // empty practice card so Studio has a real receipt for this exact drawing.
-export async function tree(page: Page, groupUrl?: string, { wholePlasma = false, firstSave = false, overlays = 'none' } = {}) {
+export async function tree(page: Page, groupUrl?: string, { wholePlasma = false, firstSave = false, overlays = 'none', packedHttpFrames = false } = {}) {
   const id = groupUrl ? 'lw-40402bad4f7c' : TREE_ID;
   const host = groupUrl ? '192.168.18.70' : 'lightweaver.local';
   const pins = [15, 16, 17, 18];
@@ -75,6 +75,7 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
   } : spec;
   const { card } = createPracticeCard(startingCard, {
     cardId: id,
+    packedHttpFrames,
     timing: firstSave ? defaultTimingName() : 'real', overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
     restartAfterSaveMs: firstSave ? (defaultTimingName() === 'real' ? 14_200 : 600) : undefined,
     initialOutputs: firstSave ? undefined : pins.map(pin => ({ id: `out${pin}`, pin, pixels: 177,
@@ -888,6 +889,51 @@ test('Layout Undo keeps the elapsed quiet time across a brief frame gap and expl
   expect(writes()).toHaveLength(2);
   expect(posts('/api/wiring/activate')).toHaveLength(wiring);
   expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
+});
+
+test('Recent check keeps an unanswered packed preview visible after a newer picture and one quiet save', async ({ page }, info) => {
+  test.setTimeout(defaultTimingName() === 'real' ? 160_000 : 90_000);
+  const { card, pick, follows } = await tree(page, undefined, { firstSave: true, wholePlasma: true, packedHttpFrames: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  const boot = card.state.bootId;
+  expect(writes()).toHaveLength(1);
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 12_000; });
+  await pick('Aurora');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  await follows();
+  const start = card.frames.length;
+  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(start + 8);
+  expect(card.frames.at(-1)).toHaveLength(48);
+  const attempts: Array<{ sequence: number; leaseId: string; rgbBase64: string }> = [];
+  let release!: () => void;
+  const lost = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/stream/frame', async route => {
+    if (route.request().method() !== 'POST' || attempts.length >= 2) return route.fallback();
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 1) {
+      await lost;
+      return route.abort('timedout');
+    }
+    return route.fallback();
+  });
+  try {
+    await expect.poll(() => attempts.length).toBe(2);
+    expect(attempts[1].sequence).toBe(attempts[0].sequence);
+    expect(attempts[1].leaseId).toBe(attempts[0].leaseId);
+    expect(attempts[1].rgbBase64).not.toBe(attempts[0].rgbBase64);
+  } finally { release(); }
+  await expect.poll(() => writes().length, { timeout: 20_000 }).toBe(2);
+  expect(writes()[1].exact).toEqual({ cardId: TREE_ID, bootId: boot });
+  expect(JSON.stringify(writes()[1].body)).toContain('aurora');
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
+  await page.getByRole('button', { name: 'Card tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click();
+  const timing = page.getByTestId('save-timing');
+  await expect(timing).toContainText('1 timed out early with a newer picture ready');
+  await expect(timing).toContainText('1 unconfirmed');
+  await expect(timing).toContainText('Aurora');
+  expect(writes()).toHaveLength(2);
+  await page.screenshot({ path: info.outputPath('unanswered-picture.png') });
 });
 
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {

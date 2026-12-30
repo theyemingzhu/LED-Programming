@@ -33,6 +33,7 @@
 // last resort behind that.
 
 import { cardNamesOtherWindow, hasStudioStreamPriority, leaseIdentityFields } from './studioStreamIdentity.js';
+import { frameTimeoutDetails } from './previewRequestTiming.js';
 import { sendCardBridgeRequest, getCardBridgeVersion } from './cardBridge.js';
 import { FRAME_CHUNK_MAX_PIXELS, chunkFramePixels, frameChunkPayload } from './frameChunking.js';
 import { activeCardRequiresExactWrites, guardDirectCardMutation, readPersistedCardIdentity } from './cardIdentity.js';
@@ -597,12 +598,12 @@ export function createHttpFrameTransport(host = '', {
     assertAuthority();
     return result;
   };
-  const post = async (path, body) => {
+  const post = async (path, body, newerFrame) => {
     const controller = assertAuthority();
     if (authority.exactWritesRequired || activeCardRequiresExactWrites()) {
       if (!authority.exactWritesRequired || typeof authority.request !== 'function') throw revokedStreamError();
       try {
-        const result = await authority.request(path, { method: 'POST', body, signal: requestSignal() });
+        const result = await authority.request(path, { method: 'POST', body, signal: requestSignal() }, newerFrame);
         assertAuthority();
         return result;
       } catch (cause) {
@@ -668,10 +669,13 @@ export function createHttpFrameTransport(host = '', {
     physicalSupportVerified = true;
   };
   const acquireLease = async sequence => {
-    const result = await post('/api/stream/lease', { ...bindings(), ...leaseIdentityFields(studioPriority) });
+    const identity = leaseIdentityFields(studioPriority);
+    const result = await post('/api/stream/lease', { ...bindings(), ...identity });
     if (!result?.leaseId) throw new Error('The card did not grant an HTTP frame lease.');
     lease = {
       leaseId: String(result.leaseId),
+      windowId: identity.windowId,
+      screen: identity.screen || '',
       expiresAt: nowImpl() + Math.max(1, Number(result.expiresInMs) || 1000),
       // A replacement lease can come from a different firmware version.
       // Older cards never receive a field they don't understand.
@@ -681,10 +685,19 @@ export function createHttpFrameTransport(host = '', {
     nextSequence = Number.isSafeInteger(Number(result.nextSequence)) ? Number(result.nextSequence) : sequence;
   };
   const ensureLease = async sequence => {
-    if (!lease || nowImpl() >= lease.expiresAt - leaseRefreshMarginMs) await acquireLease(sequence);
+    if (lease && nowImpl() < lease.expiresAt - leaseRefreshMarginMs) return;
+    if (lease?.lostReply) stopUnverifiedPreview();
+    await acquireLease(sequence);
   };
 
-  const sendFrameOnce = async (pixels, seg, { isCurrent = () => true, sequence, physicalOrder = false } = {}) => {
+  function stopUnverifiedPreview() {
+    revoked = true;
+    throw Object.assign(new Error('Studio could not verify the preview. Check the selected card before trying again.'), {
+      reason: 'preview-unverified',
+    });
+  }
+
+  const sendFrameOnce = async (pixels, seg, { isCurrent = () => true, sequence, physicalOrder = false, newerFrame } = {}) => {
       assertAuthority();
       if (!Array.isArray(pixels) || !pixels.length) return { ok: true };
       if (physicalOrder) await ensurePhysicalSupport();
@@ -702,6 +715,10 @@ export function createHttpFrameTransport(host = '', {
       let wireSequence = requestedSequence;
       const limit = lease.packedLimit || HTTP_FRAME_CHUNK_MAX_PIXELS;
       const chunkSize = Math.max(1, Math.min(limit, Math.trunc(Number(maxChunkPixels)) || limit));
+      // A complete picture with a card-enforced sequence. Never interrupt
+      // part of a multi-request frame or a caller's explicit sequence.
+      const replaceable = !named && physicalOrder && studioPriority && lease.packedLimit
+        && pixels.length <= chunkSize && authority.transport === 'direct-lna' && requestTimeoutMs == null;
       let last = { ok: true };
       for (let start = 0; start < pixels.length; start += chunkSize) {
         if (!isCurrent()) return { ok: true, fenced: true };
@@ -714,7 +731,8 @@ export function createHttpFrameTransport(host = '', {
           ...(lease.packedLimit ? { rgbBase64: encodeFramePixels(chunkPixels) } : { pixels: chunkPixels }),
           ...(Number.isInteger(seg) ? { seg } : {}),
           ...(physicalOrder ? { lwPhysical: 1 } : {}),
-        });
+        }, replaceable ? newerFrame : undefined);
+        if (lease) lease.lostReply = false;
         // Every accepted frame extends the card's lease; follow it, so a
         // running stream is not stopped and re-leased every second.
         if (lease && Number(last?.expiresInMs) > 0) lease.expiresAt = nowImpl() + Number(last.expiresInMs);
@@ -745,14 +763,15 @@ export function createHttpFrameTransport(host = '', {
     studioOwner,
     async sendFrame(pixels, seg, options = {}) {
       // One lost reply leaves this side and the card disagreeing about the next
-      // sequence, and a busy card can let its 1.5 second lease lapse before the
+      // sequence, and a busy card can let its lease lapse before the
       // frame arrives; either way the card answers 409. A caller that names no
       // sequence takes a fresh lease and sends the frame again, a few times,
       // before the failure is reported.
       for (let attempt = 0; ; attempt += 1) {
         try {
-          return await sendFrameOnce(pixels, seg, options);
+          return await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
         } catch (error) {
+          if (lease && frameTimeoutDetails(error)?.newerFrame) lease.lostReply = true;
           // A refused permission is not a lost lease: asking again with the same
           // permission only repeats the refusal, so it goes up at once.
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
@@ -762,6 +781,17 @@ export function createHttpFrameTransport(host = '', {
           // If it names another window, asking again would take them straight back
           // and the two windows would trade the stream. Report it instead.
           const owner = await studioOwner();
+          if (lease?.lostReply) {
+            if (owner?.cardId !== initial.cardId || owner?.bootId !== initial.bootId) stopUnverifiedPreview();
+            // The card checks the binding before checking the sequence.
+            // A shared window ID alone is insufficient: a child tab can
+            // inherit it. Never renew or stop someone else's lease.
+            if (owner.otherWindow) revoked = true;
+            else if (!owner.streamWindow || owner.streamWindow !== lease.windowId
+              || owner.streamScreen !== lease.screen || error.cardSaid !== 'sequence is not nextSequence') {
+              stopUnverifiedPreview();
+            }
+          }
           if (owner?.otherWindow === true) {
             error.cardNamesOtherWindow = true;
             error.streamOwner = owner;
@@ -976,6 +1006,7 @@ export function createCardFrameStream({
   let droppedFrames = 0;
   let undeliveredFrames = 0;
   let consecutiveFailures = 0;
+  let quickReplies = 0;
   let failingSince = 0;
   let lastError = null;
   let truncatedFrames = 0;
@@ -991,6 +1022,7 @@ export function createCardFrameStream({
   }
 
   function noteFailure(error) {
+    quickReplies = 0;
     lastError = error;
     consecutiveFailures += 1;
     undeliveredFrames += 1;
@@ -1086,7 +1118,14 @@ export function createCardFrameStream({
     const send = (async () => {
       const sentAt = now();
       try {
-        const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder });
+        // Leave a slow link its full deadline. Only abandon the wait for
+        // a stale picture on a warm, responsive link with a newer one ready.
+        const newerFrame = quickReplies >= 4 && frameTag?.following && !frameTag.press
+          ? () => latestDirty && latestTag?.screen === frameTag.screen && latestTag.source === frameTag.source
+            && latest?.length === frame.length && isCurrent() && frameTag.following()
+            && latestTag.valid?.() && latest.some((pixel, i) => pixel !== frame[i])
+          : undefined;
+        const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder, newerFrame });
         // A newer same-host stream may claim ownership while this send is in
         // flight. Its acknowledgement must not revive or mark this stream
         // healthy after it has yielded.
@@ -1109,6 +1148,8 @@ export function createCardFrameStream({
         } else {
           lastSentAt = now();
           lastDeliveredAt = lastSentAt;
+          quickReplies = frameTag?.following && lastSentAt >= sentAt && lastSentAt - sentAt < 250
+            ? Math.min(4, quickReplies + 1) : 0;
           sentFrames += 1;
           lastError = null;
           consecutiveFailures = 0;
