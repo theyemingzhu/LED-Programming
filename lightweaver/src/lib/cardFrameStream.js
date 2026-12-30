@@ -806,6 +806,9 @@ export function createHttpFrameTransport(host = '', {
           const expired = error.cardSaid === 'stream lease expired' || error.cardSaid === 'stream lease is missing';
           if (error.cardSaid === 'stream lease binding changed'
             || (owner?.streamScreen && owner.streamScreen !== lease?.screen)
+            // A live source with no window cannot be our named HTTP lease.
+            // Retire the editor grant too, or it can take over on remount.
+            || (owner?.studioStream && lease?.windowId && !owner.streamWindow)
             || (expired && (owner?.studioStream || owner?.streamWindow))) {
             stopUnverifiedPreview(owner && { ...owner, bindingChanged: true });
           }

@@ -218,6 +218,9 @@ for (const [label, options] of [
     assert.equal(leases(), 1);
     assert.equal(director.getState().state, 'stood-down');
     assert.equal(frames.length, 10);
+    if (!options?.streamWindow && options?.studioStream != null) {
+      assert.equal(director.getState().error.streamOwner?.bindingChanged === true, options.studioStream);
+    }
     assert.equal(session.deliveryStats().sequenceRecoveries, 0);
     assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
   });
@@ -390,6 +393,8 @@ for (const [cause, patch] of [
   ['unconfirmed window', { streamWindow: '' }], ['different card', { cardId: 'lw-000000000002' }],
   ['different boot', { bootId: 'restarted' }],
   ['same window ID but different screen', { streamScreen: 'layout' }],
+  ['another active stream without labels', { studioStream: true, streamWindow: '', streamScreen: '' }],
+  ['no reported active stream', { studioStream: false, streamWindow: '', streamScreen: '' }],
 ]) {
   test('no new lease after a lost editor reply and ' + cause, async t => {
     const { tick, frames, leases, status, calls, director } = await preview(t, { applied: true });
@@ -398,6 +403,8 @@ for (const [cause, patch] of [
     assert.equal(leases(), 1);
     assert.equal(frames.length, 10, 'the refused frame must be the last write');
     assert.equal(director.getState().state, 'stood-down');
+    const changed = director.getState().error.streamOwner?.bindingChanged === true;
+    assert.equal(changed, patch.studioStream === true || patch.streamScreen === 'layout', 'retire only on positive evidence');
     assert.match(director.getState().error.message, /verify the preview/);
     assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
   });
@@ -416,6 +423,7 @@ for (const [label, error, change, resume, priority = true] of [
   ['missing current status', 'stream lease is missing', { capabilities: {} }, false],
   ['no owner labels on an older card', 'stream lease binding changed', {}, false, false],
   ['same sequence holder', 'sequence is not nextSequence', {}, true],
+  ['active source without an HTTP window after a sequence refusal', 'sequence is not nextSequence', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['active WebSocket at expiry', 'stream lease expired', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['active WebSocket with no lease', 'stream lease is missing', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
   ['expired lease', 'stream lease expired', { studioStream: false, streamWindow: '', streamScreen: '' }, true],
