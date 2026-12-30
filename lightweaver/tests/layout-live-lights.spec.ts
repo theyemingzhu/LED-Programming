@@ -813,7 +813,14 @@ test('Two windows: a protected Wiring test must finish before the other editor c
 test.describe('Test lights in the public Layout', () => {
   test.use({ baseURL: STUDIO_ORIGIN });
 
-  for (const delay of [0, 4500]) test('a rejected frame on a new boot retires the test before the idle check at ' + delay + ' ms', async ({ page }, info) => {
+  const cases = [
+    { delay: 0, alternate: '' },
+    { delay: 4500, alternate: '' },
+    { delay: 900, alternate: 'same card' },
+    { delay: 900, alternate: 'other card' },
+  ];
+  for (const { delay, alternate } of cases) test('a rejected frame on a new boot retires the test before the idle check at ' + delay + ' ms'
+    + (alternate ? ', setup address answers first for ' + alternate : ''), async ({ page }, info) => {
     test.setTimeout(65_000);
     await useOwnerLayout(page);
     await installHttpsStudio(page, testBaseURL);
@@ -843,6 +850,36 @@ test.describe('Test lights in the public Layout', () => {
     await page.screenshot({ path: info.outputPath('https-boot-guard.png') });
     await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toBeVisible({ timeout: 1000 });
     await expect(line.filter({ hasText: /Reconnecting/ })).toHaveCount(0);
+    const sent = new Set<string>();
+    const setupWrites: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (request.method() === 'POST' && url.hostname === '192.168.4.1') setupWrites.push(url.pathname);
+      if (request.method() === 'POST' && url.pathname.includes('/stream/')) sent.add(url.hostname);
+    });
+    if (alternate) {
+      // Only discovery races the setup address. The verified link is still
+      // lightweaver.local. A discovery win must never move the next claim.
+      const other = alternate === 'other card'
+        ? createPracticeCard(cardState('playing'), { cardId: 'lw-001122334488', timing: 'fast' }).card : null;
+      if (other) await other.install(page, ['192.168.4.1']);
+      let finish!: () => void;
+      const delayed = new Promise<void>(resolve => { finish = resolve; });
+      await page.route('http://lightweaver.local/api/status*', async route => {
+        await delayed;
+        await route.fallback();
+      });
+      try {
+        const first = page.waitForResponse(response =>
+          response.url() === 'http://192.168.4.1/api/status' && response.ok(), { timeout: 4000 });
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        const { cardId, bootId } = await (await first).json();
+        expect(cardId).toBe((other || card).state.cardId);
+        expect(bootId).toBe((other || card).state.bootId);
+      } finally {
+        finish();
+      }
+    }
     if (delay) await page.waitForTimeout(1740);
     const after = card.requests.slice(seen);
     expect(after.filter(r => r.method === 'GET' && r.path === '/api/status').length).toBeGreaterThanOrEqual(2);
@@ -853,6 +890,8 @@ test.describe('Test lights in the public Layout', () => {
     await expect(line).toHaveText('On the lights', { timeout: 5000 });
     await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toHaveCount(0);
     expect(card.frames.length).toBeGreaterThan(frames);
+    expect([...sent]).toEqual(['lightweaver.local']);
+    expect(setupWrites).toEqual([]);
     expect(card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.exact)
       .toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
   });

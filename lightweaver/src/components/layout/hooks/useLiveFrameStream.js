@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { ensureLiveStreamPermission, getLightsDirector } from '../../../lib/lightsDirector.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../../../lib/cardSwitch.js';
 import { getCardLinkState, subscribeCardLink } from '../../../lib/cardLink.js';
+import { supportsExactCardWrites } from '../../../lib/cardExactWrites.js';
 import { selectedTestTarget, testGrantLoss, testGrantMatches, testTarget } from '../../../lib/lightTestSession.js';
 import { beginControllerTest, canControlCard, getCardController, noteControllerScreen } from '../../../lib/cardController.js';
 import { editorLeads, hasEditorInput, useCheckingLights, useEditorController } from '../../../lib/editorControl.js';
@@ -144,6 +145,13 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
   useEffect(() => { handle.current?.setLevel(level); }, [level]);
   useEffect(() => {
     if (!running) return undefined;
+    // A background poll can find the same card at its setup address. A
+    // fresh test must use the route verified for this press, not the poll
+    // winner. Snapshot it once so later polls cannot redirect the stream.
+    const current = getCardLinkState();
+    const directTest = test && current.state === 'connected-direct' && supportsExactCardWrites(current.readiness);
+    if (directTest && (!current.host || !canControlCard(current)
+      || !testGrantMatches(testGrant, target, selectedTestTarget(current, screen), getCardController(cardId)))) return undefined;
     const claim = getLightsDirector().claim({
       id: id.current,
       livePreview: true,
@@ -162,7 +170,7 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
       source: sourceRef.current,
       screen,
       getFrame: seconds => latest.current(seconds),
-      host: selection.current.host,
+      host: directTest ? current.host : selection.current.host,
       cardId: selection.current.cardId,
       projectId: selection.current.projectId,
     });
