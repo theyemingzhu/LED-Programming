@@ -45,6 +45,12 @@ test('nothing in the frame moves from page to page', async ({ page }) => {
   row.workshop = await at(page, '.card-workspace-header');
   expect(await at(page, '.card-page-tabs'), 'Card and Workshop stay where they are').toEqual(tabs);
   expect(new Set(Object.values(find).map(String)).size, JSON.stringify(find)).toBe(1);
+  // Also with wider letters, as another computer may draw them.
+  await page.addStyleTag({ content: '.topbar { letter-spacing: 0.12px; }' });
+  await go(page, '#screen=pattern', '.pm-aside');
+  const wide = await at(page, '.find-button');
+  await go(page, '#screen=layout', '[data-testid="control-bar-slot"]');
+  await expect.poll(async () => (await at(page, '.find-button'))[0]).toBe(wide[0]);
   expect(new Set(Object.values(row).map(box => `${box[1]},${box[3]}`)).size, JSON.stringify(row)).toBe(1);
 });
 
