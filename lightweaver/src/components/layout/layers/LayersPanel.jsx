@@ -193,7 +193,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const selectedIds = useMemo(() => new Set([...(selectedStripIds || []), selStripId].filter(Boolean)), [selectedStripIds, selStripId]);
 
   const advancedStrip = selectedIds.size === 1 ? (stripById.get([...selectedIds][0]) || (allStrips || []).find(strip => strip.id === [...selectedIds][0]) || null) : null;
-  const [layerSel, setLayerSel] = useState(() => new Set());
+  const [pickedLayers, setLayerSel] = useState(() => new Set());
+  const [lastGroup, setLastGroup] = useState(null);
+  // The canvas history restores strip IDs. If Undo removed the selected
+  // group, recover the actual rows that went into it. A different selection,
+  // document, arrangement or set of strips must not inherit these rows.
+  const layerSel = lastGroup?.selection === pickedLayers
+    && lastGroup.generation === projectLifecycle.generation && lastGroup.arrangement === grouping.id
+    && !findLayer(grouping, lastGroup.id) && lastGroup.strips.length === selectedIds.size
+    && lastGroup.strips.every(id => selectedIds.has(id))
+    ? lastGroup.layers : pickedLayers;
   const toggledRef = useRef(null); // the row whose pattern square was pressed last, for a double-click
   const [renaming, setRenaming] = useState(null); // { kind: 'strip' | 'layer' | 'grouping', id }
   const [optionsTarget, setOptionsTarget] = useState(null); // { kind: 'layer', id }: Layer options is open
@@ -768,8 +777,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       const made = groupRows(current, grouping.id, { refs: picked, stripName: id => stripById.get(id)?.name });
       if (made.layerId) {
         setClosedIds(closedNow => new Set([...closedNow, made.layerId]));
-        setLayerSel(new Set([made.layerId]));
+        const selection = new Set([made.layerId]);
+        setLayerSel(selection);
         const ids = stripIdsIn(findLayer(made.state.groupings.find(item => item.id === grouping.id), made.layerId));
+        setLastGroup({ id: made.layerId, selection, generation: projectLifecycle.generation, arrangement: grouping.id,
+          strips: ids, layers: new Set(picked.filter(isLayerRef).map(idOfRef)) });
         selectStrips?.(ids);
       }
       return made.state;
@@ -1012,13 +1024,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     } else if (!canMirror(grouping, copy.id, source.id)) [source, copy] = [copy, source];
     if (!canMirror(grouping, copy.id, source.id)) return { kind: 'none', why: `Mirror: ${source.name} and ${copy.name} cannot mirror each other.` };
     if (isLocked(layerRef(copy.id))) return { kind: 'none', why: `Mirror: ${copy.name} is locked.` };
-    return { kind: 'link', source, copy, why: `Mirror: ${copy.name} plays as the reflection of ${source.name}.` };
+    return { kind: 'link', source, copy, pair: layers.length === 2, why: `Mirror: ${copy.name} plays as the reflection of ${source.name}.` };
   };
   const runMirror = action => {
     if (action.kind === 'unlink') update(current => action.copies.reduce((next, copy) => setLayerMirror(next, grouping.id, copy.id, null), current));
     else if (action.kind === 'link') {
       update(current => setLayerMirror(current, grouping.id, action.copy.id, action.source.id, mirrorFit(action.source, action.copy, stripById)));
-      selectLayer(action.source.id, false);
+      // Undo restores the canvas strips. Keep an explicit pair selected as
+      // layers so Group cannot pull the copy's strips out as loose rows.
+      if (!action.pair) selectLayer(action.source.id, false);
     }
   };
   // ---- the pattern square: one click hides a row's pattern or brings it back

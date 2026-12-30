@@ -20,6 +20,19 @@ const choose = (page: Page, group: string, value: string) => page.locator(`[data
 test('a pretend headband turns the piece from gold to green to violet, and nothing in the project changes', async ({ page }) => {
   test.setTimeout(120000);
   await openFence(page);
+  // The fixture replaces a single line with eight bars. Wait for the
+  // matching patch board to be saved before measuring Breathe's effects.
+  await expect.poll(async () => {
+    const { wiring, patchBoard } = (await saved(page)).layout;
+    return {
+      outputs: wiring.outputs.map(({ pin, runIds }) => [pin, runIds.length]),
+      wires: patchBoard.dataWireCount,
+      patches: patchBoard.patches.map(({ source }) => [source.stripId, source.startLed, source.endLed]),
+    };
+  }).toEqual({
+    outputs: [[16, 4], [17, 4]], wires: 2,
+    patches: Array.from({ length: 8 }, (_, i) => [`strip-${i + 1}`, 0, 19]),
+  });
   const before = JSON.stringify((await saved(page)).layout);
   await page.evaluate(() => { window.location.hash = '#screen=layout&breathe=open'; });
   await expect(page.getByTestId('breathe-window')).toBeVisible();

@@ -16,12 +16,13 @@ export function requestProjectsPanel(detail = {}) {
 // reconstructed from a card's own readback and not yet carrying real artwork
 // reads as "Card copy (partial, no artwork)" wherever else it has also been
 // saved, instead of the destination label it would otherwise get.
-export function describeAssociation({ project, activeRemoteProject, browserRecord, persistedDestination, openedFromFile }) {
+export function describeAssociation({ project, activeRemoteProject, browserRecord, persistedDestination, openedFromFile, recovered }) {
   const association = { activeRemoteProject, browserRecord, persistedDestination };
   const kind = projectCopyKind(project, association);
   if (kind === 'cloud') return 'Linked to the online library';
   if (!activeRemoteProject && signedOutOnlineCopyFor(project?.id)) return 'Saved online. Sign in to keep it in sync.';
   if (kind === 'browser' && browserRecord?.name === project.name) return 'Saved in this browser';
   if (kind === 'none' && openedFromFile) return 'Opened from file';
+  if (kind === 'none' && recovered) return 'No file selected';
   return projectCopyLabel(kind, browserRecord?.name || '');
 }

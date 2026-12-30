@@ -78,6 +78,12 @@ test('opening group control details identifies both firmware builds and boots wi
     await expect(row).toContainText('Firmware build ' + (3500 + i) + ' · Boot 0012ABE' + i);
     await expect(row).not.toContainText('123456789abc');
     await expect(row.getByTestId('status-samples')).toContainText(/This tab · \d+ status reading/);
+    const output = row.getByTestId('output-samples');
+    await expect(output).toContainText('Last output sample · 60 fps · local');
+    await output.scrollIntoViewIfNeeded();
+    await expect(output).toBeInViewport();
+    await expect(output).toContainText('0 at zero fps');
+    await expect(output).not.toContainText('loop');
     expect(controls(card)).toEqual([]);
   }
   cards[0].state.bootId = 'boot-abcddcba-123456789abc';

@@ -41,22 +41,34 @@ const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInt
   ? { pausedMs: ms } : {};
 const counterKeys = ['accepted', 'missed', 'timeouts', 'httpErrors', 'gaps'];
 const gapKeys = ['slowSends', 'lateStarts'];
-function timerDetails(reason, ms, counts) {
+const isPause = reason => reason === 'frame-wait' || reason === 'renderer-wait';
+const bounded = n => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000;
+function timerDetails(reason, ms, counts, pauseCount) {
   const details = pauseDuration(reason, ms);
-  if (reason !== 'timer-due' || !counts || !counterKeys.every(key =>
-    Number.isSafeInteger(counts[key]) && counts[key] >= 0 && counts[key] <= 1_000_000)
+  if (reason !== 'timer-due') return details;
+  if (bounded(pauseCount) && pauseCount > 0) details.pauseCount = pauseCount;
+  if (!counts || !counterKeys.every(key => bounded(counts[key]))
     || counts.timeouts + counts.httpErrors > counts.missed || counts.gaps > counts.accepted) return details;
   // Older local receipts did not measure these two intervals.
   const measured = gapKeys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
     && counts.slowSends + counts.lateStarts <= counts.gaps;
-  const keys = measured ? [...counterKeys, ...gapKeys] : counterKeys;
+  const keys = measured ? [...counterKeys, ...gapKeys] : [...counterKeys];
+  if (bounded(counts.timeoutGaps) && counts.timeoutGaps <= Math.min(counts.gaps, counts.timeouts)) keys.push('timeoutGaps');
+  if (counts.gaps > 0 && bounded(counts.longestGapMs) && counts.longestGapMs >= 1500) keys.push('longestGapMs');
   return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys].filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
-  return timerDetails('timer-due', 0, Object.fromEntries(keys.map(key => [key, end[key] - start[key]]))).counts;
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps'].filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
+  const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
+  // An earlier edit may have had a longer gap. If the new interval is
+  // incomplete, omit its maximum instead of reporting a partial value.
+  if (delta.gaps > 0 && delta.gaps <= 128 && Array.isArray(end.recentGaps) && end.recentGaps.length >= delta.gaps) {
+    const gaps = end.recentGaps.slice(-delta.gaps);
+    if (gaps.every(ms => bounded(ms) && ms >= 1500)) delta.longestGapMs = Math.max(...gaps);
+  }
+  return timerDetails('timer-due', 0, delta).counts;
 }
 
 export function frameCountText(counts) {
@@ -68,7 +80,9 @@ export function frameCountText(counts) {
     timeouts + ' timed out', httpErrors + (httpErrors === 1 ? ' HTTP error' : ' HTTP errors'),
     gaps + (gaps === 1 ? ' long gap' : ' long gaps'),
     measured && slowSends + ' during send', measured && lateStarts + ' before send',
-    measured && other > 0 && other + ' undetermined'].filter(Boolean).join(' · ');
+    measured && other > 0 && other + ' undetermined',
+    gaps > 0 && counts.timeoutGaps != null && counts.timeoutGaps + (counts.timeoutGaps === 1 ? ' gap' : ' gaps') + ' with a timeout',
+    counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',
@@ -144,7 +158,7 @@ function restore(events) {
       || !number(event.click) || !kinds.has(event.kind)
       || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
-    const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts) : {};
+    const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts, event.pauseCount) : {};
     const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
     return [{ click, kind, at, step, elapsed, ...build, ...allowed(event), ...pause }];
   });
@@ -211,7 +225,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
     if (!kinds.has(kind)) return null;
     const id = Symbol();
     const action = { click: ++click, kind, start: now(), details: allowed(context, windowId) };
-    pattern = canTimeEdit(kind) && action.details.screen === 'pattern' ? { id, action, count: 0 } : null;
+    pattern = canTimeEdit(kind) && action.details.screen === 'pattern' ? { id, action, count: 0, pauses: 0 } : null;
     if (pending.size >= LIMIT) pending.delete(pending.keys().next().value);
     pending.set(id, action);
     append(action, 'start', action.details, action.start);
@@ -226,19 +240,21 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
   function timer(id, saveReason, pausedMs, counts) {
     if (!pattern || pattern.id !== id || !saveReasonText(saveReason) || pattern.last === saveReason) return;
     if (pending.has(id)) { pattern.waiting = saveReason; return; }
+    if (isPause(saveReason) && !isPause(pattern.last)) pattern.pauses++;
     pattern.last = saveReason;
     if (pattern.count >= 12) {
       // Repeated short waits must not bury the reason a two-minute save
-      // took longer. Keep the first start, latest reset and next start.
+      // took longer. Keep the first start and pause, latest reset and next start.
       const same = e => e.click === pattern.action.click && e.step === 'timer';
       const start = e => same(e) && e.saveReason === 'timer-set';
       const first = recent.findIndex(start);
+      const pause = recent.findIndex(e => same(e) && isPause(e.saveReason));
       const latest = recent.findLastIndex(start);
       const reset = recent.findLastIndex(e => same(e) && timerResets.has(e.saveReason));
-      const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== latest && i !== reset);
+      const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== pause && i !== latest && i !== reset);
       if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
-    append(pattern.action, 'timer', { screen: 'pattern', saveReason, ...timerDetails(saveReason, pausedMs, counts) }, now());
+    append(pattern.action, 'timer', { screen: 'pattern', saveReason, ...timerDetails(saveReason, pausedMs, counts, pattern.pauses) }, now());
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
@@ -337,6 +353,7 @@ export function recentSaveTiming(snapshot) {
       !target.every(key => stored[key] != null && stored[key] === last[key])) return null;
   }
   const verified = last.step === 'layout' && last.layoutResult === 'verified';
+  const firstPause = due.pauseCount && edit.find(e => e.step === 'timer' && isPause(e.saveReason));
   const reset = edit.findLast(e => timerResets.has(e.saveReason) && (e.saveReason !== 'timer-restart' || e.elapsed > accepted.elapsed));
   const result = layoutSummary(last) || (stored ? 'Playback saved. Offline layout unconfirmed.'
     : last.step === 'blocked' ? 'Save blocked. Storage unconfirmed.' : 'Save failed. Storage unconfirmed.');
@@ -344,6 +361,7 @@ export function recentSaveTiming(snapshot) {
     cardId: press.cardId, kind: press.kind, patternId: press.kind === 'pattern' ? press.patternId : undefined, verified, result,
     totalMs: last.at - press.at, firstFrameMs: accepted.elapsed, untilWriteMs: save.at - press.at,
     pausedMs: due.pausedMs, playbackMs: stored?.elapsed ?? null, completionMs: last.elapsed,
+    ...(firstPause && firstPause.elapsed <= due.elapsed && { firstPauseMs: firstPause.elapsed, pauseCount: due.pauseCount }),
     reset: reset && saveReasonText(reset.saveReason), resetAt: reset?.elapsed, counts: due.counts,
   };
 }
@@ -353,6 +371,8 @@ export function cardActionLabel(snapshot, id) {
 }
 
 const seconds = ms => (ms / 1000).toFixed(1) + ' s';
+export const pauseText = timing => timing.pauseCount + (timing.pauseCount === 1 ? ' pause' : ' pauses')
+  + ' since selection · First at ' + seconds(timing.firstPauseMs);
 export const timingHeading = timing => (timing.verified ? 'Selection to verification' : 'Selection to last report') + ' · ' + seconds(timing.totalMs);
 
 export function formatCardActionTrail(snapshot = readCardActionTrail()) {
@@ -363,6 +383,7 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
   if (timing) lines.push(timingHeading(timing),
     ['First frame ' + timing.firstFrameMs + ' ms', 'Save began after ' + seconds(timing.untilWriteMs),
       timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
+  if (timing?.pauseCount) lines.push(pauseText(timing));
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
   const failure = frozen.at(-1);
   const first = restore([snapshot.firstIssue])[0];

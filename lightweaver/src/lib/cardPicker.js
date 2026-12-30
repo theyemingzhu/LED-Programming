@@ -452,6 +452,7 @@ export async function searchPickerCards({
   permission = localNetworkPermission,
   onPermission = () => {},
   sweep = false,
+  runSweepBatch = work => work(),
   accountCards = [],
   fetchImpl = globalThis.fetch,
 } = {}) {
@@ -556,7 +557,7 @@ export async function searchPickerCards({
         .filter(host => !candidates.has(host));
       for (const batch of batches(remaining, SWEEP_CONCURRENCY)) {
         if (!canContinue()) break;
-        await Promise.all(batch.map(host => check(host, SWEEP_TIMEOUT_MS)));
+        await runSweepBatch(() => Promise.all(batch.map(host => check(host, SWEEP_TIMEOUT_MS))));
       }
     }
   }

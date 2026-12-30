@@ -138,6 +138,52 @@ test('Mirror finds the other side from the drawing, and a second press unlinks i
   await expect(page.getByTestId('layer-mirror-mark-p18')).toHaveCount(0);
 });
 
+test('Mirror then Undo keeps both selected GPIO layers intact for Group', async ({ page }) => {
+  await openTree(page, { 'strip-1': 'fire' });
+  await page.getByTestId('layer-arrow-p15').click();
+  await pick(page, 'p15');
+  await page.keyboard.press('Shift+ArrowDown');
+  const pair = ['p15', 'p18'].map(id => page.getByTestId(`layer-row-${id}`));
+  for (const row of pair) await expect(row).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('layer-mirror').click();
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toContainText('GPIO 15');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toHaveCount(0);
+  for (const row of pair) await expect(row).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('layer-group').click();
+  await expect(page.locator('[data-testid^="layer-row-"]', { hasText: 'GPIO 15 + GPIO 18' })).toBeVisible();
+  // A total alone also passes if the second layer emptied into the group as loose strips.
+  await expect.poll(() => page.evaluate(() => {
+    const { layers } = JSON.parse(localStorage.getItem('lw_autosave_v3')!).layout.groupings.groupings[0];
+    return layers.map((row: any) => [row.name, row.group
+      ? row.children.map((child: any) => [child.id, child.children?.map((strip: any) => strip.stripId)])
+      : row.children.map((strip: any) => strip.stripId)]);
+  })).toEqual([
+    ['GPIO 15 + GPIO 18', [['p15', ['strip-1', 'strip-2']], ['p18', ['strip-3', 'strip-4']]]],
+    ['GPIO 17', ['strip-5']],
+  ]);
+});
+
+test('Group then Undo can group those same layers again without selecting loose strips', async ({ page }) => {
+  await openTree(page);
+  await page.getByTestId('layer-arrow-p15').click();
+  await pick(page, 'p15');
+  await page.keyboard.press('Shift+ArrowDown');
+  const group = page.locator('[data-testid^="layer-row-"]', { hasText: 'GPIO 15 + GPIO 18' });
+  await page.getByTestId('layer-group').click();
+  await expect(group).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(group).toHaveCount(0);
+  for (const id of ['p15', 'p18']) await expect(page.getByTestId('layer-row-' + id)).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('layer-group').click();
+  await expect(group).toBeVisible();
+  await expect(page.getByTestId('layer-row-p18')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(group).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(group).toHaveAttribute('aria-selected', 'true');
+});
+
 test('Shift+Down selects the next GPIO without moving either strip group, including after Group and Undo', async ({ page }) => {
   await openTree(page, { 'strip-1': 'fire' });
   const offsets = () => page.locator('[data-strip-path]').evaluateAll(paths =>

@@ -2262,25 +2262,37 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return held.get(key).then(project => current() ? project : null);
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, projectsByState.active]);
 
-  const openArtworkReadOnly = useCallback(async artwork => {
+  const openArtworkReadOnly = useCallback(async (artwork, { canApply } = {}) => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
     const operation = ++openOperationRef.current;
+    const sameOperation = () => authenticatedSessionIsCurrent(authToken) && operation === openOperationRef.current;
+    const current = () => sameOperation() && (!canApply || canApply() === true);
     try {
+      if (!current()) return { ok: false, reason: 'superseded' };
       const read = await client.readPublishedArtwork(artwork.id);
-      if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
+      if (!current()) return { ok: false, reason: 'superseded' };
       const revision = read.artwork.publishedRevision;
+      // A Load authorizes one version for one card. An ordinary Open can
+      // still follow the latest version published during the read.
+      if (canApply && (read.artwork.id !== artwork.id || read.artwork.cardId !== artwork.cardId
+        || revision !== artwork.publishedRevision)) return { ok: false, reason: 'superseded' };
       const document = { ...read.project, origin: readOnlyArtworkOrigin(read.artwork, revision) };
       // Holding another artwork's version has nothing worth asking about.
       const holdingVersion = openOriginRef.current?.kind === ARTWORK_READONLY_KIND;
-      const result = await replaceProject(document, holdingVersion ? { confirmDiscard: () => true } : undefined);
+      const result = await replaceProject(document, {
+        confirmDiscard: holdingVersion ? () => true : undefined,
+        canApply: current,
+      });
+      if (!sameOperation() || (!result.ok && !current())) return { ok: false, reason: 'superseded' };
       if (!result.ok) return result;
       setActiveRemote(null);
       setCurrentConflict(null);
       setSyncError(null);
       setSyncStatus('idle');
-      openOperationRef.current += 1;
-      return { ok: true, artwork: read.artwork, revision };
+      const opened = ++openOperationRef.current;
+      const stillOpen = () => authenticatedSessionIsCurrent(authToken) && opened === openOperationRef.current;
+      return { ok: true, artwork: read.artwork, revision, marker: result.marker, stillOpen };
     } catch (error) {
       const normalized = normalizeError(error);
       if (authenticatedSessionIsCurrent(authToken) && isAuthenticationError(normalized)) demoteSession(normalized);

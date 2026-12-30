@@ -68,11 +68,51 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
   clock.tick(2200);
   onHealth({ delivered: true });
   assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
-    slowSends: 0, lateStarts: 0 });
+    slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200] });
   assert.equal(before.accepted, 1);
+  assert.deepEqual(before.recentGaps, []);
   await session.stop();
   onHealth({ delivered: true });
   assert.equal(session.deliveryStats().accepted, 3);
+});
+
+test('multiple timeouts count once per long gap and are cleared even by a quick confirmation', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  const timeout = () => onHealth({ delivered: false, lastError: { name: 'TimeoutError' } });
+  timeout();
+  onHealth({ delivered: true });
+  timeout();
+  timeout();
+  clock.tick(4800);
+  onHealth({ delivered: true, sendMs: 1800 });
+  timeout();
+  clock.tick(1000);
+  onHealth({ delivered: true });
+  clock.tick(1620);
+  onHealth({ delivered: true, sendMs: 10 });
+  const { gaps, timeoutGaps, timeouts, slowSends, recentGaps } = session.deliveryStats();
+  assert.deepEqual({ gaps, timeoutGaps, timeouts, slowSends, recentGaps },
+    { gaps: 2, timeoutGaps: 1, timeouts: 4, slowSends: 1, recentGaps: [4800, 1620] });
+  await session.stop();
+});
+
+test('the numeric gap history is bounded and cannot be changed through an old receipt', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true });
+  for (let i = 0; i < 129; i++) {
+    clock.tick(1800 + i);
+    onHealth({ delivered: true });
+  }
+  const { recentGaps } = session.deliveryStats();
+  assert.equal(recentGaps.length, 128);
+  assert.equal(recentGaps[0], 1801);
+  assert.equal(recentGaps.at(-1), 1928);
+  assert.ok(Object.isFrozen(recentGaps));
+  await session.stop();
 });
 
 test('separate a long send from a late start without blaming the network for a gap', async () => {

@@ -84,19 +84,22 @@ async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
     await createCardProjectRepository({ authority }).save(envelope, String(authority.readiness?.projectHead || '') || null);
     return envelope.contentHash as string;
   });
-  // The fixture changes the running installation outside Studio. Release
-  // the old grant and wait for Studio to observe the exact new installation
-  // before claiming it. A project upload alone only changes the saved head.
-  await changeControl(false);
-  card.state.projectFingerprint = hash;
-  await expect.poll(() => page.evaluate(async () => {
+  const observeInstallation = (fingerprint: string) => expect.poll(() => page.evaluate(async () => {
     const url = performance.getEntriesByType('resource').map(entry => entry.name)
       .find(name => new URL(name).pathname === '/src/lib/cardLink.js');
     if (!url) throw new Error('The app card link module was not loaded.');
     const { getCardLinkState } = await import(url);
     const status = getCardLinkState().readiness;
     return [status?.cardId, status?.bootId, status?.projectId, status?.projectHead, status?.projectFingerprint];
-  }), { timeout: 14_000 }).toEqual([card.state.cardId, card.state.bootId, card.state.projectId, hash, hash]);
+  }), { timeout: 14_000 }).toEqual([card.state.cardId, card.state.bootId, card.state.projectId, hash, fingerprint]);
+  // The upload moves only the saved head. That refresh invalidates the old
+  // menu even when this tab still owns the card. Open Release on the new head.
+  await observeInstallation(card.state.projectFingerprint);
+  await changeControl(false);
+  // Now the fixture changes the running installation outside Studio. Require
+  // that second transition before obtaining the new grant and trying a frame.
+  card.state.projectFingerprint = hash;
+  await observeInstallation(hash);
   await claim(hash);
   const releaseFrame = holdFirstReply ? card.holdNextReply('/api/stream/frame') : () => {};
   await page.getByTestId('scene-physical-preview').click();

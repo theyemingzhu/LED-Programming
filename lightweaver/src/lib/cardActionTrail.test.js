@@ -73,6 +73,8 @@ test('a long save keeps the start and the latest clock reset through repeated sh
   const notes = b.load().read().recent.filter(e => e.step === 'timer');
   assert.equal(notes.length, 12);
   assert.equal(notes[0].elapsed, 500);
+  assert.equal(notes.find(e => e.saveReason === 'frame-wait').elapsed, 119_000);
+  assert.equal(notes.at(-1).pauseCount, 15);
   assert.ok(notes.some(e => e.saveReason === 'stream-reset' && e.elapsed === 110_500));
   assert.ok(notes.some(e => e.saveReason === 'timer-set' && e.elapsed === 113_000));
   assert.deepEqual(notes.slice(-3).map(e => e.saveReason), ['frame-wait', 'frame-resume', 'timer-due']);
@@ -93,13 +95,24 @@ test('timer durations are bounded numbers on the deadline only', () => {
   }
 });
 
-function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false } = {}) {
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false, pause = false } = {}) {
   const b = bench(), t = b.trail;
   const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
   const pattern = composition ? t.begin('composition', target) : t.begin('pattern', { ...target, patternId: 'aurora' });
   b.advance(450);
   t.finish(pattern, 'ok', { code: 'frame-accepted' });
   t.timer(pattern, 'timer-set');
+  if (pause) {
+    b.advance(2050);
+    t.timer(pattern, 'frame-wait');
+    t.timer(pattern, 'frame-wait');
+    b.advance(100);
+    t.timer(pattern, 'stream-reset');
+    t.timer(pattern, 'timer-set');
+    b.advance(300);
+    t.timer(pattern, 'frame-wait');
+    t.timer(pattern, 'frame-resume');
+  }
   b.advance(145476);
   t.timer(pattern, 'timer-due', 25_476, counts);
   if (otherPress) t.finish(t.begin('switch'), 'ok');
@@ -115,6 +128,21 @@ function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, ot
   } else t.finish(save, outcome, { code: 'unconfirmed' });
   return b.load().read();
 }
+
+test('all reported pauses span resets but duration covers only the last countdown', () => {
+  const log = quietSave({ composition: true, pause: true });
+  const timing = recentSaveTiming(log);
+  assert.equal(timing.pauseCount, 2);
+  assert.equal(timing.firstPauseMs, 2500);
+  assert.equal(timing.pausedMs, 25476);
+  assert.match(formatCardActionTrail(log), /2 pauses since selection · First at 2\.5 s/);
+  const due = log.recent.find(e => e.saveReason === 'timer-due');
+  for (const pauseCount of [undefined, 'private', 0, 1.5, -1, 1_000_001]) {
+    due.pauseCount = pauseCount;
+    assert.equal(recentSaveTiming(log).firstPauseMs, undefined);
+    assert.doesNotMatch(formatCardActionTrail(log), /First at|private/);
+  }
+});
 
 test('a saved composition has its own quiet timing without a single pattern or project name', () => {
   const counts = { accepted: 88, missed: 2, timeouts: 1, httpErrors: 0, gaps: 3, slowSends: 1, lateStarts: 1 };
@@ -186,6 +214,22 @@ test('time spent sending and before sending is reported only for measured gaps o
   for (const invalid of [{ slowSends: -1 }, { slowSends: 'private' }, { lateStarts: 7 }, { lateStarts: null }]) {
     const report = formatCardActionTrail(quietSave({ counts: { ...counts, ...invalid } }));
     assert.doesNotMatch(report, /during send|before send|private/);
+  }
+});
+
+test('count gaps containing timeouts and the longest gap on this edit only, never copy the history', () => {
+  const before = { accepted: 40, missed: 4, timeouts: 3, httpErrors: 0, gaps: 2, timeoutGaps: 1 };
+  const after = { accepted: 77, missed: 7, timeouts: 5, httpErrors: 0, gaps: 4, timeoutGaps: 2, recentGaps: [9000, 4400, 1560, 2400] };
+  const counts = frameCountDelta(before, after);
+  assert.deepEqual(counts, { accepted: 37, missed: 3, timeouts: 2, httpErrors: 0, gaps: 2, timeoutGaps: 1, longestGapMs: 2400 });
+  assert.equal(frameCountDelta(before, { ...after, recentGaps: [2400] }).longestGapMs, undefined);
+  const log = quietSave({ counts: { ...counts, recentGaps: ['private'] } });
+  assert.deepEqual(recentSaveTiming(log).counts, counts);
+  assert.match(formatCardActionTrail(log), /1 gap with a timeout · Longest gap 2\.4 s/);
+  assert.doesNotMatch(JSON.stringify(log), /recentGaps|private/);
+  for (const value of [0, 1.2, -10, 1_000_001, 'private']) {
+    const invalid = quietSave({ counts: { ...counts, longestGapMs: value, timeoutGaps: value || 3 } });
+    assert.doesNotMatch(formatCardActionTrail(invalid), /with a timeout|Longest gap|private/);
   }
 });
 

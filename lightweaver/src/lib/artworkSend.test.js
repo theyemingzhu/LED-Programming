@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   artworkReportBody,
   newVersionForCard,
+  publishedLoadState,
   planArtworkSend,
   reachableScreenKeys,
   readOnlyArtworkFrom,
@@ -18,6 +19,29 @@ const CARD = 'lw-b0fe81f61b44';
 const artwork = (extra = {}) => ({
   id: 'art-1', name: 'Lotus', projectId: 'proj-1', cardId: CARD,
   publishedRevision: null, installedRevision: null, latestRevision: 3, ...extra,
+});
+
+test('Load waits only for the exact open it requested, even when two documents have the same artwork ID and revision', () => {
+  const load = {
+    marker: { generation: 2, revision: 0 }, artworkId: 'art-1', version: 2, cardId: CARD,
+  };
+  const rendered = {
+    lifecycle: { generation: 2, editedRevision: 0 },
+    role: 'customer', origin: readOnlyArtworkOrigin(artwork(), 2),
+    current: true,
+  };
+  const earlier = { ...rendered, lifecycle: { generation: 1, editedRevision: 0 } };
+  assert.equal(publishedLoadState(load, earlier), 'waiting');
+  assert.equal(publishedLoadState(load, { ...earlier, current: false }), 'changed');
+  assert.equal(publishedLoadState(load, rendered), 'ready');
+  for (const change of [
+    { current: false }, { role: 'worker' }, { origin: null },
+    { lifecycle: { generation: 3, editedRevision: 0 } },
+    { lifecycle: { generation: 2, editedRevision: 1 } },
+    { origin: { ...rendered.origin, artworkId: 'different' } },
+    { origin: { ...rendered.origin, revision: 1 } },
+    { origin: { ...rendered.origin, cardId: 'lw-ffffffffffff' } },
+  ]) assert.equal(publishedLoadState(load, { ...rendered, ...change }), 'changed');
 });
 
 test('a version is sendable when the library is ahead of what was sent', () => {

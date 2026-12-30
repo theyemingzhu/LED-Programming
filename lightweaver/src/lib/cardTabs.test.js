@@ -123,6 +123,54 @@ test('a poll started before the USB answer cannot undo it, including a reinstall
   assert.equal(later[A], sky);
 });
 
+test('a search supplies only an observed station hint to an existing tab, for the life of the result', () => {
+  const row = { id: B, address: '192.168.42.72', projectId: 'saved' };
+  const hit = { id: B, host: '192.168.42.73', address: '192.168.42.74', bootId: 'seen', exactWrites: true, projectId: 'other' };
+  const original = cardTabRecords([row], []);
+  const list = deriveCardTabs({ records: original, searchRows: [hit, hit, { ...hit, id: C }] });
+  assert.deepEqual(list.map(tab => tab.record), [{ ...row, lookupHosts: [hit.host] }]);
+  assert.equal(list[0].dot, 'off');
+  assert.deepEqual(cardTabRecords([row], []), original);
+  for (const patch of [{ usb: {} }, { host: '' }, { bootId: '' }, { wifiPending: true },
+    { incompatible: true }, { exactWrites: false }, { host: row.address }, { id: A }]) {
+    assert.equal(bar.withSearchHost(row, [{ ...hit, ...patch }]), row);
+  }
+});
+
+test('a joined tab can check a newly found station without reviving its pre-install addresses', () => {
+  const old = { id: B, host: '192.168.42.71', projectId: 'old-project' };
+  const joined = { id: B, host: '192.168.42.72', bootId: 'new', projectId: '', noProject: true };
+  const found = { ...joined, host: '192.168.42.73', exactWrites: true };
+  const answers = { [B]: { joined, reachable: false } };
+  const [tab] = deriveCardTabs({ records: [old], answers, searchRows: [found] });
+  assert.deepEqual(bar.cardTabHosts(tab.record), [joined.host, found.host]);
+  assert.equal(tab.empty, true);
+  assert.equal(applyCardTabPoll(answers, old, answer('old-project')), answers);
+  assert.equal(applyCardTabPoll(answers, joined, answer(''))[B].joined, joined);
+});
+
+test('tab checks share a quiet gap between search batches even when a read fails', async () => {
+  const turns = bar.createCardReadTurns();
+  const started = [];
+  let finish, close;
+  const batch = new Promise(resolve => { finish = resolve; });
+  const poll = new Promise(resolve => { close = resolve; });
+  const a = turns.batch(() => { started.push('search'); return batch; });
+  const b = turns.check(() => { started.push('background'); return poll; });
+  const c = turns.batch(() => { started.push('next'); });
+  const d = turns.check(() => { started.push('foreground'); throw new Error('missed'); });
+  const rejected = assert.rejects(d, /missed/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ['search']);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  const first = [...started];
+  close();
+  await Promise.all([a, b, c, rejected]);
+  assert.deepEqual(first, ['search', 'background', 'foreground']);
+  assert.deepEqual(started, [...first, 'next']);
+});
+
 test('the account tab first check can use its own artwork address without borrowing a project or overwriting an old route', () => {
   const artwork = { cardId: B, cardAddress: '192.168.42.73', projectId: 'not-installed' };
   for (const address of ['', '192.168.42.72']) {

@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { LibraryFixture } from './harness/libraryFixture';
+import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 
 // The Home screen: the one place for projects, files and accounts. It lives in
 // the URL as `home=<page>` on top of whatever screen is current.
@@ -279,6 +280,9 @@ test('the status block names the account, the network and the card', async ({ pa
 // A file the browser remembers. The file picker is answered from the page's
 // own private file system, which hands out real, storable file handles.
 async function stubFilePickers(page: Page, names: string[] = []) {
+  // These file journeys start in a browser with no reachable card.
+  await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname),
+    route => route.abort('connectionrefused'));
   await page.addInitScript(files => {
     const w = window as any;
     let last: any = null;
@@ -369,6 +373,50 @@ test('the switcher names both copies of one project and opens the selected file'
   await expect(rows).toHaveCount(1);
   await expect(marked).toHaveCount(0);
   await expect(home(page).getByRole('button', { name: /^Save to / })).toHaveCount(0);
+});
+
+for (const partial of [true, false]) test('reloading an opened ' + (partial ? 'partial card' : 'layout')
+  + ' file names the recovery copy without claiming a file target', async ({ page }) => {
+  await stubFilePickers(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const projects = home(page);
+  const current = projects.getByTestId('projects-current');
+  const source = partial ? 'Card copy (partial, no artwork)' : 'Opened from file';
+  await page.getByTestId('topbar-brand').click();
+  await expect(current).toContainText('New project');
+  await page.evaluate(async partial => {
+    const { createDefaultProject } = await import('/src/lib/projectModel.js');
+    const project: any = createDefaultProject();
+    project.name = 'Fir tree';
+    project.layout.starterPending = false;
+    if (partial) project.origin = { kind: 'card-partial', cardId: 'lw-010203040506' };
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle('Fir.lw.json', { create: true });
+    const stream = await handle.createWritable();
+    await stream.write(JSON.stringify(project));
+    await stream.close();
+    (window as any).showOpenFilePicker = async () => [handle];
+  }, partial);
+  await projects.getByRole('button', { name: 'Open file…' }).click();
+  await expect(projects).toHaveCount(0);
+  await page.getByTestId('topbar-brand').click();
+  await expect(current.getByTestId('projects-association')).toHaveText(source);
+  await expect(projects.getByRole('button', { name: 'Save to Fir.lw.json' })).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(projects.getByTestId('autosave-status')).toContainText('restored from the recovery copy');
+  await expect(current).toContainText('Fir tree');
+  await expect(projects.getByTestId('file-project-row')).toHaveCount(1);
+  await expect(projects.getByTestId('file-project-row')).not.toContainText('Open now');
+  await expect(projects.getByRole('button', { name: /^Save to / })).toHaveCount(0);
+  await expect(current).toContainText('Recovered in this browser', { timeout: 2000 });
+  await expect(current).not.toContainText('New project');
+  await expect(current).not.toContainText('Not saved yet');
+  await expect(current.getByTestId('projects-association')).toHaveText(partial ? source : 'No file selected');
+  await projects.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(projects).toHaveCount(0);
+  await page.getByTestId('topbar-brand').click();
+  await expect(current).toContainText('New project');
+  await expect(current).not.toContainText('Recovered in this browser');
 });
 
 test('Save a copy to computer remembers the file, and Save to the file writes back to it', async ({ page }) => {

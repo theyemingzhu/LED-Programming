@@ -19,7 +19,7 @@ import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, pickerCardFromStatus, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
-import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
+import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, createCardReadTurns, deriveCardTabs, editedCardId, linkedCardGroups, withSearchHost } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
 import { readCardTab, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
@@ -50,7 +50,8 @@ function OpeningCard({ label }) {
 
 const tabAnswer = piece => ({ reachable: piece?.reachable === true, reason: piece?.reason, piece: piece?.reachable ? piece : null });
 
-function useOtherCards(cards, liveId) {
+function useOtherCards(cards, liveId, searchRows) {
+  const turns = useMemo(createCardReadTurns, []);
   const [answers, setAnswers] = useState({});
   const [checking, setChecking] = useState(true);
   const latestAnswers = useRef({});
@@ -62,8 +63,12 @@ function useOtherCards(cards, liveId) {
     }
     latestAnswers.current = answers;
   }, [answers]);
-  const cardsRef = useRef(cards);
-  cardsRef.current = cards.map(card => answers[card.id]?.joined || card);
+  const cardsRef = useRef([]);
+  cardsRef.current = cards.map(record => {
+    // Keep the exact object for applyCardTabPoll, even with a new route.
+    const card = answers[record.id]?.joined || record;
+    return { card, hosts: hostsOf(withSearchHost(card, searchRows)) };
+  });
   const liveRef = useRef(liveId);
   liveRef.current = liveId;
   const round = useRef(0);
@@ -74,31 +79,32 @@ function useOtherCards(cards, liveId) {
       || !status.bootId || row.id === liveRef.current || wifiJoinPending(status.wifi)) return;
     const piece = pieceFromReads({ id: row.id, cardId: row.id }, row.host, status);
     if (!piece.reachable || piece.projectId) return;
-    const joined = { ...row, hostname: '', label: cardsRef.current.find(card => card.id === row.id)?.label || row.label };
+    const joined = { ...row, hostname: '', label: cardsRef.current.find(({ card }) => card.id === row.id)?.card.label || row.label };
     setAnswers(now => ({ ...now, [row.id]: { ...tabAnswer(piece), joined } }));
   }, []);
   const look = useCallback(async () => {
     const mine = ++round.current;
-    const others = cardsRef.current.filter(card => card.id !== liveRef.current && hostsOf(card).length);
+    const others = cardsRef.current.filter(({ card, hosts }) => card.id !== liveRef.current && hosts.length);
     if (!others.length || document.visibilityState === 'hidden'
       || (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted')) {
       if (mine === round.current) setChecking(false);
       return;
     }
     if (mine !== round.current) return;
-    await Promise.all(others.map(async card => {
+    await Promise.all(others.map(({ card, hosts }) => turns.check(async () => {
+      if (mine !== round.current || card.id === liveRef.current || document.visibilityState === 'hidden') return;
       const checkedAt = Date.now();
-      const { piece, status } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
+      const { piece, status } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hosts } });
       if (mine !== round.current || card.id === liveRef.current) return;
       const station = piece.reachable && piece.exact && piece.bootId ? pickerCardFromStatus(piece.host, status) : null;
       const poll = { checkedAt, bootId: piece.bootId, station, missed: !piece.reachable };
       setAnswers(now => applyCardTabPoll(now, card, { ...tabAnswer(piece), poll }));
-    }));
+    })));
     if (mine === round.current) setChecking(false);
-  }, []);
+  }, [turns]);
   // Asked again when the list or the linked card changes: the card just left is
   // the one a person looks at next.
-  const key = `${liveId}|${cards.map(card => `${card.id}@${hostsOf(card).join(',')}`).join('|')}`;
+  const key = `${liveId}|${cards.map(card => `${card.id}@${hostsOf(withSearchHost(card, searchRows)).join(',')}`).join('|')}`;
   useEffect(() => {
     setChecking(true);
     const first = setTimeout(look, 400);
@@ -126,7 +132,7 @@ function useOtherCards(cards, liveId) {
     }
     before.current = { id, connected, readiness, host };
   }, []);
-  return { answers, checking, look, left, reportJoined };
+  return { answers, checking, look, left, reportJoined, runSweepBatch: turns.batch };
 }
 
 export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = true, children }) {
@@ -152,11 +158,12 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   }, [connected, enabled, opening, link]);
   useLayoutEffect(() => () => selectCardController(null), []);
 
+  const [searchRows, setSearchRows] = useState(EMPTY);
   const records = useMemo(() => (enabled ? cardTabRecords(mergeAccountCards(readCardPickerRecords(), accountCards), artworks) : EMPTY),
     // `names`, `version` and the link's id stand for changes in this browser's own storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, accountCards, artworks, liveId, connected, names, version]);
-  const { answers, checking, look, left, reportJoined } = useOtherCards(records, connected ? liveId : '');
+  const { answers, checking, look, left, reportJoined, runSweepBatch } = useOtherCards(records, connected ? liveId : '', searchRows);
   // Carry the previous card's checked name into its tab before the first
   // paint after a switch. The next Wi-Fi answer replaces this observation.
   useLayoutEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
@@ -198,13 +205,13 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const numbers = numberCards(all);
     const { words, nameFor } = cardTabNames({ records, accountCards, liveId, liveName, liveNameCleared, answers });
     return deriveCardTabs({
-      records, answers, checking, numbers, words, memory,
+      records, answers, searchRows, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
       live: liveId ? { id: liveId, dot, wifiPending, verified, restarting, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, restarting, linkKey, names]);
+  }, [records, answers, searchRows, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, restarting, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({
@@ -213,9 +220,9 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
 
   const value = useMemo(() => {
     const edited = tabs.find(tab => tab.id === editedId) || null;
-    return { tabs, edited, liveId, connected, switchingCard: Boolean(opening), look, refresh, reportJoined, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
+    return { tabs, edited, liveId, connected, switchingCard: Boolean(opening), look, refresh, reportJoined, setSearchRows, runSweepBatch, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, editedId, liveId, connected, opening, look, refresh, reportJoined, artworks, linkKey, placeLinks.save]);
+  }, [tabs, editedId, liveId, connected, opening, look, refresh, reportJoined, runSweepBatch, artworks, linkKey, placeLinks.save]);
   return (
     <CardTabsContext.Provider value={value}>
       {children}

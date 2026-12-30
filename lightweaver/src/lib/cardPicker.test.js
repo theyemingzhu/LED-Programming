@@ -1477,6 +1477,30 @@ test('Find cards probes account addresses first and sweeps the subnet they name'
   assert.equal(readPersistedCardIdentity(), null);
 });
 
+test('stopping Find before a queued batch starts issues no late requests or replacement offers', async t => {
+  storageFixture(t);
+  const search = new AbortController();
+  const requests = [];
+  const offered = [];
+  let beforeStop;
+  await searchPickerCards({
+    signal: search.signal, sweep: true,
+    accountCards: [accountRow(cardA, { address: hostA })],
+    fetchImpl: routeStatuses({ [hostA]: status(cardA) }, requests),
+    onCard: row => offered.push(row.id),
+    runSweepBatch: async batch => {
+      assert.equal(search.signal.aborted, false);
+      beforeStop = requests.length;
+      search.abort();
+      await batch();
+    },
+  });
+  assert.ok(beforeStop > 0);
+  assert.equal(requests.length, beforeStop);
+  assert.deepEqual(offered, [cardA]);
+  assert.equal(readPersistedCardIdentity(), null);
+});
+
 test('switching to an account card still runs the fresh card check and refuses a different card', async t => {
   storageFixture(t);
   const requests = [];

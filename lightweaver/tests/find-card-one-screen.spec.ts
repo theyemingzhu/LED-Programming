@@ -430,6 +430,79 @@ test('a USB reply for the active Wi-Fi card never asks another tab to repair tha
   expect([...writes(treeCard), ...writes(ring)].filter(r => /config|wiring|projects/.test(r.path))).toEqual([]);
 });
 
+test('Find another card checks the station that answered even if the saved tab address is stale', async ({ page, baseURL }) => {
+  const ring = await cable(page);
+  const station = '192.168.18.201';
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree,
+    beforeOpen: async () => { await ring.install(page, [station]); },
+  });
+  const tab = page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]');
+  await page.getByTestId('playback-find-another').click({ timeout: 25_000 });
+  const panel = page.getByTestId('find-another-card');
+  await expect(panel.getByRole('button', { name: 'Open Mandala' })).toBeVisible({ timeout: 20_000 });
+  await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 15_000 });
+  const poll = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const checks = () => ring.requests.filter(r => r.path === '/api/status').length;
+  const start = checks();
+  await poll();
+  await expect.poll(checks, { timeout: 6000 }).toBeGreaterThan(start);
+  await expect(tab).toHaveAttribute('data-dot', 'on');
+  await expect(panel.getByTestId('find-card-where')).toHaveText('2 cards on Wi-Fi. USB cable not checked yet.');
+  // The route is a hint only. A changed boot must block replacement.
+  ring.state.bootId = 'new-station-boot';
+  await poll();
+  await expect(panel.getByTestId('found-card')).toContainText('The card or its project changed');
+  await expect(panel.getByTestId('found-card-another')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cable.opens)).toBe(0);
+  expect([...changes(card), ...changes(ring)]).toEqual([]);
+});
+
+test('Find another card gives a scheduled tab check a clear turn between search batches', async ({ page, baseURL }) => {
+  const ring = await cable(page);
+  const station = '192.168.18.22';
+  ring.state.stationIp = station;
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree,
+    beforeOpen: async () => { await ring.install(page, [station, 'lightweaver-ee68.local']); },
+  });
+  const tab = page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]');
+  await expect(tab).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await expect(page.getByTestId('playback-find-another')).toBeVisible({ timeout: 25_000 });
+  // Hold one unknown address in the practice sweep. A foreground tab check
+  // is due during this batch. Only the reads in that overlap are dropped.
+  let duringBatch = false;
+  let due = false;
+  let collisions = 0;
+  let fresh = 0;
+  await page.route(url => [station, 'lightweaver-ee68.local'].includes(url.hostname) && url.pathname === '/api/status', route => {
+    if (due && duringBatch) {
+      collisions++;
+      return route.abort('connectionrefused');
+    }
+    if (due) fresh++;
+    return route.fallback();
+  });
+  await page.route('http://192.168.18.100/api/status*', async route => {
+    duringBatch = due = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    duringBatch = false;
+    await route.abort('connectionrefused');
+  });
+  await page.getByTestId('playback-find-another').click();
+  const panel = page.getByTestId('find-another-card');
+  await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
+  expect(due).toBe(true);
+  expect(collisions).toBe(0);
+  await expect.poll(() => fresh).toBeGreaterThan(0);
+  await expect(tab).toHaveAttribute('data-dot', 'on');
+  await expect(panel.getByTestId('find-card-where')).toHaveText('2 cards on Wi-Fi. USB cable not checked yet.');
+  await expect(panel.getByTestId('found-card-another')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__cable.opens)).toBe(0);
+  expect([...changes(card), ...changes(ring)]).toEqual([]);
+});
+
 test('Find another card and its repeat leave a granted cable closed until a USB choice', async ({ page, baseURL }) => {
   test.setTimeout(100_000);
   const ring = await cable(page);
