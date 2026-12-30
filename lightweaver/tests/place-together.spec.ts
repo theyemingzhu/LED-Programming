@@ -81,18 +81,20 @@ const openMore = (panel: Locator) => panel.getByTestId('place-more').locator('su
 
 const controls = (card: ReturnType<typeof makeCard>) => card.requests.filter(request => request.path === '/api/control' && request.method === 'POST');
 
-test('coming to the front during startup uses one tab lookup before the independent group lookup', async ({ page }) => {
+async function checkStartupLookups(page: Page, atCommit: boolean) {
   const { cards } = await placeFixture(page, 'owner');
-  // Return as soon as the account's tabs appear, before the scheduled
-  // initial lookup. The next interval must run from this foreground check.
-  await page.addInitScript(() => {
+  await page.addInitScript(immediate => {
+    if (window !== top) return;
     const first = new MutationObserver(() => {
       if (document.querySelectorAll('.ct-tab[data-card]').length !== 3) return;
       first.disconnect();
-      setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 80);
+      const returnToStudio = () => document.dispatchEvent(new Event('visibilitychange'));
+      // A return can arrive in the same turn, before passive effects run.
+      if (immediate) returnToStudio();
+      else setTimeout(returnToStudio, 80);
     });
     first.observe(document, { subtree: true, childList: true });
-  });
+  }, atCommit);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const reads = () => cards.map(card => card.requests.filter(req => req.path === '/api/status').length);
   await expect(page.locator('.ct-tab[data-card][data-dot="on"]')).toHaveCount(3, { timeout: 30000 });
@@ -102,6 +104,15 @@ test('coming to the front during startup uses one tab lookup before the independ
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3);
   expect(reads()).toEqual([4, 4, 4]);
   expect(cards.map(card => controls(card).length)).toEqual([0, 0, 0]);
+  expect(cards.map(card => card.frames.length)).toEqual([0, 0, 0]);
+}
+
+test('coming to the front during startup uses one tab lookup before the independent group lookup', async ({ page }) => {
+  await checkStartupLookups(page, false);
+});
+
+test('coming to the front as the tabs appear replaces the scheduled lookup', async ({ page }) => {
+  await checkStartupLookups(page, true);
 });
 
 test('an owner sets a look, brightness and pause on three pieces together, and one missing piece does not stop the rest', async ({ page }) => {

@@ -105,7 +105,9 @@ function useOtherCards(cards, liveId, searchRows) {
   // Asked again when the list or the linked card changes: the card just left is
   // the one a person looks at next.
   const key = `${liveId}|${cards.map(card => `${card.id}@${hostsOf(withSearchHost(card, searchRows)).join(',')}`).join('|')}`;
-  useEffect(() => {
+  // Install the timer and listener with the visible tabs so a foreground
+  // event at first paint can cancel the new list's scheduled lookup.
+  useLayoutEffect(() => {
     setChecking(true);
     const first = setTimeout(look, 400);
     let timer = setInterval(look, CARD_LOOK_MS);
