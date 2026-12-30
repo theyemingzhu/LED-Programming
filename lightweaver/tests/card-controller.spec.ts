@@ -253,7 +253,7 @@ test('a copied window label cannot take a replacement stream back by changing ed
     await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
     await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
     await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
-    await expect(page.getByPlaceholder('Search patterns')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Search patterns', exact: true })).toBeVisible();
     const atReturn = card.frames.length;
     await expect.poll(() => card.frames.length).toBeGreaterThan(atReturn + 5);
     expect(changes().map(r => r.path)).toEqual(['/api/stream/lease', '/api/stream/lease']);
