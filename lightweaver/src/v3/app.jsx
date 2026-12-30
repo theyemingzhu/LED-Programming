@@ -128,7 +128,8 @@ import { runProjectSwitchSaveBarrier } from '../lib/projectSwitchSaveBarrier.js'
 import { matchingPickupRecords } from '../lib/cardPickup.js';
 import { CardActionsProvider, useCardActions } from './CardActionsProvider.jsx';
 import { DesignCard } from './DesignCard.jsx';
-import { CardPickup } from './CardPickup.jsx';
+import { CardPickup, saveCardBackupAfterInstall } from './CardPickup.jsx';
+import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { formatBrowserProjectSaveLabel } from '../lib/studioActionStatus.js';
 import {
   CARD_COMMISSIONING_CHANGED_EVENT,
@@ -725,6 +726,7 @@ function RoomSwitch({ view, navigate, openCard, readOnly = false }) {
         return (
           <button key={id} type="button" aria-label={label} title={label}
             aria-current={active ? 'page' : undefined}
+            data-editor-tab={active ? view : undefined}
             className={"room-switch-item" + (active ? " on" : "")}
             onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
             <span className="ico" aria-hidden="true">{ROOM_ICONS[id]}</span>
@@ -765,7 +767,8 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
   const item = ({ id, label, home }) => {
     const active = currentRoom === id;
     return (
-      <button key={id} aria-label={label} aria-current={active ? 'page' : undefined} className={"rail-item" + (active ? " active" : "")} onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
+      <button key={id} aria-label={label} aria-current={active ? 'page' : undefined} data-editor-tab={active ? view : undefined}
+        className={"rail-item" + (active ? " active" : "")} onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
         <span className="ico">{ROOM_ICONS[id]}</span><span className="lbl">{label}</span>
       </button>
     );
@@ -2388,7 +2391,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           .finally(() => noteCardCheckRelease());
         if (!stillOurs() || (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, snapshot.id, before))) return;
         noteCardAction(saveAction, 'storing', { cardId: before.cardId, projectId: snapshot.id, revision: prepared.config.projectRevision });
-        await syncRuntimePackageToCard({
+        const response = await syncRuntimePackageToCard({
           host,
           transport: cardLink.transport,
           runtimePackage: packageForCard,
@@ -2425,7 +2428,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             return returned;
           } },
         );
-        storedByCard(saveAction, verification.cardId, exactPrepared.config, returned?.bootId);
+        const layoutReport = storedByCard(saveAction, verification.cardId, exactPrepared.config, returned?.bootId);
         markProjectInstalled({
           generation: projectLifecycle.generation,
           revision: projectLifecycle.editedRevision,
@@ -2435,6 +2438,26 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           studioFingerprint,
           verified: true,
         });
+        // Playback and the editable layout are separate stores. A later pickup
+        // must find the exact layout we saved, including a return through Undo.
+        const previousStatus = cardLink.readiness;
+        const marker = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+        const current = () => cardSaveRef.current && !cardSwitchPending() && isProjectLifecycleMarkerCurrent(marker);
+        const editable = compSave?.recorded.length ? { ...snapshot, devices: { ...snapshot.devices,
+          standaloneController: { ...snapshot.devices.standaloneController, sequenceAssets: compSave.storedController.sequenceAssets },
+        } } : snapshot;
+        const backup = !current() || !before.bootId || previousStatus?.cardId !== before.cardId
+          || previousStatus?.bootId !== before.bootId || previousStatus?.projectId !== snapshot.id
+          || !returned?.bootId || returned.cardId !== before.cardId || returned.projectId !== snapshot.id
+          || (response.rebooting ? returned.bootId === before.bootId : returned.bootId !== before.bootId)
+          ? { ok: false, reason: 'card-changed' }
+          : await saveCardBackupAfterInstall({
+            layoutCheck: layoutReport?.check,
+            host, prepared: exactPrepared, previousStatus, session: cloudLibrary.session, project: editable,
+            verifiedBootId: returned.bootId,
+            sameBootSave: response.rebooting ? null : { link: cardLink, evidence: returned, current },
+          }).catch(() => ({ ok: false, reason: 'failed' }));
+        layoutReport?.finish(backup);
         if (compSave?.sentences.length) showCompSaveNotice(compSave.sentences);
       });
     } catch (error) {
@@ -2457,6 +2480,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     cardLink.host,
     cardStatus.host,
     cardLink,
+    cloudLibrary.session,
+    isProjectLifecycleMarkerCurrent,
     flushProjectAutosave,
     compiledWiring,
     markProjectInstalled,

@@ -4,7 +4,49 @@ import { readFileSync } from 'node:fs';
 import { getSharedCardLink, reduceCardLink } from './cardLink.js';
 import { canControlCard, controllerForCommand, getCardController, observeCardController, requestCardControl } from './cardController.js';
 import { getLightsDirector } from './lightsDirector.js';
-import { hasEditorInput, noteEditorRename, prepareEditorSave, takeEditorRename } from './editorControl.js';
+import { hasEditorInput, noteEditorRename, prepareEditorSave, registerEditorInput, takeEditorRename } from './editorControl.js';
+
+test('only a current editor tab can receive trusted Undo and Redo after switching pages', t => {
+  const id = 'lw-112233445567';
+  const target = { card: { id }, readiness: { cardId: id, bootId: 'first', projectId: 'wings' } };
+  t.mock.method(getSharedCardLink(), 'getState', () => target);
+  const director = getLightsDirector();
+  const previous = director.getFrontScreen();
+  const doc = globalThis.document;
+  const listeners = new Map();
+  const tab = { dataset: { editorTab: 'layout' } };
+  let dialog = false;
+  globalThis.document = { activeElement: tab, hidden: false, querySelector: () => dialog,
+    addEventListener(key, fn) { listeners.set(key, fn); }, removeEventListener() {} };
+  director.setFrontScreen('layout');
+  const clear = registerEditorInput('layout');
+  t.after(() => {
+    clear();
+    if (doc === undefined) delete globalThis.document;
+    else globalThis.document = doc;
+    director.setFrontScreen(previous);
+  });
+  const input = () => hasEditorInput(id, 'wings', 'layout');
+  const press = (props = {}) => {
+    listeners.get('keydown')({ type: 'keydown', target: tab, key: 'z', ctrlKey: true, isTrusted: true, ...props });
+    return input();
+  };
+  listeners.get('click')({ type: 'click', isTrusted: true, target: tab });
+  assert.equal(input(), false, 'passive page visit');
+  for (const props of [{ isTrusted: false }, { key: 'a' }, { ctrlKey: false }, { altKey: true },
+    { defaultPrevented: true }, { isComposing: true }, { target: { ...tab } }]) assert.equal(press(props), false);
+  dialog = true;
+  assert.equal(press(), false);
+  dialog = false;
+  director.setFrontScreen('pattern');
+  assert.equal(press(), false);
+  director.setFrontScreen('layout');
+  assert.equal(press(), true);
+  assert.equal(hasEditorInput(id, 'other', 'layout'), false);
+  target.readiness.bootId = 'second';
+  assert.equal(input(), false, 'an old shortcut must not survive a restart');
+  assert.equal(press({ key: 'y', ctrlKey: false, metaKey: true }), true);
+});
 
 test('a committed top-bar rename counts once under an existing editor grant and cannot start one', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
