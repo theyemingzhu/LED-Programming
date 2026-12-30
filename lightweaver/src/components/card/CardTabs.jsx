@@ -311,7 +311,7 @@ export function CardTabs({
   );
 
   return (
-    <div className="ct-bar" ref={boxRef} role="group" aria-label="Your cards" data-testid="card-tabs" data-tight-pair={tightPair || undefined}>
+    <div className="ct-bar" data-several={tabs.length > 1 ? 'true' : undefined} ref={boxRef} role="group" aria-label="Your cards" data-testid="card-tabs" data-tight-pair={tightPair || undefined}>
       {!live && !tabs.length && status.quiet && (
         <span className="ct-tab" data-dot={restoring ? 'busy' : 'off'}>
           <button type="button" className="ct-main" data-testid="card-link-status" data-lifecycle-state={lifecycle?.state || ''} data-needs-save="false"
