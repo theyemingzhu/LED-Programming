@@ -1282,7 +1282,7 @@ export function CardCommissioningPanel({
   const reconnectByIpForm = (
     <form className="card-commissioning-network" onSubmit={reconnectAtKnownIp}>
       <label htmlFor="commissioning-card-ip">If the card tab says its address cannot be found, enter the card’s current IP address.</label>
-      <input id="commissioning-card-ip" aria-label="Card IP address" type="text" inputMode="decimal" autoComplete="off" spellCheck="false" value={knownCardIp} onChange={event => setKnownCardIp(event.target.value)} placeholder="192.168.1.50" />
+      <input id="commissioning-card-ip" className="pm-input" aria-label="Card IP address" type="text" inputMode="decimal" autoComplete="off" spellCheck="false" value={knownCardIp} onChange={event => setKnownCardIp(event.target.value)} placeholder="192.168.1.50" />
       <button type="submit" className="btn" disabled={reconnecting}>Connect at this IP</button>
     </form>
   );
