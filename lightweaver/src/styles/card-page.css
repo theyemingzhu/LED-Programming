@@ -276,8 +276,9 @@
     color: var(--text-lo); font-size: var(--text-body); font-weight: 500;
     border-bottom: 2px solid transparent; transition: color .12s;
   }
+  /* The open tab is not bolder: a wider word would push the tab beside it. */
   .card-workspace-screen .card-page-tab:hover { color: var(--text-hi); }
-  .card-workspace-screen .card-page-tab.on { color: var(--text-hi); font-weight: 600; border-bottom-color: var(--action-edge); }
+  .card-workspace-screen .card-page-tab.on { color: var(--text-hi); border-bottom-color: var(--action-edge); }
   .card-workspace-screen .card-workspace-header.is-home h1 {
     flex: 0 1 auto; width: auto; min-width: 0; max-width: 28ch; margin: 0;
     padding: 0; display: inline-flex; align-items: center;
