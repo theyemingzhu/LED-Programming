@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { cardState } from './harness/cardStates';
@@ -733,6 +734,54 @@ test('one lost permission reply does not restart a healthy preview before its qu
   expect(writes()).toBe(2);
 });
 
+test('a partial frame receipt in Chromium distinguishes a deadline from Stop without changing the rejection', async ({ page }) => {
+  let requests = 0;
+  const server = createServer((_req, reply) => {
+    requests++;
+    reply.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
+    reply.write('{"ok":');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing loopback fixture');
+    // Use a static, script-free page served by the local test server. A
+    // fulfilled navigation has no loopback address space in Chromium.
+    await page.goto('/404.html');
+    const replies = await page.evaluate(async url => {
+      const { createTransportAuthority, CARD_TRANSPORTS } = await import('/src/lib/cardTransport.js');
+      const { frameTimeoutDetails } = await import('/src/lib/previewRequestTiming.js');
+      const results = [];
+      for (const stop of [false, true]) {
+        const controller = new AbortController();
+        const signal = stop ? controller.signal : AbortSignal.timeout(1500);
+        const authority = createTransportAuthority({
+          transport: CARD_TRANSPORTS.LOCAL, host: '127.0.0.1', status: { cardId: 'lw-preview', bootId: 'one' },
+          fetchImpl: async (_: string, init: RequestInit) => {
+            const response = await fetch(url, init);
+            if (stop) controller.abort();
+            return response;
+          },
+        });
+        try {
+          await authority.request('/api/stream/frame', { method: 'POST', signal });
+        } catch (error) {
+          results.push({ reason: signal.reason?.name, name: (error as Error).name, detail: frameTimeoutDetails(error) ?? null });
+        }
+      }
+      return results;
+    }, `http://127.0.0.1:${address.port}/partial`);
+    expect(requests).toBe(2);
+    expect(replies).toEqual([
+      { reason: 'TimeoutError', name: 'AbortError', detail: { afterHeaders: true, withStatus: false, withPermission: false } },
+      { reason: 'AbortError', name: 'AbortError', detail: null },
+    ]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {
   const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
   const quietMs = 12_000;
@@ -787,6 +836,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect(check.getByTestId('save-timing')).toContainText('Final preview');
   await expect(check.getByTestId('save-timing')).toContainText(/pauses? since selection · First at/);
   await expect(check.getByTestId('save-timing')).toContainText(/gaps? with a timeout · Longest gap/);
+  await expect(check.getByTestId('save-timing').getByText(/^[1-9]\d* frame timeouts? · 0 after headers/)).toBeVisible();
   await expect(check.getByTestId('save-timing')).toContainText(/\b[1-9]\d* long gap/);
   await expect(check.getByTestId('card-action-text')).not.toHaveValue(new RegExp(card.state.cardId));
   await expect(check.getByRole('button', { name: 'Clear recent check' })).toHaveCount(0);
@@ -798,6 +848,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('save-timing')).toContainText('Selection to verification');
   await expect(page.getByTestId('save-timing')).toContainText('Longest gap');
+  await expect(page.getByTestId('save-timing')).toContainText('overlapped a permission request');
   const recent = page.getByTestId('card-action-text');
   await expect(recent).toBeVisible();
   const receipts = (await recent.inputValue()).split('\n');

@@ -41,6 +41,7 @@ const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInt
   ? { pausedMs: ms } : {};
 const counterKeys = ['accepted', 'missed', 'timeouts', 'httpErrors', 'gaps'];
 const gapKeys = ['slowSends', 'lateStarts'];
+const frameTimeoutKeys = ['frameTimeouts', 'afterHeaders', 'withStatus', 'withPermission'];
 const isPause = reason => reason === 'frame-wait' || reason === 'renderer-wait';
 const bounded = n => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000;
 function timerDetails(reason, ms, counts, pauseCount) {
@@ -54,13 +55,16 @@ function timerDetails(reason, ms, counts, pauseCount) {
     && counts.slowSends + counts.lateStarts <= counts.gaps;
   const keys = measured ? [...counterKeys, ...gapKeys] : [...counterKeys];
   if (bounded(counts.timeoutGaps) && counts.timeoutGaps <= Math.min(counts.gaps, counts.timeouts)) keys.push('timeoutGaps');
+  if (bounded(counts.frameTimeouts) && counts.frameTimeouts > 0 && counts.frameTimeouts <= counts.timeouts
+    && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) keys.push(...frameTimeoutKeys);
   if (counts.gaps > 0 && bounded(counts.longestGapMs) && counts.longestGapMs >= 1500) keys.push('longestGapMs');
   return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps'].filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys]
+    .filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   // An earlier edit may have had a longer gap. If the new interval is
   // incomplete, omit its maximum instead of reporting a partial value.
@@ -83,6 +87,12 @@ export function frameCountText(counts) {
     measured && other > 0 && other + ' undetermined',
     gaps > 0 && counts.timeoutGaps != null && counts.timeoutGaps + (counts.timeoutGaps === 1 ? ' gap' : ' gaps') + ' with a timeout',
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
+}
+
+export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission }) {
+  return [frameTimeouts + (frameTimeouts === 1 ? ' frame timeout' : ' frame timeouts'),
+    afterHeaders + ' after headers', withStatus + ' overlapped a status check',
+    withPermission + ' overlapped a permission request'].join(' · ');
 }
 const layoutStages = {
   status: 'checking the installed project', permission: 'checking permission', list: 'listing copies',
@@ -385,6 +395,7 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
       timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
   if (timing?.pauseCount) lines.push(pauseText(timing));
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
+  if (timing?.counts?.frameTimeouts) lines.push(frameTimeoutText(timing.counts));
   const failure = frozen.at(-1);
   const first = restore([snapshot.firstIssue])[0];
   if (first && first.click !== failure?.click && issue(first)) {

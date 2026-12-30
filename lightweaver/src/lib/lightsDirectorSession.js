@@ -1,4 +1,5 @@
 import { createCardFrameStream } from './cardFrameStream.js';
+import { frameTimeoutDetails } from './previewRequestTiming.js';
 import { watchEditorStream } from './cardController.js';
 import { getActiveCardTransportAuthority } from './cardTransport.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
@@ -63,6 +64,7 @@ export function createLeanLightsSession({
   let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
   let slowSends = 0, lateStarts = 0;
   let timeoutGaps = 0, timeoutSinceDelivery = false;
+  let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0;
   let recentGaps = Object.freeze([]);
   let lastError = null;
   let restored = null;
@@ -188,8 +190,17 @@ export function createLeanLightsSession({
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
     missed++;
-    if (lastError.name === 'TimeoutError') { timeouts++; timeoutSinceDelivery = true; }
-    else if (lastError.reason === 'http-frame-failed') httpErrors++;
+    const detail = frameTimeoutDetails(lastError);
+    if (detail || lastError.name === 'TimeoutError') {
+      timeouts++;
+      timeoutSinceDelivery = true;
+      if (detail) {
+        frameTimeouts++;
+        if (detail.afterHeaders) afterHeaders++;
+        if (detail.withStatus) withStatus++;
+        if (detail.withPermission) withPermission++;
+      }
+    } else if (lastError.reason === 'http-frame-failed') httpErrors++;
     // A refused frame may mean another window holds the lease: ask the card.
     if (failing > 0 && lastError.reason === 'http-frame-failed') {
       // The transport already asked the card and was told another window holds it.
@@ -279,7 +290,8 @@ export function createLeanLightsSession({
     },
     // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
-      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps };
+      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
+        frameTimeouts, afterHeaders, withStatus, withPermission };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

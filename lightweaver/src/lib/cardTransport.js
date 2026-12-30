@@ -8,6 +8,7 @@ import {
   refreshExpectedCardFirmware,
 } from './cardIdentity.js';
 import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCardWrites } from './cardExactWrites.js';
+import { observePreviewRequest } from './previewRequestTiming.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
@@ -373,9 +374,12 @@ export function createTransportAuthority({
     const layoutCommit = exactWrite && init.method === 'POST' && controller?.holdLayoutCommit?.(init.body);
     const finish = controller?.holdActivation?.(init.body)
       || (controller && path === '/api/config' && init.method === 'POST' ? holdConfigCommand(controller) : null);
-    let outcome;
+    const observe = request.init.method !== 'POST' ? null
+      : path === '/api/stream/frame' ? observePreviewRequest('frame', immutableSnapshot)
+        : path === '/api/owner/capability' ? observePreviewRequest('permission', immutableSnapshot) : null;
+    let outcome, response, requestError;
     try {
-      const response = await doFetch(request.url, request.init);
+      response = await doFetch(request.url, request.init);
       if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
@@ -395,6 +399,7 @@ export function createTransportAuthority({
       outcome = result;
       return result;
     } catch (error) {
+      requestError = error;
       outcome = error;
       if (exactWrite && ['wrong-card', 'card-restarted'].includes(error.code)) {
         revoked = true;
@@ -404,6 +409,7 @@ export function createTransportAuthority({
       }
       throw error;
     } finally {
+      observe?.(requestError, !!response, request.init.signal);
       finish?.(outcome);
       if (layoutCommit) layoutCommit(outcome, liveLink());
     }
