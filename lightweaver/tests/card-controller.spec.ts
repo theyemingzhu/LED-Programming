@@ -101,7 +101,7 @@ async function press(page: Page, action: 'claim' | 'take' | 'release' | 'view') 
 
 async function pick(page: Page, name: string) {
   await dismiss(page);
-  await page.getByPlaceholder('Search patterns').fill(name);
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(name);
   await page.locator('.pmcard').first().click();
 }
 
@@ -201,7 +201,7 @@ test('a named stream in another browser survives ordinary navigation in the old 
     await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
     await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
     await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
-    await expect(page.getByPlaceholder('Search patterns')).toBeVisible();
+    await expect(page.getByPlaceholder(/^Search (\d+ )?patterns?$/)).toBeVisible();
     await page.screenshot({ path: info.outputPath('old-operator-return.png') });
     const atReturn = received();
     await expect.poll(() => changes().length > previous || received() >= atReturn + 6).toBe(true);

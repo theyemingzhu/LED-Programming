@@ -71,7 +71,7 @@ test('the swatches are a strict grid: same size, same gaps, rows that line up', 
       const rect = node.getBoundingClientRect();
       return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
     }));
-    const secondLabel = await page.getByTestId('pattern-group-label').nth(2).evaluate(node => node.getBoundingClientRect().y);
+    const secondLabel = await page.getByTestId('pattern-group-label').nth(1).evaluate(node => node.getBoundingClientRect().y);
     const chips = all.filter(chip => chip.y < secondLabel);
     expect(all.length).toBeGreaterThan(12);
     expect(chips.length).toBeGreaterThan(5);
@@ -90,12 +90,16 @@ test('the swatches are a strict grid: same size, same gaps, rows that line up', 
   }
 });
 
-test('the recent row is always there: the first use of a swatch moves nothing below it', async ({ page }) => {
+test('the recent row comes with the first swatch used, and moves nothing after that', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layer-row-l1').click();
   const recent = page.getByTestId('pattern-recent');
+  // An empty shelf takes no room (2026-12-30): it is there from the first use on.
+  await expect(recent).toHaveCount(0);
+  const ids = await page.locator('[data-testid="pattern-swatches"] > .ptn-swatch-none ~ .ptn-swatch').evaluateAll(nodes => nodes.slice(0, 2).map(node => (node as HTMLElement).dataset.swatchId!));
+  await page.getByTestId(`pattern-swatch-${ids[1]}`).click();
   await expect(recent).toHaveAttribute('aria-label', 'Recently used');
-  await expect(recent.locator('button')).toHaveCount(0);
+  await expect(recent.locator('button')).toHaveCount(1);
   await page.getByTestId('pattern-swatches').evaluate(node => { node.scrollTop = 0; });
   // The first swatch after "none": in view, so choosing it scrolls nothing.
   const firstId = (await page.locator('[data-testid="pattern-swatches"] > .ptn-swatch-none + .ptn-swatch').getAttribute('data-swatch-id'))!;
@@ -103,7 +107,7 @@ test('the recent row is always there: the first use of a swatch moves nothing be
   expect(before.recent.height).toBeGreaterThan(20);
   expect(before.none.y).toBeGreaterThan(before.recent.y + before.recent.height - 1);
   await page.getByTestId(`pattern-swatch-${firstId}`).click();
-  await expect(recent.locator('button')).toHaveCount(1);
+  await expect(recent.locator('button')).toHaveCount(2);
   await expect(page.getByTestId(`pattern-recent-${firstId}`)).toHaveAttribute('title', /^Recent: /);
   const after = { recent: await box(recent), none: await box(page.getByTestId('pattern-swatch-none')), fire: await box(page.getByTestId(`pattern-swatch-${firstId}`)) };
   expect(after.recent).toEqual(before.recent);

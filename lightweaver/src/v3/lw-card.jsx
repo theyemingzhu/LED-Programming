@@ -21,6 +21,7 @@ import { deriveStudioArrivalReadiness } from '../lib/studioArrivalReadiness.js';
 import { BoardManager, BoardManagerEntry } from '../components/card/BoardManager.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
 import { DeploymentCheckPanel } from '../components/card/DeploymentCheckPanel.jsx';
+import { LitPiece } from '../components/projects/LitPiece.jsx';
 import { ProductionScreen } from './lw-production.jsx';
 import { SettingsScreen } from './lw-settings.jsx';
 import { SetupScreen } from './lw-setup.jsx';
@@ -1804,7 +1805,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     <div className="screen card-workspace-screen">
       <div className="card-workspace">
         <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body is-page' : ''}`}>
-          <header hidden={showPlayback} className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
+          <header hidden={showPlayback} className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}${workshop ? ' is-workshop' : ''}`}>
             {/* Home has no kicker: the status module beneath the heading is
                 the card's own name-plate now, and "Lightweaver hardware" above
                 a 34px "Your Lightweaver" was two lines of orientation before
@@ -1900,7 +1901,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                 <h2 tabIndex={-1} ref={projectHeading}>Choose a project</h2>
                 {canContinue && (
                   <button className="btn primary" type="button" onClick={() => go('layout')} aria-labelledby="card-resume" aria-describedby="card-resume-detail">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+                    <LitPiece className="card-resume-piece" fallback={<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>} />
                     <span><strong id="card-resume">Continue {currentProject.name}</strong>
                       <small id="card-resume-detail">Pick up where you left off in Layout.</small>
                     </span>

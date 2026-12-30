@@ -70,14 +70,14 @@ test('filter chips narrow the swatches live and All brings them back', async ({ 
 test('Patterns search and filter read feel words', async ({ page }) => {
   await openFence(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  const count = page.locator('.pt-count');
-  const before = await count.textContent();
+  const search = page.getByRole('textbox', { name: 'Search patterns' });
+  const before = (await search.getAttribute('placeholder'))!;
   await page.getByRole('textbox', { name: 'Search patterns' }).fill('calm warm');
   await expect(page.locator('.pmcard').first()).toBeVisible();
-  await expect(count).not.toHaveText(before!);
+  await expect(search).not.toHaveAttribute('placeholder', before);
   await page.getByRole('textbox', { name: 'Search patterns' }).fill('');
   await page.getByTestId('patterns-feel-filter').click();
   await page.locator('[data-filter="motion:sparkle"]').click();
-  await expect(count).not.toHaveText(before!);
+  await expect(search).not.toHaveAttribute('placeholder', before);
   await page.screenshot({ path: 'test-results/patterns-filter.png' });
 });

@@ -11,4 +11,4 @@
 .la .wb-end.is-target { stroke: var(--live); }
 .la .wb-drag { stroke: var(--live); opacity: 0.8; fill: none; }
 
-.la .lw-status-bar .sb-hint { color: var(--live-ink); border-right: 0; }
+:is(.la, .sb-canvas) .lw-status-bar .sb-hint { color: var(--live-ink); border-right: 0; }

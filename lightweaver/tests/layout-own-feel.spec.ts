@@ -60,12 +60,16 @@ test('keyboard focus shows the same card', async ({ page }) => {
   await expect(page.getByTestId('swatch-card')).toBeVisible();
 });
 
-test('swatches sit under group labels, Recent first', async ({ page }) => {
+test('swatches sit under group labels, Recent first once one was used', async ({ page }) => {
   await open(page);
-  const labels = await page.getByTestId('pattern-group-label').allTextContents();
-  expect(labels[0]).toBe('Recent');
+  const label = page.getByTestId('pattern-group-label');
+  await expect(label.first()).toBeVisible();
+  await expect(label.filter({ hasText: 'Recent' })).toHaveCount(0); // nothing used yet: no empty row
+  await swatch(page, 'lava').click();
+  await expect(label.first()).toHaveText('Recent');
+  const labels = await label.allTextContents();
   expect(labels).toEqual(expect.arrayContaining(['Warm', 'Cool']));
-  await expect(swatch(page, 'lava')).toBeVisible();
+  await expect(swatch(page, 'lava').first()).toBeVisible();
 });
 
 test('nothing fades while the mouse is still, unless Lights down is chosen in the View menu', async ({ page }) => {

@@ -57,10 +57,10 @@
 .la-chip:hover, .la-chip:focus, .la-chip:focus-within { border-color: var(--border); }
 /* The readout opens above the chip, so the chip itself never changes size. */
 .la-chip-more-in { padding-bottom: var(--space-2); }
-.la-chip-more .la-overlay, .la .la-chip-more .la-overlay.tl, .la .la-chip-more .la-overlay.br { position: static; inset: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; text-align: left; pointer-events: auto; transition: none; }
+.la-chip-more .la-overlay, :is(.la, .sb-canvas) .la-chip-more .la-overlay.tl, :is(.la, .sb-canvas) .la-chip-more .la-overlay.br { position: static; inset: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; text-align: left; pointer-events: auto; transition: none; }
 .la-chip-more .la-overlay.br { padding-top: var(--space-1); }
 .la-chip-more .la-overlay > div { justify-content: space-between; gap: var(--space-4); }
-.la .la-chip-more .la-overlay.tl, .la .la-chip-more .la-overlay.br > div:not(.la-canvas-view-actions) { display: flex; }
+:is(.la, .sb-canvas) .la-chip-more .la-overlay.tl, :is(.la, .sb-canvas) .la-chip-more .la-overlay.br > div:not(.la-canvas-view-actions) { display: flex; }
 .la .la-overlay.la-fit-corner { right: var(--space-3); bottom: var(--space-3); }
 /* On a phone the panel already shows the totals and the corners stay clear for the fingers (as the old readouts did). */
 @media (max-width: 640px) { .la .la-chip { display: none; } }

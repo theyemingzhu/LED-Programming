@@ -145,7 +145,7 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await expect(edit).toBeFocused();
   await edit.fill('Ocean sample');
   await edit.press('Enter');
-  await page.getByPlaceholder('Search patterns').fill('Ocean');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('Ocean');
   await page.getByTestId('pattern-tile-ocean').click({ timeout: 7000 });
   const comp = page.getByTestId('comp-head-c2');
   const whole = page.getByTestId('comp-cell-c2-whole');

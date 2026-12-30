@@ -105,7 +105,7 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
     const choose = async (id: string) => {
       const before = card.frames.length;
       await cell.click();
-      await page.getByPlaceholder('Search patterns').fill(id);
+      await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(id);
       await page.getByTestId('pattern-tile-' + id).click();
       await expect(cell).toHaveAttribute('data-swatch-id', id);
       await expect.poll(() => card.frames.length, { timeout: 9000 }).toBeGreaterThan(before);
@@ -237,7 +237,7 @@ test('playing locked By GPIO after saving TEST opens the existing comp without m
   await page.getByTestId('comp-add').click();
   await second.getByRole('textbox').fill('TEST');
   await page.keyboard.press('Enter');
-  await page.getByPlaceholder('Search patterns').fill('forge');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('forge');
   await page.getByTestId('pattern-tile-forge').click();
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'forge');
   await page.locator('header').getByTestId('pattern-install-on-card').click();
@@ -268,7 +268,7 @@ test('quiet save reports from the saved composition press in All comps and the b
   await page.getByTestId('comp-add').click();
   await page.getByTestId('comp-head-c2').getByRole('textbox').fill('TEST');
   await page.keyboard.press('Enter');
-  await page.getByPlaceholder('Search patterns').fill('forge');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('forge');
   await page.getByTestId('pattern-tile-forge').click();
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'forge');
   await page.locator('header').getByTestId('pattern-install-on-card').click();
@@ -313,7 +313,7 @@ test('switching comps during a quiet wiring check saves only the latest choice a
   const choose = async (column: string, id: string) => {
     const cell = page.getByTestId(`comp-cell-${column}-whole`);
     await cell.click();
-    await page.getByPlaceholder('Search patterns').fill(id);
+    await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(id);
     const pressed = Date.now();
     await page.getByTestId('pattern-tile-' + id).click();
     await expect(cell).toHaveAttribute('data-swatch-id', id);
@@ -375,7 +375,7 @@ test('a separate comp says Live preview only and keeps the draft when the instal
   const posts = () => card.requests.filter(r => r.method === 'POST');
   const persistent = () => posts().filter(r => /^\/api\/(?:exact\/v1\/)?(config|projects|wiring|update|wifi|reboot)\b/.test(r.path));
   await cell.click();
-  await page.getByPlaceholder('Search patterns').fill('Ripple');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('Ripple');
   await page.getByTestId('pattern-tile-ripple').click();
   await expect(cell).toHaveAttribute('data-swatch-id', 'ripple');
   await expect.poll(() => card.frames.length, { timeout: 9_000 }).toBeGreaterThan(3);

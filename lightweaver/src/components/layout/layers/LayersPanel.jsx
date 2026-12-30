@@ -592,8 +592,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const pickedAny = liveLayerSel.length > 0 || selectedIds.size > 0;
   useEffect(() => {
     if (!pickedAny || !ownerLayout) return undefined;
-    const timer = window.setTimeout(() => panelRef.current?.querySelector('.lyr-row[aria-selected="true"], .lyr-row.is-selected')?.scrollIntoView?.({ block: 'nearest' }), 190);
-    return () => window.clearTimeout(timer);
+    // Once when the panels have mostly moved, and once when the last of them stands still.
+    const show = () => panelRef.current?.querySelector('.lyr-row[aria-selected="true"], .lyr-row.is-selected')?.scrollIntoView?.({ block: 'nearest' });
+    const timers = [190, 480].map(wait => window.setTimeout(show, wait));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [pickedAny]); // eslint-disable-line react-hooks/exhaustive-deps
   // A swipe down the eye or lock column never outlives the panel.
   useEffect(() => {

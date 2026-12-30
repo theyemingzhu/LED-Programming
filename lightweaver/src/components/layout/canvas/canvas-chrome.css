@@ -80,7 +80,7 @@
 .lw-artboard-edge { fill: none; stroke: var(--artboard-edge); vector-effect: non-scaling-stroke; stroke-width: var(--hair); }
 
 /* ── Status bar ──────────────────────────────────────────────────────── */
-.la .lw-status-bar {
+:is(.la, .sb-canvas) .lw-status-bar {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 13;
   display: flex; align-items: center; gap: 0;
   height: var(--lw-sb-h);
@@ -92,26 +92,26 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.la .lw-status-bar .sb-seg { display: inline-flex; align-items: center; block-size: 100%; padding: 0 var(--space-2); border-right: 1px solid var(--border-soft); }
-.la .lw-status-bar .sb-seg b { margin: 0 var(--space-1) 0 2px; color: var(--text-hi); font-weight: 500; }
-.la .lw-status-bar .sb-cursor { min-width: 15ch; }
-.la .lw-status-bar .sb-dim { color: var(--text-faint); }
-.la .lw-status-bar .sb-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-mid); border-right: 0; }
-.la .lw-status-bar .sb-grow { flex: 1 1 auto; }
-.la .lw-status-bar .lw-zoom-readout { height: var(--tag-h); min-width: 6ch; padding: 0 var(--space-1); font-size: var(--text-caption); }
-.la .lw-status-bar .la-chip {
+:is(.la, .sb-canvas) .lw-status-bar .sb-seg { display: inline-flex; align-items: center; block-size: 100%; padding: 0 var(--space-2); border-right: 1px solid var(--border-soft); }
+:is(.la, .sb-canvas) .lw-status-bar .sb-seg b { margin: 0 var(--space-1) 0 2px; color: var(--text-hi); font-weight: 500; }
+:is(.la, .sb-canvas) .lw-status-bar .sb-cursor { min-width: 15ch; }
+:is(.la, .sb-canvas) .lw-status-bar .sb-dim { color: var(--text-faint); }
+:is(.la, .sb-canvas) .lw-status-bar .sb-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-mid); border-right: 0; }
+:is(.la, .sb-canvas) .lw-status-bar .sb-grow { flex: 1 1 auto; }
+:is(.la, .sb-canvas) .lw-status-bar .lw-zoom-readout { height: var(--tag-h); min-width: 6ch; padding: 0 var(--space-1); font-size: var(--text-caption); }
+:is(.la, .sb-canvas) .lw-status-bar .la-chip {
   position: relative; left: auto; bottom: auto; max-width: none;
   border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none;
   font-family: var(--font-ui);
 }
-.la .lw-status-bar .la-chip-line { padding: 0 var(--space-2); }
-.la .lw-status-bar .la-chip-more { left: auto; right: 0; min-width: 200px; }
+:is(.la, .sb-canvas) .lw-status-bar .la-chip-line { padding: 0 var(--space-2); }
+:is(.la, .sb-canvas) .lw-status-bar .la-chip-more { left: auto; right: 0; min-width: 200px; }
 /* What floats on the canvas sits above the status bar, not under it. */
 .la .body.has-status-bar .la-overlay.la-fit-corner { bottom: calc(var(--lw-sb-h) + var(--space-2)); }
 .la .body.has-status-bar .la-canvas-note { bottom: calc(var(--lw-sb-h) + var(--space-3)); }
 .la .body.has-status-bar .la-symmetry-offer { bottom: calc(var(--lw-sb-h) + var(--space-4)); }
 .la .body.has-control-bar .la-show-panels { top: calc(var(--lw-cb-h) + var(--lw-ruler, 0px) + var(--space-2)); }
-.la .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }
+:is(.la, .sb-canvas) .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }
 
 /* Light step (top bar Light button, view only): the chips follow it too. */
 .la .body[data-led-level="low"] :is([data-strip-chips], [data-led-lights="chips"]) { filter: brightness(0.75); }
@@ -152,3 +152,13 @@ header.topbar :is(.tb-btn, .btn.la-icon-btn):not([aria-pressed="true"], .on, .is
 header.topbar :is(.tb-btn, .btn.la-icon-btn, .top-action):is(:hover, :focus-visible):not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); color: var(--text-hi); }
 header.topbar .la-zoom, header.topbar .la-zoom :is(button, .lw-zoom-readout) { background: transparent; border-color: transparent; }
 header.topbar .la-zoom button:hover:not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); }
+
+/* On the bottom bar of a computer (v3/app.jsx, .sb-canvas): no line of its own, and what matters least goes first when the cards need room. */
+.la .body.has-status-bar.status-in-footer { --lw-sb-h: 0px; }
+.sb-canvas .lw-status-bar { position: static; flex: 1 1 0; min-width: 0; height: auto; padding: 0; border: 0; background: none; }
+.sb-canvas .lw-status-bar .sb-zoom { border-left: 1px solid var(--border-soft); }
+.sb-canvas .lw-status-bar .sb-grow { flex: 1 1 0; }
+@container canvas-status (max-width: 460px) { .sb-canvas .lw-status-bar .sb-cursor { display: none; } }
+@container canvas-status (max-width: 300px) { .sb-canvas .lw-status-bar .sb-selection { display: none; } }
+@container canvas-status (max-width: 190px) { .sb-canvas .lw-status-bar .la-chip { display: none; } }
+@container canvas-status (max-width: 70px) { .sb-canvas .lw-status-bar { display: none; } }

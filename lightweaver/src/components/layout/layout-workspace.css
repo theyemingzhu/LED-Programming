@@ -466,7 +466,7 @@
 
 /* The header slot, and what sits in it. The wrapper carries the same classes
    as the old toolbar so every rule that styles those controls still applies. */
-.top-tools { display: flex; align-items: center; flex: none; margin-inline-start: auto; }
+.top-tools { display: flex; align-items: center; flex: none; }
 .top-tools:empty { display: none; }
 .la.la--header.toolbar.la-workspace-toolbar {
   display: flex;

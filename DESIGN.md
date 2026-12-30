@@ -49,6 +49,8 @@ Colors: background oklch(0.148 0.008 85), canvas oklch(0.115 0.005 85), accent o
 Fonts: one family, Hanken Grotesk, with tabular numbers for every reading. JetBrains Mono is only for real code (`--font-code`). Both self-hosted from public/fonts so the card page works offline.
 
 Shared pieces, used by every section including the phone player: one mark (`components/ui/BrandMark.jsx`), one way back (`.lw-back`), one slider (`input[type=range].lw`), one menu arrow, checkbox and disabled button (all in `lightweaver/src/v3/v3-styles.css`). Green means selected or an action, amber means live. No capitals or wide letter spacing for decoration.
+One frame on every page of a computer: the search box at one place in the top bar (`--bar-after-crumb`), a second row of `--control-bar-h` on `--bg-panel`, panel title bars of `--dock-bar-h`, the right panel 320 px against the window edge, one status line at the bottom that also carries Layout's zoom, pointer, selection and counts. A page change moves only what is inside. `tests/shared-frame.spec.ts` holds it.
+
 Spacing: 4 / 8 / 12 / 16 / 24 / 32 / 48
 Radius: sm 2px, md 3px, lg 5px; pills and circles stay round
 Don't:

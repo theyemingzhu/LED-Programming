@@ -19,6 +19,7 @@ import { PiecePage } from '../pieces/PiecePage.jsx';
 import { requestSignIn } from '../projects/SignInDialog.jsx';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
 import { PasswordlessSignIn } from '../projects/PasswordlessSignIn.jsx';
+import { LitPiece } from '../projects/LitPiece.jsx';
 import { HomePeoplePage } from './HomePeoplePage.jsx';
 import { HomeCardsPage } from './HomeCardsPage.jsx';
 import { HomeNav } from './HomeNav.jsx';
@@ -546,6 +547,7 @@ export function HomeScreen({
         {libraryFirst && pageBody}
 
         {!pieceArtwork && <div className="home-open-now">
+          <LitPiece className="home-open-now-piece"/>
           <div className="home-open-now-info" data-testid="projects-current">
             <span className="home-kicker">Open now</span>
             <div className="home-open-now-name">

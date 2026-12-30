@@ -94,6 +94,9 @@
   gap: var(--space-2); margin-bottom: var(--space-3); padding-block: var(--space-2);
 }
 .card-settings-heading h2 { margin: 0; font-size: var(--text-title); }
+/* The open piece, playing, on the button that goes back to it. */
+.card-resume-piece { flex: none; width: 88px; aspect-ratio: 1; margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2)); border-radius: var(--r-md); background: color-mix(in oklch, black 92%, white); overflow: hidden; }
+
 @media (max-width: 640px), (height <= 680px) {
   .card-project-start { gap: var(--space-2); }
   .card-workspace-screen .card-project-start .btn { padding: var(--space-3); }
@@ -214,7 +217,7 @@
 
 @media (min-width: 901px) {
   .card-workspace-screen .card-workspace-body.is-page {
-    padding: 0; overflow-y: auto; background: var(--bg-canvas);
+    padding: 0; overflow-y: auto; background: var(--bg-app);
   }
   .card-workspace-screen .card-workspace-body.is-page > .card-page-canvas {
     width: 100%; max-width: none; margin: 0;
@@ -253,16 +256,16 @@
     display: block; align-self: center;
   }
   .card-workspace-screen .card-workspace-body.is-page .sh-steps[data-current="card"] .btn { grid-column: 1 / -1; }
-  .card-workspace-screen .card-workspace-body.is-page .first-run-guide { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: var(--space-3); }
+  .card-workspace-screen .card-workspace-body.is-page .first-run-guide { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0 0 var(--space-3); }
 
   /* ── page bar ── */
   .card-workspace-screen .card-workspace-header.is-home {
     grid-column: 1 / -1; grid-row: 1; justify-self: stretch; width: 100% !important; max-width: none !important;
     position: relative; z-index: 3;
     display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3);
-    margin: 0 !important; padding: var(--space-1) var(--space-3);
-    min-height: calc(var(--control-h) + var(--space-2));
-    background: var(--bg-elev); border-bottom: 1px solid var(--border-hair);
+    margin: 0 !important; padding: 0 var(--space-3);
+    height: var(--control-bar-h); min-height: 0;
+    background: var(--bg-panel); border-bottom: 1px solid var(--border-soft);
     min-width: 0;
   }
   .card-workspace-screen .card-workspace-header .card-page-tabs {
@@ -273,13 +276,13 @@
     color: var(--text-lo); font-size: var(--text-body); font-weight: 500;
     border-bottom: 2px solid transparent; transition: color .12s;
   }
+  /* The open tab is not bolder: a wider word would push the tab beside it. */
   .card-workspace-screen .card-page-tab:hover { color: var(--text-hi); }
-  .card-workspace-screen .card-page-tab.on { color: var(--text-hi); font-weight: 600; border-bottom-color: var(--action-edge); }
+  .card-workspace-screen .card-page-tab.on { color: var(--text-hi); border-bottom-color: var(--action-edge); }
   .card-workspace-screen .card-workspace-header.is-home h1 {
     flex: 0 1 auto; width: auto; min-width: 0; max-width: 28ch; margin: 0;
-    padding: 0 var(--space-2); min-height: var(--control-h-sm); display: inline-flex; align-items: center;
-    background: var(--bg-canvas); border: 1px solid var(--border-soft); border-radius: var(--r-sm);
-    font-size: var(--text-small); font-weight: 500; letter-spacing: 0;
+    padding: 0; display: inline-flex; align-items: center;
+    font-size: var(--text-small); font-weight: 600; letter-spacing: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .card-workspace-screen .card-workspace-header.is-home .card-workspace-playing { display: none; }
@@ -288,18 +291,24 @@
     min-height: var(--control-h-sm); padding: 0 var(--space-1); border-color: transparent; background: transparent; border-radius: var(--r-sm);
   }
   .card-workspace-screen .card-workspace-header.is-home .card-tools-nav { margin: 0 0 0 auto; flex: 0 0 auto; gap: var(--space-1); }
-  .card-workspace-screen .card-workspace-header.is-home .lw-icon-btn { min-width: var(--control-h-sm); min-height: var(--control-h-sm); }
-  /* Batch production keeps its own sub-page header; the tabs sit at its start. */
-  .card-workspace-screen .card-workspace-header.is-sub .card-page-tabs {
-    display: inline-flex; gap: var(--space-3); margin-right: var(--space-3);
+  .card-workspace-screen .card-workspace-header.is-home .lw-icon-btn { width: var(--control-h-sm); min-width: 0; height: var(--mode-row-h); min-height: 0; }
+  /* Workshop: the same bar with the tabs in the same place, so only what is under it changes. */
+  .card-workspace-screen .card-workspace-body:has(> .is-workshop) { padding: 0 0 var(--space-6); }
+  .card-workspace-screen .card-workspace-body > .card-workspace-header.is-sub.is-workshop ~ * { width: min(66rem, 100% - var(--space-8)); }
+  .card-workspace-screen .card-workspace-body > .card-workspace-header.is-sub.is-workshop {
+    width: 100%; max-width: none; margin: 0 0 var(--space-3); padding: 0 var(--space-3);
+    flex-wrap: nowrap; gap: var(--space-3); height: var(--control-bar-h); min-height: 0; box-sizing: border-box;
+    background: var(--bg-panel); border-bottom: 1px solid var(--border-soft);
   }
+  .card-workspace-screen .card-workspace-header.is-workshop h1 { font-size: var(--text-small); font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+  .card-workspace-screen .card-workspace-header.is-workshop .card-workspace-back { min-height: 0; height: var(--mode-row-h); font-size: var(--text-small); }
 
   /* ── panel heads, the way Layout's dock draws them ── */
   .card-workspace-screen .card-workspace-body.is-page .lw-mod {
     margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible;
   }
   .card-workspace-screen .card-workspace-body.is-page .lw-mod-head {
-    padding: var(--space-1) var(--space-3); min-height: var(--control-h-sm);
+    padding: 0 var(--space-3); min-height: var(--dock-bar-h);
     background: var(--bg-elev-2); border-bottom: 1px solid var(--border-hair);
   }
   .card-workspace-screen .card-workspace-body.is-page .lw-mod-head .t {

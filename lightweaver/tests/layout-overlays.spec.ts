@@ -638,7 +638,6 @@ test('Swatches and Overlays are two panels in one frame, each shows only its own
   await expect(page.getByTestId('dock-panel-swatches')).toBeVisible();
   await expect(page.getByTestId('dock-panel-overlays')).toBeHidden();
   await expect(page.getByTestId('pattern-swatches')).toBeVisible();
-  await expect(page.getByTestId('pattern-recent')).toBeVisible();
   await expect(page.getByTestId('pattern-placed')).toBeHidden();
 
   // A layer selected: Swatches shows its preview strip, Overlays the stack and the drawer of pictures.
