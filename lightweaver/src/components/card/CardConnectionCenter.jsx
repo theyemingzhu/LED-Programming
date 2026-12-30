@@ -63,6 +63,7 @@ export function CardConnectionCenter({
   // flow with setup-network evidence, so the owner lands directly on the
   // "join the card's setup network" steps instead of the triage choices.
   connectIntent = '',
+  usbProblem = '',
   selectedPort,
   link,
   lifecycle = null,
@@ -1005,9 +1006,10 @@ export function CardConnectionCenter({
 
       {showDirectConnect && (
         <div className="card-windowless-connect" data-testid="windowless-card-connect">
+          {firstRunConnect && usbProblem && <p role="alert">{usbProblem}</p>}
           {intro && firstRunConnect ? (
             <>
-              {connectIntent === 'first-find' && <p role="status">Studio couldn’t verify a card over USB.</p>}
+              {connectIntent === 'first-find' && !usbProblem && <p role="status">Studio couldn’t verify a card over USB.</p>}
               <p>{capabilities.canWebSerialInstall
                 ? `New card? Check the firmware first. ${USB_SOCKET_HINT}`
                 : 'For USB setup, use Chrome or Edge on a computer. You can connect over Wi-Fi here.'}</p>

@@ -1370,6 +1370,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     if (!firstFindAvailable || !home || !freshWorkspace || pairingInDialog) {
       cancelFirstFind();
       setFirstFindIssue(null);
+      setChooseFirstPort(false);
     }
     return () => { firstFind.current?.abort(); firstFind.current = null; };
   }, [firstFindAvailable, home, freshWorkspace, pairingInDialog]);
@@ -1410,7 +1411,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     setFirstCable(null);
     setUsbCheck(null);
     const outcome = await findFirstCardOverUsb({
-      choose, retryStation, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
+      choose, retryStation, signal: controller.signal, chooseAnother: choose && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
       onVerifiedCable: proof => { if (firstFind.current === controller) setFirstCable(proof); },
       onNetworkQuestion: () => { if (firstFind.current === controller) setFindStage('network'); },
@@ -1421,9 +1422,12 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     setFindStage('');
     // Only a completed read can hand a port to the connection panel.
     if (outcome === 'options') onFirstFindSelection?.(selectedPort);
-    // The full Start here guide also has Find my card. Keep a late Wi-Fi
-    // reply (or a mismatch on recheck) here, without opening USB setup.
-    if (!focused && outcome === 'options' && issue && (retryStation || (choose && showingFind && readFirstUsbStation()))) {
+    // Keep the reason beside the full guide's Find button too. A failed
+    // read isn't a request for setup, and its next choice must skip the
+    // failed grant. Only the welcome screen offers inline inspection.
+    if (!focused && outcome === 'options' && issue
+      && (retryStation || (choose && showingFind && (issue.choosePort || readFirstUsbStation())))) {
+      setChooseFirstPort(Boolean(issue.choosePort));
       setFirstFindIssue(issue);
       return;
     }
@@ -1434,7 +1438,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       if (issue && (!issue.showOptions || inlineInspection)) return;
     }
     if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
-    else if (outcome === 'options') onOpenInstallerConnection?.(focused ? 'first-find' : undefined);
+    else if (outcome === 'options') onOpenInstallerConnection?.(focused ? 'first-find' : undefined, issue?.message);
   };
   const cardRoute = typeof window !== 'undefined'
     ? new URLSearchParams(window.location.hash.slice(1))
@@ -1536,7 +1540,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     <PublicWorkerStart
       onStartLayout={() => { cancelFirstFind(); go('layout'); }}
       onOpenProjects={source => { cancelFirstFind(); onOpenProjects(source); }}
-      onSetUpCard={wifiOnly || choices.length ? null : focused ? openFirstCardOptions : () => findStarter(false)}
+      onSetUpCard={wifiOnly || choices.length ? null : focused ? openFirstCardOptions
+        : chooseFirstPort ? () => onOpenInstallerConnection?.(undefined, firstFindIssue?.message) : () => findStarter(false)}
       checking={checkingCable}
       showingFind={focused || showingFind}
       focused={focused}
@@ -1644,7 +1649,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
         onOpenLocalHandoff={onOpenLocalHandoff}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable}
           networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind}
-          wifiCheck={{ station: retryStation, problem: firstFindIssue, retry: () => findStarter(false, retryStation) }}
+          wifiCheck={{ station: retryStation, problem: firstFindIssue, choosePort: chooseFirstPort, retry: () => findStarter(false, retryStation) }}
           connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         findAnother={findAnother}
         firstCable={(firstCableId || usbCheck) && {

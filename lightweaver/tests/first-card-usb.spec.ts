@@ -378,6 +378,123 @@ for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-
   });
 }
 
+for (const [entry, granted] of [['card', true], ['card', false], ['welcome', true]] as const) {
+  test((entry === 'card' ? 'full Start here' : 'Welcome') + ' explains a busy ' + (granted ? 'remembered' : 'chosen') + ' cable and lets me choose a different one', async ({ page }, testInfo) => {
+    if (!granted) await page.setViewportSize({ width: 390, height: 650 });
+    const card = await firstStart(page, granted, 'boot-matrix-1', entry);
+    await page.evaluate(granted => {
+      const serial = (navigator as any).serial;
+      const choose = serial.requestPort;
+      const busy = {
+        getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+        open: async () => {
+          (window as any).__busyOpens++;
+          throw new DOMException('Device busy', 'NetworkError');
+        },
+      };
+      (window as any).__busyOpens = 0;
+      serial.getPorts = async () => granted || (window as any).__busyOpens ? [busy] : [];
+      serial.requestPort = async () => {
+        const good = await choose();
+        return (window as any).__busyOpens ? good : busy;
+      };
+    }, granted);
+    const find = page.getByTestId('first-run-card-door');
+    await find.focus();
+    await page.keyboard.down('Enter');
+    const problem = page.getByTestId('first-run-usb-problem');
+    await expect(problem).toContainText('Close any other serial connection', { timeout: 6000 });
+    await expect(problem).toBeInViewport();
+    await expect(find).toHaveAccessibleName('Choose USB port');
+    await expect(page.getByRole('button', { name: 'Inspect card over USB' })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('busy.png') });
+    // A key held through the failed open must not choose a second device.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await page.evaluate(() => (window as any).__firstUsb.chooser)).toBe(granted ? 0 : 1);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(card.requests).toEqual([]);
+    if (granted) await find.press('Enter');
+    else await find.click();
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+    await expect(problem).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__busyOpens)).toBe(1);
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: granted ? 1 : 2, opens: 1, closes: 1, commands: ['hello'] });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    await finishHostedCheck(page, card);
+  });
+}
+
+for (const fault of ['no reply', 'incomplete reply', 'cancelled picker'] as const) {
+  test('full Start here distinguishes ' + fault + ' without an automatic inspection', async ({ page }, testInfo) => {
+    const card = await firstStart(page, false, 'boot-matrix-1', 'card');
+    await page.evaluate(fault => {
+      const serial = (navigator as any).serial;
+      if (fault === 'no reply') (window as any).__silentFirstCable = true;
+      if (fault === 'incomplete reply') (window as any).__replaceUsbHello = { buildNumber: null };
+      if (fault === 'cancelled picker') serial.requestPort = async () => {
+        (window as any).__firstUsb.chooser++;
+        throw new DOMException('Cancelled', 'NotFoundError');
+      };
+    }, fault);
+    const find = page.getByTestId('first-run-card-door');
+    await find.click();
+    const problem = page.getByTestId('first-run-usb-problem');
+    await expect.poll(() => page.evaluate(() => (window as any).__firstUsb.chooser)).toBe(1);
+    if (fault === 'cancelled picker') {
+      await expect(find).toHaveAccessibleName('Find my card');
+      await expect(problem).toHaveCount(0);
+    } else {
+      await expect(problem).toContainText(fault === 'no reply' ? /No reply over USB.*Inspection may restart/ : /repl(ied|y)|answered/i, { timeout: 8000 });
+      if (fault === 'incomplete reply') await expect(problem).not.toContainText(/No reply|silent|restart/i);
+      await expect(find).toHaveAccessibleName('Choose USB port');
+    }
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('outcome.png') });
+    if (fault === 'no reply') {
+      await page.getByTestId('setup-connect-card').click();
+      await expect(page.getByRole('dialog').getByRole('button', { name: 'Inspect card over USB' })).toBeVisible();
+      await expect(page.getByRole('dialog')).toContainText('Inspection may restart the card', { timeout: 2000 });
+    }
+    const log = await page.evaluate(() => (window as any).__firstUsb);
+    expect(log.opens).toBe(fault === 'cancelled picker' ? 0 : 1);
+    expect(log.closes).toBe(log.opens);
+    if (fault === 'no reply') expect(log.commands).toEqual(['hello', 'hello']);
+    expect(log.commands.every((command: string) => command === 'hello')).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(card.requests).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
+test('full Start here carries a failed grant into deliberate setup only for that attempt', async ({ page }, testInfo) => {
+  const card = await firstStart(page, true, 'boot-matrix-1', 'card');
+  await page.evaluate(async () => {
+    const serial = (navigator as any).serial;
+    const [busy] = await serial.getPorts();
+    busy.open = async () => {
+      (window as any).__firstUsb.opens++;
+      throw new DOMException('Device busy', 'NetworkError');
+    };
+  });
+  const setup = page.getByTestId('setup-connect-card');
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  await setup.click();
+  await expect(dialog).toContainText('Close any other serial connection', { timeout: 5000 });
+  await page.screenshot({ path: testInfo.outputPath('setup-busy.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => { (navigator as any).serial.getPorts = async () => []; });
+  await setup.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('Close any other serial connection');
+  // Opening an idle CH340 can retry once in the native driver, before any hello.
+  expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 0, opens: 2, closes: 0, commands: [] });
+  expect(card.requests).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
 test('first Find holds a changed same-boot project until a fresh USB choice agrees', async ({ page }) => {
   const card = await firstStart(page, false, 'boot-matrix-1', 'welcome');
   const opened = card.state.bootId;
@@ -1582,6 +1699,7 @@ test('a restart between USB and Wi-Fi offers recovery without pairing a stale ca
   await firstStart(page, true, 'previous-boot');
   await page.getByTestId('first-run-card-door').click();
   await expect(page.getByRole('button', { name: 'Inspect card over USB' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('The card restarted while connecting');
   expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });

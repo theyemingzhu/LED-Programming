@@ -1276,7 +1276,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // The connect intent the panel was opened FOR (openCardFlow's connect-panel
   // event detail). '' for every other way in — footer chip, bridge results —
   // so the panel only pre-selects a flow when a resolver actually asked for it.
-  const [connectPanelIntent, setConnectPanelIntent] = useState('');
+  // Keep the explanation scoped to the opening that produced it. A later
+  // status-bar or setup action must not inherit a previous cable error.
+  const [connectPanel, setConnectPanel] = useState({ intent: '' });
   // A constraint on inspection, never permission to start one. The status
   // bar and the setup screen must respect the very same port selection.
   const [firstFindPort, setFirstFindPort] = useState(undefined);
@@ -2165,17 +2167,18 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     routeStore.replace(setupTaskRoute(nextTask));
   }, [cardLifecycle, cardLink, flushProjectAutosave, routeStore, serializeProject]);
   const openConnectionCenter = useCallback(() => {
-    setConnectPanelIntent('');
+    setConnectPanel({ intent: '' });
     setConnectionCenterOpen(true);
   }, []);
-  const openInstallerConnection = useCallback(source => {
+  const openInstallerConnection = useCallback((source, usbProblem = '') => {
     connectCloseArmedRef.current = false;
     setCardControlOpen(false);
-    setConnectPanelIntent(source === 'first-card' || source === 'first-find' ? source : 'installer');
+    const intent = source === 'first-card' || source === 'first-find' ? source : 'installer';
+    setConnectPanel({ intent, usbProblem });
     setConnectionCenterOpen(true);
   }, []);
   const closeConnectionCenter = useCallback(() => {
-    setConnectPanelIntent('');
+    setConnectPanel({ intent: '' });
     setConnectionCenterOpen(false);
   }, []);
   // Intent-completion close (phase 5). "Established" for this purpose is a
@@ -2206,7 +2209,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         return;
       }
       setCardControlOpen(false);
-      setConnectPanelIntent(String(event?.detail?.connectIntent || ''));
+      setConnectPanel({ intent: String(event?.detail?.connectIntent || '') });
       setConnectionCenterOpen(true);
       // A panel opened FOR connecting (the event always carries a connect
       // intent) closes itself when the link becomes established while open,
@@ -2223,7 +2226,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       connectCloseArmedRef.current = false;
       // The intent belongs to one opening. Clearing it on close keeps a later
       // footer-chip or drawer open from replaying a stale pre-selection.
-      setConnectPanelIntent('');
+      setConnectPanel({ intent: '' });
       return;
     }
     // Only a transition observed while open completes the intent. A pair or
@@ -2642,7 +2645,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   }, []);
   const manageCardsFromCardControl = useCallback(() => {
     reconnectFromCardControl();
-    setConnectPanelIntent('manage-cards');
+    setConnectPanel({ intent: 'manage-cards' });
   }, [reconnectFromCardControl]);
   const summaryCardId = cardLink.card?.id || cardLink.readiness?.cardId || '';
   useEffect(() => {
@@ -4169,7 +4172,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         open={connectionCenterOpen}
         startupUsbChoice={startupUsbChoice}
         clearStartupUsbChoice={setStartupUsbChoice}
-        connectIntent={connectPanelIntent}
+        connectIntent={connectPanel.intent}
+        usbProblem={connectPanel.usbProblem}
         selectedPort={firstFindPort}
         link={cardLink}
         lifecycle={cardLifecycle}
