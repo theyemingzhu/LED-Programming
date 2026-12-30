@@ -9,6 +9,7 @@ import { useFollow } from '../../lib/followState.js';
 import { getSharedCardLink } from '../../lib/cardLink.js';
 import { useDismiss, usePlaceAbove } from './useBarPopover.js';
 import { ControllerRow, useControllerRows } from './ControllerRows.jsx';
+import { CardCheckDialog } from './CardActionTrail.jsx';
 
 const words = { owned: 'In control', other: 'Viewing', view: 'Draft', free: 'Control', busy: 'Busy', checking: 'Checking' };
 
@@ -37,10 +38,15 @@ function FrameTimes({ id, status, grantedAt }) {
 
 export function ControllerMenu(props) {
   const [reviewing, setReviewing] = useState(false);
-  return <ControllerPanel key={cardControlBinding(props.link)} {...props} reopen={reviewing} onReview={setReviewing} />;
+  const [showCheck, setShowCheck] = useState(false);
+  return <>
+    <ControllerPanel key={cardControlBinding(props.link)} {...props} reopen={reviewing} onReview={setReviewing}
+      onCheck={() => setShowCheck(true)} />
+    {showCheck && <CardCheckDialog link={props.link} onClose={() => setShowCheck(false)} />}
+  </>;
 }
 
-function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview }) {
+function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview, onCheck }) {
   const id = link?.card?.id || '';
   const get = () => getCardController(id);
   const control = useSyncExternalStore(subscribeCardControllers, get, get);
@@ -115,6 +121,8 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview }
             <strong data-testid="controller-owner" aria-live="polite">{owner}</strong>
             {owned && <FrameTimes id={id} status={link.readiness} grantedAt={control.lastActionAt} />}
           </ControllerRow>}
+          {id && currentScreen() === 'Layout' && <button type="button" className="cs-link"
+            onClick={() => { close(true); onCheck(); }}>Recent check</button>}
           {id && control.localOnly && <div>This browser only. Other computers can still control this card.</div>}
           <label className="ct-head">My label
             <input value={label} maxLength={48} data-testid="controller-label" onChange={event => setLabel(event.target.value)}

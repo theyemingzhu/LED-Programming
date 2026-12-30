@@ -59,7 +59,7 @@ export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, n
   // live session can prove this is a short delay after a confirmed frame.
   // Exclude the entire gap, including time before the warning appeared.
   if (state === 'reconnecting') {
-    if (!due || waiting || source !== 'patterns' || who !== source || !same?.stream
+    if (!due || waiting || (scope.screen !== 'pattern' && scope.screen !== 'layout') || who !== source || !same?.stream
       || delivery?.stream !== same.stream || delivery.delivered !== false
       || !(delivery.ageMs > 0 && delivery.ageMs <= MAX_FRAME_GAP_MS)) return null;
     if (paused) return gap && same.lastFrameAt === delivery.ackAt ? same : null;

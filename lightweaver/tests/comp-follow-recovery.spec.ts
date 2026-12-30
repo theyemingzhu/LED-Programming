@@ -818,6 +818,78 @@ test('Undo on the selected Layout tab returns both playback and the editable cop
   expect(writes()).toHaveLength(3);
 });
 
+test('Layout Undo keeps the elapsed quiet time across a brief frame gap and explains the wait', async ({ page }, info) => {
+  const { card, follows, status, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const posts = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
+  const writes = () => posts('/api/config');
+  const copies = posts('/api/projects/commit').length;
+  const wiring = posts('/api/wiring/activate').length;
+  const before = card.state.bootId;
+  const projectId = card.state.projectId;
+  expect(writes()).toHaveLength(1);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  const unfold = page.getByRole('button', { name: 'Unfold the Comps sheet' });
+  if (await unfold.isVisible()) await unfold.click();
+  await follows();
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  await whole.click();
+  await expect(whole).toHaveAttribute('data-swatch-id', 'plasma');
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 12_000; });
+  await page.getByTestId('pattern-swatch-fire').click();
+  await expect(whole).toHaveAttribute('data-swatch-id', 'fire');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'plasma');
+  await follows();
+  await page.waitForTimeout(9_500);
+  delayFrames(true);
+  const start = Date.now();
+  try {
+    await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
+    await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - start)));
+    expect(writes()).toHaveLength(1);
+  } finally { delayFrames(false); }
+  const released = Date.now();
+  const count = card.frames.length;
+  await follows();
+  await expect.poll(() => card.frames.length).toBeGreaterThan(count + 1);
+  await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
+  expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);
+  expect(writes()[1].exact).toEqual({ cardId: TREE_ID, bootId: before });
+  const saved = writes()[1].body as any;
+  expect(saved.piece.id).toBe(projectId);
+  expect(saved.startupPatternId).toBe('lightweaver-section-layout');
+  expect(saved.zones).toEqual([
+    expect.objectContaining({ id: 'layer-whole', patternId: 'plasma', ranges: [{ start: 0, count: 48 }] }),
+  ]);
+  await expect.poll(() => posts('/api/projects/commit').length, { timeout: 30_000 }).toBe(copies + 1);
+  expect(card.state.bootId).not.toBe(before);
+  expect(posts('/api/projects/commit')[copies].exact).toEqual({ cardId: TREE_ID, bootId: card.state.bootId });
+  await expect.poll(() => {
+    if (!card.state.projectStore) return null;
+    const { project } = JSON.parse(card.state.projectStore.text);
+    const groupings = project.layout.groupings;
+    const group = groupings.groupings.find((g: { id: string }) => g.id === groupings.activeId);
+    const view = columnView(groupings, group.id, activeColumnId(group));
+    return [project.id, project.backup.kind, view.columnName, view.whole?.look?.swatchId];
+  }).toEqual([projectId, 'layout-only', 'TEST', 'plasma']);
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', card.state.cardId);
+  await page.getByTestId('controller-menu').click();
+  await page.getByTestId('controller-panel').getByRole('button', { name: 'Recent check' }).click({ timeout: 3_000 });
+  const report = page.getByTestId('save-timing');
+  await expect(report).toContainText('Layout edit to verification');
+  await expect(report).toContainText('Final preview');
+  await expect(report).toContainText('Paused');
+  await expect(report).not.toContainText('First frame');
+  const history = page.getByTestId('card-action-text');
+  await expect(history).toHaveValue(/Save paused while waiting for a frame to reach the card/);
+  await expect(history).toHaveValue(/Save countdown resumed after the frame arrived/);
+  await page.screenshot({ path: info.outputPath('layout-undo-save.png') });
+  expect(writes()).toHaveLength(2);
+  expect(posts('/api/wiring/activate')).toHaveLength(wiring);
+  expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
+});
+
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {
   const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
   const quietMs = 12_000;

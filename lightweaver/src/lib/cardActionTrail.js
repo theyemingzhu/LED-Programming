@@ -5,8 +5,9 @@ import { getRunningStudioRelease } from './studioRelease.js';
 const KEY = 'lw_card_action_trail_v1';
 const LIMIT = 80;
 const values = text => new Set(text.trim().split(/\s+/));
-const kinds = values('switch pattern composition save group usb install restore release');
-const canTimeEdit = kind => kind === 'pattern' || kind === 'composition';
+const kinds = values('switch pattern composition layout-edit save group usb install restore release');
+const editScreen = kind => kind === 'layout-edit' ? 'layout' : kind === 'pattern' || kind === 'composition' ? 'pattern' : '';
+const canTimeEdit = kind => Boolean(editScreen(kind));
 const steps = values('open port identity startup return wifi project selected sent accepted verified preview stored erase verify upload checking reply storing waiting timer layout');
 const outcomes = values('ok failed blocked cancelled');
 // Closed vocabulary for both Recent check and its copy. Never persist the
@@ -25,6 +26,7 @@ const saveReasons = {
   'new-stream': 'Save countdown restarted with a new preview session or picture source',
   'stream-reset': 'No save deadline while the preview reconnects',
   'no-deadline': 'Changes pending with no save deadline',
+  'save-held': 'Save on hold during a light check, blackout or another card operation',
   'timer-ended': 'Save countdown stopped',
   'timer-due': 'Save countdown reached its deadline',
   'hidden': 'Save countdown stopped while the tab was hidden',
@@ -235,9 +237,13 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
     if (!kinds.has(kind)) return null;
     const id = Symbol();
     const action = { click: ++click, kind, start: now(), details: allowed(context, windowId) };
-    pattern = canTimeEdit(kind) && action.details.screen === 'pattern' ? { id, action, count: 0, pauses: 0 } : null;
-    if (pending.size >= LIMIT) pending.delete(pending.keys().next().value);
-    pending.set(id, action);
+    pattern = canTimeEdit(kind) && action.details.screen === editScreen(kind) ? { id, action, count: 0, pauses: 0 } : null;
+    // A local Layout edit is an observation. Unlike a tile preview it
+    // has no tagged frame and cannot receive a success or failure reply.
+    if (kind !== 'layout-edit') {
+      if (pending.size >= LIMIT) pending.delete(pending.keys().next().value);
+      pending.set(id, action);
+    }
     append(action, 'start', action.details, action.start);
     return id;
   }
@@ -264,7 +270,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
       const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== pause && i !== latest && i !== reset);
       if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
-    append(pattern.action, 'timer', { screen: 'pattern', saveReason, ...timerDetails(saveReason, pausedMs, counts, pattern.pauses) }, now());
+    append(pattern.action, 'timer', { screen: pattern.action.details.screen, saveReason, ...timerDetails(saveReason, pausedMs, counts, pattern.pauses) }, now());
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
@@ -346,16 +352,17 @@ export function recentSaveTiming(snapshot) {
   if (last?.kind !== 'save' || !['ok', 'layout', 'failed', 'blocked'].includes(last.step)) return null;
   const index = events.findLastIndex(e => e.click === last.click && e.kind === 'save' && e.step === 'start');
   const save = events[index], due = events[index - 1];
-  if (save?.code !== 'quiet-save' || save.screen !== 'pattern' || due?.step !== 'timer'
+  if (save?.code !== 'quiet-save' || due?.step !== 'timer' || save.screen !== editScreen(due.kind) || due.screen !== save.screen
     || !canTimeEdit(due.kind) || due.saveReason !== 'timer-due' || due.click + 1 !== save.click
     || save.at < due.at || save.at - due.at > 1000) return null;
   const edit = events.slice(0, index).filter(e => e.click === due.click && e.kind === due.kind);
   const press = edit[0];
-  const accepted = edit.find(e => e.step === 'ok' && e.code === 'frame-accepted');
+  const layout = due.kind === 'layout-edit';
+  const accepted = layout ? undefined : edit.find(e => e.step === 'ok' && e.code === 'frame-accepted');
   const target = ['cardId', 'bootId', 'projectId', 'revision', 'transport'];
-  if (press?.step !== 'start' || press.screen !== 'pattern' || !accepted ||
-    !target.every(key => press[key] != null && press[key] === accepted[key] && press[key] === save[key])
-    || accepted.at < press.at || due.at < accepted.at || last.at < save.at
+  if (press?.step !== 'start' || press.screen !== save.screen || (!layout && !accepted) ||
+    !target.every(key => press[key] != null && (!accepted || press[key] === accepted[key]) && press[key] === save[key])
+    || (accepted && accepted.at < press.at) || due.at < (accepted || press).at || last.at < save.at
     || last.cardId !== press.cardId || last.projectId !== press.projectId) return null;
   const stored = events.find(e => e.click === save.click && e.kind === 'save' && e.step === 'ok' && e.code === 'stored');
   if (last.step === 'layout' || last.step === 'ok') {
@@ -364,12 +371,12 @@ export function recentSaveTiming(snapshot) {
   }
   const verified = last.step === 'layout' && last.layoutResult === 'verified';
   const firstPause = due.pauseCount && edit.find(e => e.step === 'timer' && isPause(e.saveReason));
-  const reset = edit.findLast(e => timerResets.has(e.saveReason) && (e.saveReason !== 'timer-restart' || e.elapsed > accepted.elapsed));
+  const reset = edit.findLast(e => timerResets.has(e.saveReason) && (e.saveReason !== 'timer-restart' || e.elapsed > (accepted || press).elapsed));
   const result = layoutSummary(last) || (stored ? 'Playback saved. Offline layout unconfirmed.'
     : last.step === 'blocked' ? 'Save blocked. Storage unconfirmed.' : 'Save failed. Storage unconfirmed.');
   return {
     cardId: press.cardId, kind: press.kind, patternId: press.kind === 'pattern' ? press.patternId : undefined, verified, result,
-    totalMs: last.at - press.at, firstFrameMs: accepted.elapsed, untilWriteMs: save.at - press.at,
+    totalMs: last.at - press.at, firstFrameMs: accepted?.elapsed, untilWriteMs: save.at - press.at,
     pausedMs: due.pausedMs, playbackMs: stored?.elapsed ?? null, completionMs: last.elapsed,
     ...(firstPause && firstPause.elapsed <= due.elapsed && { firstPauseMs: firstPause.elapsed, pauseCount: due.pauseCount }),
     reset: reset && saveReasonText(reset.saveReason), resetAt: reset?.elapsed, counts: due.counts,
@@ -382,8 +389,9 @@ export function cardActionLabel(snapshot, id) {
 
 const seconds = ms => (ms / 1000).toFixed(1) + ' s';
 export const pauseText = timing => timing.pauseCount + (timing.pauseCount === 1 ? ' pause' : ' pauses')
-  + ' since selection · First at ' + seconds(timing.firstPauseMs);
-export const timingHeading = timing => (timing.verified ? 'Selection to verification' : 'Selection to last report') + ' · ' + seconds(timing.totalMs);
+  + (timing.kind === 'layout-edit' ? ' since edit' : ' since selection') + ' · First at ' + seconds(timing.firstPauseMs);
+export const timingHeading = timing => (timing.kind === 'layout-edit' ? 'Layout edit' : 'Selection')
+  + (timing.verified ? ' to verification' : ' to last report') + ' · ' + seconds(timing.totalMs);
 
 export function formatCardActionTrail(snapshot = readCardActionTrail()) {
   const recent = restore(snapshot.recent);
@@ -391,7 +399,7 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
   const lines = ['Lightweaver · Window ' + (validLabel(snapshot.windowId) ? snapshot.windowId : 'unknown')];
   const timing = recentSaveTiming(snapshot);
   if (timing) lines.push(timingHeading(timing),
-    ['First frame ' + timing.firstFrameMs + ' ms', 'Save began after ' + seconds(timing.untilWriteMs),
+    [timing.firstFrameMs != null && 'First frame ' + timing.firstFrameMs + ' ms', 'Save began after ' + seconds(timing.untilWriteMs),
       timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
   if (timing?.pauseCount) lines.push(pauseText(timing));
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));

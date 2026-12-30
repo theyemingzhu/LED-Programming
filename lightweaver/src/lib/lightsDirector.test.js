@@ -78,19 +78,21 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
 const editorTarget = { host: 'card.local', cardId: 'c1', projectId: 'p1', bootId: 'boot-1' };
 const editorClaim = { ...editorTarget, livePreview: true, editorFollow: true };
 
-test('only an accepted, exact Patterns session can prove a short gap and its return', async () => {
+for (const screen of ['pattern', 'layout']) test('only an accepted, exact ' + screen + ' session can prove a short gap and its return', async () => {
   const { director, sessions, clock } = setup({ undelivered: true });
   let allowed = true;
-  director.setFrontScreen('pattern');
+  director.setFrontScreen(screen);
   const target = { ...editorTarget, controllerGeneration: 8 };
   const claim = claimOf(director, 'editor', '#abba11', { ...editorClaim, ...target,
-    screen: 'pattern', source: 'By GPIO · Aurora', validate: () => allowed });
+    screen, source: 'By GPIO · Aurora', validate: () => allowed });
   await director.whenSettled();
-  const proof = (patch = {}) => director.patternDelivery({ ...target, ...patch });
+  const proof = (patch = {}) => director.patternDelivery({ ...target, ...patch }, screen);
   assert.equal(proof(), null);
   const ack = session => session.emit({ state: 'live', delivered: true, frameTag: session.tag });
   ack(sessions[0]);
   const first = proof();
+  assert.equal(director.patternDelivery(target, screen === 'pattern' ? 'layout' : 'pattern'), null);
+  if (screen === 'layout') assert.equal(director.patternDelivery(target), null, 'Patterns-only callers require Patterns');
   assert.ok(first.stream && first.delivered);
   for (const changed of [{ host: 'else.local' }, { bootId: 'b2' }, { cardId: 'c2' },
     { projectId: 'p2' }, { controllerGeneration: 9 }]) assert.equal(proof(changed), null);

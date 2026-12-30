@@ -9,7 +9,8 @@ import { getCardLinkState } from '../lib/cardLink.js';
 import { subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { getLightsDirector } from '../lib/lightsDirector.js';
 import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent, quietTimerReason } from '../lib/keepQuietTime.js';
-import { frameCountDelta, noteCardTimer } from '../lib/cardActionTrail.js';
+import { beginCardAction, frameCountDelta, noteCardTimer } from '../lib/cardActionTrail.js';
+import { actionTarget } from '../lib/editorTrail.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
 // Shared by Layout and Patterns in this window, never by another window or
@@ -72,8 +73,11 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     editedUnder.set(key, change);
     // Keep the receipt in this editor only. Never persist it with the edit
     // marker or use a previous tile's click for a subsequent edit.
-    const id = compAction?.current?.takeTimer?.(getCardLinkState()?.readiness, compEdit);
-    observed.current = id ? { id, marker: change } : null;
+    const link = getCardLinkState();
+    const binding = screen === 'layout' && keepQuietTarget(link, cardId, projectId);
+    const id = binding ? beginCardAction('layout-edit', { ...actionTarget(link), screen })
+      : compAction?.current?.takeTimer?.(link?.readiness, compEdit);
+    observed.current = id ? { id, marker: change, binding } : null;
     change.writing = setKeepOwed(projectId, true, undefined, change);
     void change.writing.then(() => {
       change.writing = null;
@@ -101,15 +105,30 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const scope = useMemo(() => target ? { screen } : null,
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
   saveRef.current = due ? { scope, save } : null;
+  // Layout edits, including Undo, have no tile receipt. Keep this local
+  // observation strictly separate from permission to send or start a clock.
+  useEffect(() => {
+    const receipt = observed.current;
+    if (!active || scope || saving || !receipt?.binding || receipt.marker !== marker
+      || marker.superseded || marker.documentGeneration !== documentGeneration || marker.writing
+      || !owed.includes(projectId) || receipt.binding !== keepQuietTarget(getCardLinkState(), cardId, projectId)) return;
+    noteCardTimer(receipt.id, held ? 'save-held' : paused || !editorLeads(control) || control.generation !== marker.generation
+      ? 'control-unverified' : 'no-deadline');
+  }, [active, scope, saving, marker, documentGeneration, owed, projectId, cardId, held, paused, control]);
   const deliveryFor = status => {
-    if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
+    if (status.detail || !(screen === 'pattern' && status.who === 'patterns'
+      || screen === 'layout' && status.who === 'arrange')) return null;
     const link = getCardLinkState();
     return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
-      bootId: link.validatedBootId, controllerGeneration: control.generation });
+      bootId: link.validatedBootId, controllerGeneration: control.generation }, screen);
   };
   useEffect(() => {
     const note = (reason, pausedMs, counts) => {
-      if (reason && observed.current?.marker === marker && compAction?.current) noteCardTimer(observed.current?.id, reason, pausedMs, counts);
+      const receipt = observed.current;
+      if (!reason || !receipt || receipt.marker !== marker) return;
+      if (receipt.binding ? receipt.binding !== keepQuietTarget(getCardLinkState(), cardId, projectId)
+        || marker.superseded || marker.documentGeneration !== documentGeneration : !compAction?.current) return;
+      noteCardTimer(receipt.id, reason, pausedMs, counts);
     };
     if (!scope) {
       note(quietTimerReason(clock.current, null, follow.state, due));

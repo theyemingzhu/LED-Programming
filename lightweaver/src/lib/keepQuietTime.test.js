@@ -189,6 +189,18 @@ test('a new attempt or editor scope starts fresh and ordinary non-stream edits g
   assert.equal(check(222), 342, 'no prior confirmed stream');
 });
 
+test('a brief missed Layout picture pauses the same Undo save, without losing two minutes', () => {
+  const owner = { screen: 'layout' }, stream = {};
+  const arrange = { owner, who: 'arrange' };
+  for (const changed of [null, { who: 'wiring' }, { owner: { ...owner } }, { delivery: receipt({}, 121000) }]) {
+    const check = clock();
+    assert.equal(check(0, 'follows', { ...arrange, delivery: receipt(stream, 0) }), 120);
+    assert.equal(check(120, 'reconnecting', { ...arrange, delivery: receipt(stream, 118300, 1700) }), null);
+    assert.equal(check(121, 'follows', { ...arrange, delivery: receipt(stream, 121000), ...changed }),
+      changed ? 241 : 124, 'only the same editor, stream and edit retain time, with three fresh seconds');
+  }
+});
+
 test('ordinary Layout wiring edits retain their own save, never time from an artwork pause', () => {
   const check = clock();
   const owner = { screen: 'layout' };
