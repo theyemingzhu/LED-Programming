@@ -27,6 +27,10 @@ function hasOfflineWorker(win) {
 
 function paintWaitingPage(doc) {
   doc.title = 'Lightweaver';
+  const viewport = doc.createElement('meta');
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1';
+  doc.head.append(viewport);
   doc.documentElement.style.colorScheme = 'dark';
   const style = doc.createElement('style');
   style.textContent = typeof __LIGHTWEAVER_CARD_WAIT_CSS__ === 'string'

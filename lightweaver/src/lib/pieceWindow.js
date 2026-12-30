@@ -12,6 +12,7 @@ import { ClientLoadError } from '../client/clientProjectLoad.js';
 import { connectClient } from '../client/clientTransport.js';
 import { CARD_BRIDGE_APP, STUDIO_BRIDGE_APP, buildCardBridgeLaunchUrl, ignoreCardBridgeWindow } from './cardBridge.js';
 import { cardHostToUrl, isLocalCardHost } from './cardConnection.js';
+import { openCardWindow } from './cardWaitPage.js';
 import { canControlCard, releaseCardControl } from './cardController.js';
 import { reservePlaceControls, roomMismatch } from './placeController.js';
 import { checkControlReply } from './placeSession.js';
@@ -34,6 +35,28 @@ export const PAGE_CLOSED = 'The piece\'s page was closed before it was done. Pre
 export const PAGE_SILENT = 'Your piece did not answer. Check it has power and this phone is on the same Wi-Fi, then try again.';
 export const PAGE_HOME_SCREEN = 'Your piece could not be reached from the Home Screen app. Open this site in Safari, then try again.';
 
+// A direct controls link carries no messages. Only our new empty document
+// can have an opener. Detach it before starting the single card navigation.
+// On failure the caller keeps its ordinary noopener link.
+export function openPieceControls(href, win = globalThis.window) {
+  let tab;
+  try {
+    const url = new URL(href);
+    if (!isLocalCardHost(url.host) || url.href !== `${cardHostToUrl(url.host)}/`) return false;
+    tab = openCardWindow(win, 'about:blank', '_blank');
+    if (!tab || tab === win || tab === win.top || tab.location.href !== 'about:blank') return false;
+    tab.opener = null;
+    if (tab.opener !== null) { tab.close(); return false; }
+    tab.location.replace(url.href);
+    return true;
+  } catch {
+    try {
+      if (tab && tab !== win && tab !== win.top && tab.location.href === 'about:blank') tab.close();
+    } catch { /* Never close a page that has navigated away. */ }
+    return false;
+  }
+}
+
 /**
  * Call inside the press itself, or the browser refuses to open the page.
  * Answers { ready, close }. `ready` resolves to the way to talk to the piece:
@@ -44,7 +67,7 @@ export const PAGE_HOME_SCREEN = 'Your piece could not be reached from the Home S
  */
 export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READY_MS, current = () => true } = {}) {
   const places = hosts.filter(isLocalCardHost);
-  const tab = places.length ? win.open(buildCardBridgeLaunchUrl(places[0]), '_blank') : null;
+  const tab = places.length ? openCardWindow(win, buildCardBridgeLaunchUrl(places[0]), '_blank') : null;
   if (!tab) return { ready: Promise.reject(new ClientLoadError('page-stopped', PAGE_STOPPED)), close() {} };
   ignoreCardBridgeWindow(tab);
 

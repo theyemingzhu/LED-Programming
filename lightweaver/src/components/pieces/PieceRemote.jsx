@@ -43,7 +43,7 @@ import { dayStatusWords, timeWords } from '../../lib/dayLight.js';
 import { canFollowDay, keepTime } from '../../lib/pieceDay.js';
 import { heldPlaylist, pieceSentence, playPlaylist, putLooks, sendThroughPage } from '../../lib/ownerPiece.js';
 import { readStartedAt, resumeOf, resumeSentence, saveResume, sendResume, sendStart, startedFresh } from '../../lib/pieceResume.js';
-import { openPieceWindow } from '../../lib/pieceWindow.js';
+import { openPieceControls, openPieceWindow } from '../../lib/pieceWindow.js';
 import { keepLastHeld, readLastHeld } from '../../lib/pieceLastHeld.js';
 import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
 import GlowTile from './GlowTile.jsx';
@@ -727,7 +727,12 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           report={helpInfo?.report || null} asksEmail={helpInfo ? !helpInfo.hasEmail : false} brownouts={weak?.brownouts || 0}
           lookLabel={blocked ? `Open ${artwork.name}` : 'Choose a look'} onEngage={() => setHelp(current => current || helpStart)}
           onFind={find} onNewWifi={() => setGuideView('wifi')} onTurnOn={() => send({ kind: 'power', on: true })}
-          onChooseLook={() => { if (blocked) window.open(ownPage.href, '_blank', 'noopener'); else if (!reachable) void find(); closeHelp(); }}
+          onChooseLook={() => {
+            if (blocked) {
+              if (!openPieceControls(ownPage.href)) window.open(ownPage.href, '_blank', 'noopener');
+            } else if (!reachable) void find();
+            closeHelp();
+          }}
           onSend={sendHelp} onBackOn={cameBack} onNotNow={notNow} onClose={closeHelp}
           onDone={() => { if (reachable) closeHelp(); else window.location.hash = '#screen=pieces'; }} />
       )}
