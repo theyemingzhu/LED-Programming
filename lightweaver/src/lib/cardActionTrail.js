@@ -57,21 +57,28 @@ function timerDetails(reason, ms, counts, pauseCount) {
     && counts.slowSends + counts.lateStarts <= counts.gaps;
   const keys = measured ? [...counterKeys, ...gapKeys] : [...counterKeys];
   if (bounded(counts.timeoutGaps) && counts.timeoutGaps <= Math.min(counts.gaps, counts.timeouts)) keys.push('timeoutGaps');
+  let uncertain = 0;
+  if (bounded(counts.interruptedReplies) && counts.interruptedReplies > 0
+    && counts.interruptedReplies <= counts.missed - counts.timeouts - counts.httpErrors) {
+    keys.push('interruptedReplies');
+    uncertain += counts.interruptedReplies;
+  }
   if (bounded(counts.frameTimeouts) && counts.frameTimeouts > 0 && counts.frameTimeouts <= counts.timeouts
     && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) {
     keys.push(...frameTimeoutKeys);
-    if (bounded(counts.sequenceRecoveries) && counts.sequenceRecoveries > 0
-      && counts.sequenceRecoveries <= Math.min(counts.frameTimeouts, counts.accepted)) keys.push('sequenceRecoveries');
+    uncertain += counts.frameTimeouts;
     if (bounded(counts.newerFrameTimeouts) && counts.newerFrameTimeouts > 0
       && counts.newerFrameTimeouts <= counts.frameTimeouts - counts.afterHeaders) keys.push('newerFrameTimeouts');
   }
+  if (bounded(counts.sequenceRecoveries) && counts.sequenceRecoveries > 0
+    && counts.sequenceRecoveries <= Math.min(uncertain, counts.accepted)) keys.push('sequenceRecoveries');
   if (counts.gaps > 0 && bounded(counts.longestGapMs) && counts.longestGapMs >= 1500) keys.push('longestGapMs');
   return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', 'sequenceRecoveries']
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', 'interruptedReplies', 'sequenceRecoveries']
     .filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   // An earlier edit may have had a longer gap. If the new interval is
@@ -85,11 +92,13 @@ export function frameCountDelta(start, end) {
 
 export function frameCountText(counts) {
   if (!counts) return '';
-  const { accepted, missed, timeouts, httpErrors, gaps, slowSends, lateStarts } = counts;
+  const { accepted, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, interruptedReplies, sequenceRecoveries } = counts;
   const measured = gaps > 0 && slowSends != null && lateStarts != null;
   const other = gaps - slowSends - lateStarts;
   return [accepted + (accepted === 1 ? ' frame accepted' : ' frames accepted'), missed + ' unconfirmed',
     timeouts + ' timed out', httpErrors + (httpErrors === 1 ? ' HTTP error' : ' HTTP errors'),
+    interruptedReplies && interruptedReplies + (interruptedReplies === 1 ? ' interrupted frame reply' : ' interrupted frame replies'),
+    sequenceRecoveries && sequenceRecoveries + (sequenceRecoveries === 1 ? ' frame number mismatch resolved' : ' frame number mismatches resolved'),
     gaps + (gaps === 1 ? ' long gap' : ' long gaps'),
     measured && slowSends + ' during send', measured && lateStarts + ' before send',
     measured && other > 0 && other + ' undetermined',
@@ -97,12 +106,11 @@ export function frameCountText(counts) {
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 
-export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, sequenceRecoveries }) {
+export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts }) {
   return [frameTimeouts + (frameTimeouts === 1 ? ' frame timeout' : ' frame timeouts'),
     afterHeaders + ' after headers', withStatus + ' overlapped a status check',
     withPermission + ' overlapped a permission request',
     newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready',
-    sequenceRecoveries && sequenceRecoveries + (sequenceRecoveries === 1 ? ' frame number mismatch resolved' : ' frame number mismatches resolved'),
   ].filter(Boolean).join(' · ');
 }
 const layoutStages = {

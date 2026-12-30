@@ -8,7 +8,7 @@ import {
   refreshExpectedCardFirmware,
 } from './cardIdentity.js';
 import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCardWrites } from './cardExactWrites.js';
-import { observePreviewRequest, waitForFrameHeaders } from './previewRequestTiming.js';
+import { observePreviewRequest, readFrameReply, waitForFrameHeaders } from './previewRequestTiming.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
@@ -395,12 +395,14 @@ export function createTransportAuthority({
         : path === '/api/owner/capability' ? observePreviewRequest('permission', immutableSnapshot) : null;
     let outcome, response, requestError;
     try {
-      const clearWait = exactWrite && path === '/api/stream/frame' && request.init.method === 'POST'
-        && typeof newerFrame === 'function' && waitForFrameHeaders(request.init, newerFrame);
+      const exactFrame = exactWrite && path === '/api/stream/frame' && request.init.method === 'POST';
+      const clearWait = exactFrame && typeof newerFrame === 'function' && waitForFrameHeaders(request.init, newerFrame);
       try { response = await doFetch(request.url, request.init); }
       finally { if (clearWait) clearWait(); }
       if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
-      const result = await parseJsonResponse(response);
+      const result = exactFrame && response?.ok
+        ? await readFrameReply(response, request.init.signal)
+        : await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
       if (layoutCommit) {
         const selected = readPersistedCardIdentity();

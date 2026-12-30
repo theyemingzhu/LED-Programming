@@ -33,7 +33,7 @@
 // last resort behind that.
 
 import { cardNamesOtherWindow, hasStudioStreamPriority, leaseIdentityFields } from './studioStreamIdentity.js';
-import { frameTimeoutDetails } from './previewRequestTiming.js';
+import { frameTimeoutDetails, interruptedFrameReply } from './previewRequestTiming.js';
 import { sendCardBridgeRequest, getCardBridgeVersion } from './cardBridge.js';
 import { FRAME_CHUNK_MAX_PIXELS, chunkFramePixels, frameChunkPayload } from './frameChunking.js';
 import { activeCardRequiresExactWrites, guardDirectCardMutation, readPersistedCardIdentity } from './cardIdentity.js';
@@ -782,10 +782,9 @@ export function createHttpFrameTransport(host = '', {
           const result = await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
           return reconciling ? { ...result, [RECOVERED_SEQUENCE]: true } : result;
         } catch (error) {
-          // A timeout after headers leaves the sequence just as uncertain
-          // as a missing header. Verify who still has the lights before
-          // replacing a lease on cards that report the active Studio.
-          if (lease && studioPriority && frameTimeoutDetails(error)) lease.lostReply = true;
+          // A dropped body or a timeout can hide an accepted picture.
+          // Verify ownership and keep the original lease when resolving it.
+          if (lease && studioPriority && (frameTimeoutDetails(error) || interruptedFrameReply(error))) lease.lostReply = true;
           // A refused permission is not a lost lease: asking again with the same
           // permission only repeats the refusal, so it goes up at once.
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
