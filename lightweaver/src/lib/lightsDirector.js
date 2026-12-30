@@ -711,11 +711,12 @@ export function createLightsDirector({
   function statusFor(id, { awaitingTest = false } = {}) {
     const entry = claims.get(id);
     if (!entry && !tails.has(id) && !dropped.has(id)) { statusCache.delete(id); return null; }
+    // A dropped claim and a failed Stop both belong to the previous
+    // press. Keep their result for the caller that released the lights,
+    // but don't let it cancel a new press while it waits for control.
+    if (!entry && awaitingTest) return null;
     let next;
     if (!entry && dropped.has(id)) {
-      // The previous claim lost its target. Its error remains available
-      // until a fresh claim, but cannot cancel a new press awaiting control.
-      if (awaitingTest) return null;
       next = { state: 'error', active: false, released: true, delivered: false, deliveredAt: null, error: dropped.get(id), restored: false };
     } else if (!entry) {
       next = endingStatus();
