@@ -100,6 +100,7 @@ test('Find owns only the page it opened and ignores replies after closing it', (
   const { opened, emitMessage } = stubWindow({ openResult: target });
   const search = startCardBridgeSearch({ openHost: '192.168.39.94' });
   assert.ok(search.current());
+  assert.equal(search.closed(), false);
   assert.equal(opened.length, 1);
   assert.match(opened[0].url || target.location.href, /^http:\/\/192\.168\.39\.94\//);
   search.finish(false);
@@ -109,11 +110,31 @@ test('Find owns only the page it opened and ignores replies after closing it', (
   assert.equal(getCardBridgeState().open, false);
 });
 
+test('only a closed search page can offer another opening, never a superseding target', () => {
+  const target = fakeCardTab();
+  target.location.href = 'about:blank';
+  const { win } = stubWindow({ openResult: target });
+  const first = startCardBridgeSearch({ openHost: '192.168.39.81' });
+  target.closed = true;
+  assert.equal(first.current(), false);
+  assert.equal(first.closed(), true);
+  const next = fakeCardTab();
+  next.location.href = 'about:blank';
+  win.open = () => next;
+  const second = startCardBridgeSearch({ openHost: '192.168.39.82' });
+  assert.equal(first.closed(), false);
+  first.finish(false);
+  assert.equal(second.current(), true);
+  assert.equal(next.closed, false);
+  second.finish(false);
+});
+
 test('Find preserves an established card-page target and cannot retarget it', () => {
   const target = fakeCardTab();
   const { opened } = stubWindow({ openResult: target });
   openCardBridge('192.168.39.95');
   const borrowed = startCardBridgeSearch();
+  assert.equal(borrowed.closed, undefined);
   assert.equal(borrowed.navigate('192.168.39.96'), false);
   assert.equal(borrowed.navigate('192.168.39.95'), true);
   borrowed.finish(false);

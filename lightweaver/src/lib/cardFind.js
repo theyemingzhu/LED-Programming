@@ -302,25 +302,45 @@ export async function findAndConnectCard({
       await pauseForCard(retryDelayMs ?? (Date.now() - start < 20_000 ? 2_500 : 6_000), stopped);
     }
   };
+  const readBridgeStatus = async (candidate, search) => {
+    const reply = sendCardBridgeRequest('status', { cache: 'no-store', nonce: Date.now() }, {
+      host: candidate, timeoutMs: 3_500, retryOnTimeout: false,
+    }).catch(() => null);
+    if (!bridgeFirst || !search.closed) return reply;
+    // A closed setup window cannot reply. Observe only our own WindowProxy
+    // while this read is pending. Do not issue another request or shorten
+    // the response deadline for a page that is still loading.
+    let timer;
+    const closed = new Promise(resolve => {
+      timer = setInterval(() => {
+        if (stopped.aborted || search.closed()) resolve(null);
+      }, 200);
+    });
+    try { return await Promise.race([reply, closed]); }
+    finally { clearInterval(timer); }
+  };
   const runBridge = async () => {
     if (bridgeFirst && !bridgeSearch) await openCardPage();
     if (!bridgeSearch || !current()) return;
-    if (exactHost && bridgeSearch.host && bridgeSearch.host !== host) return;
     if (!bridgeFirst) await pauseForCard(1_800, stopped);
-    let index = 0;
-    while (current() && bridgeSearch.current()) {
+    while (current() && bridgeSearch) {
+      if (exactHost && bridgeSearch.host && bridgeSearch.host !== host) return;
+      if (!bridgeSearch.current()) {
+        if (!bridgeFirst || !bridgeSearch.closed?.() || getCardBridgeState().handoffCorrelation) return;
+        bridgeSearch.finish(false);
+        bridgeSearch = null;
+        await openCardPage({ closed: true });
+        continue;
+      }
       // A page opened for one address stays there. Walking it along other
       // guesses would show the browser's error page for each wrong one.
-      const hosts = [bridgeSearch.host || host];
-      const candidate = hosts[index % hosts.length];
-      index += 1;
+      const candidate = bridgeSearch.host || host;
       if (!bridgeSearch.navigate(candidate)) return;
       const slice = Date.now() + CARD_PAGE_HOST_MS;
       do {
-        const status = await sendCardBridgeRequest('status', { cache: 'no-store', nonce: Date.now() }, {
-          host: candidate, timeoutMs: 3_500, retryOnTimeout: false,
-        }).catch(() => null);
-        if (!current() || !bridgeSearch.current()) return;
+        const status = await readBridgeStatus(candidate, bridgeSearch);
+        if (!current()) return;
+        if (!bridgeSearch.current()) break;
         const bridge = getCardBridgeState();
         if (bridge.host !== candidate) break;
         const card = normalizeCardIdentity(status || {}, candidate);
@@ -341,13 +361,13 @@ export async function findAndConnectCard({
         if (current()) await pauseForCard(1_250, stopped);
       } while (current() && bridgeSearch.current() && (bridgeSearch.host || Date.now() < slice));
       // A page that answers wrongly at once must not be reloaded without a breath.
-      if (current()) await pauseForCard(1_250, stopped);
+      if (current() && bridgeSearch.current()) await pauseForCard(1_250, stopped);
     }
   };
   // Setup can prefer the card page, but confirming a Wi-Fi change is
   // not a request to open an unreachable address under a network prompt.
   let pageRefused = false;
-  const openCardPage = async () => {
+  const openCardPage = async ({ closed = false } = {}) => {
     if (exactWritesRequired || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return;
     const { state, permission } = await reachWork;
     if (!explicitPage && permission) {
@@ -362,34 +382,50 @@ export async function findAndConnectCard({
       }
       if (permission.state !== 'granted') return;
     }
-    const canAsk = state === 'direct' && (!permission || permission.state === 'granted');
+    const canAsk = !closed && state === 'direct' && (!permission || permission.state === 'granted');
     while (canAsk && current() && !await cardPageAnswers(host, { signal: stopped })) {
       if (current()) await pauseForCard(1_250, stopped);
     }
+    // A browser without a permission query might still reach the page.
+    // An opaque reply allows navigation only. Pairing still needs the card.
+    const askFirst = closed || (!explicitPage && (state === 'blocked'
+      || (state === 'unknown' && current() && !await cardPageAnswers(host, { signal: stopped }))));
     const canOpen = () => current() && !winner && !bridgeSearch && !getCardBridgeState().handoffCorrelation
       && (explicitPage || !permission || permission.state === 'granted');
     if (!canOpen()) return;
-    // Safari already tried in the original click. Never open a second
-    // window automatically when the first one was refused.
-    if (!pageRefused) bridgeSearch = startCardBridgeSearch({ openHost: host });
-    pageRefused = !bridgeSearch;
-    if (!pageRefused || !current()) return;
+    // An explicit Safari opening may already have been refused in the click.
+    if (!askFirst && !pageRefused) {
+      bridgeSearch = startCardBridgeSearch({ openHost: host });
+      if (bridgeSearch || !current()) return;
+      pageRefused = true;
+    }
     // Keep the direct search, its deadline and its selection. Only a new
-    // gesture can try the same page again. A direct winner cancels this wait.
+    // gesture can open this page. A direct winner cancels this wait.
     await new Promise(resolve => {
       const done = () => {
         stopped.removeEventListener('abort', done);
         resolve();
       };
       stopped.addEventListener('abort', done, { once: true });
-      onProgress('The card page did not open. Allow pop-ups for Studio and try again. Looking for your card on Wi-Fi.', () => {
-        if (!canOpen()) return;
+      const blocked = 'The card page did not open. Allow pop-ups for Studio and try again. Looking for your card on Wi-Fi.';
+      const checkWifi = host === '192.168.4.1'
+        ? 'Check that you joined the card’s setup Wi-Fi, then open its page.'
+        : 'Check that this device and the card are on the same Wi-Fi, then open the card’s page.';
+      const lifecycle = getCardBridgeState().lifecycle;
+      const open = () => {
+        if (!canOpen() || getCardBridgeState().lifecycle !== lifecycle) return;
         bridgeSearch = startCardBridgeSearch({ openHost: host });
-        if (!bridgeSearch) return;
+        if (!bridgeSearch) {
+          pageRefused = true;
+          onProgress(blocked, open);
+          return;
+        }
         pageRefused = false;
         onProgress('Looking for your card on Wi-Fi.');
         done();
-      });
+      };
+      const prompt = closed ? 'The card page closed before setup finished. Check Wi-Fi and open the page again.' : checkWifi;
+      onProgress(pageRefused ? blocked : prompt, open);
     });
   };
   const disposeBridge = () => bridgeSearch?.finish(winner?.how === 'card-page' || winner?.transport === 'bridge');
@@ -409,8 +445,8 @@ export async function findAndConnectCard({
     onProgress('Looking for your card. Allow local network access if asked.');
     const directWork = direct();
     if (!exactWritesRequired && !link.handoffCorrelation && !getCardBridgeState().handoffCorrelation) {
-      // Safari has to open the page inside the click itself.
-      const openHost = bridgeFirst && directProbingBlocked() ? host : '';
+      // Safari needs a click. Only an explicit page request is that click.
+      const openHost = bridgeFirst && explicitPage && directProbingBlocked() ? host : '';
       bridgeSearch = startCardBridgeSearch({ openHost });
       pageRefused = Boolean(openHost && !bridgeSearch);
     }

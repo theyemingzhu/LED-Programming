@@ -2359,6 +2359,10 @@ export function startCardBridgeSearch({ openHost = '' } = {}) {
   let justOpened = '';
   const search = {
     current: () => bridgeSearchWindow === target && !bridgeTargetClosed(target),
+    // Only this search's own closed window is eligible for manual recovery.
+    // A borrowed window or a different, newer target is never ours to retry.
+    closed: () => (!bridgeWindow || bridgeWindow === target)
+      && (!bridgeSearchWindow || bridgeSearchWindow === target) && bridgeTargetClosed(target),
     navigate(host) {
       // The page opened in the click is still loading. Loading the same address
       // again would throw away its first answer.

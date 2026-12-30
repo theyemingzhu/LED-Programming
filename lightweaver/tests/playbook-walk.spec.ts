@@ -54,6 +54,11 @@ test('first evening: from the link to a piece that plays a look of their own', a
   await expect(guide.getByRole('heading', { name: 'Join Lightweaver-89A1.' })).toBeVisible();
   await step(page, 'join-piece', [guide.getByRole('heading'), next]);
   await next.click();
+  // Fresh cards already show Join Wi-Fi. Change network is only a fallback.
+  const journey = PLAYBOOK.journeys.find((item: any) => item.id === 'led:journey:first-evening');
+  const homeWifi = journey.steps.find((step: any) => step.id === 'choose-wifi');
+  await expect(guide).toContainText(/Join Wi-Fi.*Change network/);
+  expect(homeWifi.line).toMatch(/Join Wi-Fi.*Change network/);
   await next.click();
   await expect(guide.getByRole('heading', { name: 'Choose your Wi-Fi.' })).toBeVisible();
   await step(page, 'choose-wifi', [guide.getByRole('heading'), next]);
@@ -100,7 +105,6 @@ test('first evening: from the link to a piece that plays a look of their own', a
   await expect.poll(() => card.state.currentId, { timeout: 60000 }).toMatch(/^mine-/);
 
   // The playbook says the same steps, in the same order, and a meaning for every mark.
-  const journey = PLAYBOOK.journeys.find((item: any) => item.id === 'led:journey:first-evening');
   const told = journey.steps.filter((item: any) => item.screen).map((item: any) => [item.id, item.marks.map((mark: any) => mark.n)]);
   expect(told).toEqual(Object.entries(marks).map(([id, list]) => [id, list.map(mark => mark.n)]));
   if (DIR) writeFileSync(`${DIR}/marks.json`, `${JSON.stringify(marks, null, 1)}\n`);

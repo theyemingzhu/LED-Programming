@@ -530,13 +530,18 @@ test('setup-network route opens 192.168.4.1 only after the worker confirms joini
   ]);
 });
 
-for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'blocked popup', 'Safari blocked popup'] as const) {
+for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'blocked popup', 'Safari blocked popup',
+  'unknown', 'unknown answered', 'unknown cancel', 'Safari cancel'] as const) {
   test('setup Wi-Fi keeps the network question in Studio · ' + decision, async ({ page, baseURL }, info) => {
     const safari = decision.startsWith('Safari');
     const blocked = decision.endsWith('blocked popup');
+    const unknown = decision.startsWith('unknown');
+    const manual = safari || (unknown && decision !== 'unknown answered');
+    if (safari) await page.setViewportSize({ width: 390, height: 844 });
+    if (unknown) await page.setViewportSize({ width: 320, height: 650 });
     const setup = 'http://192.168.4.1';
     const popups: string[] = [];
-    let present = false, reads = 0, writes = 0, documents = 0;
+    let present = false, reads = 0, writes = 0, documents = 0, opaque = 0;
     // All addresses in this fresh HTTPS browser, including any popup,
     // stay inside the fixture. Never reach a real setup network.
     await page.context().route('**/*', route => {
@@ -553,6 +558,7 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'b
       if (req.method() === 'POST') writes++;
       if (req.method() === 'GET' && req.url().endsWith('/api/status')) {
         reads++;
+        if (!req.headers().origin) opaque++;
         if (present && !req.headers().origin) return route.fulfill({ status: 200, body: 'unverified' });
       }
       return route.abort('addressunreachable');
@@ -572,17 +578,41 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'b
         question.dispatchEvent(new Event('change'));
       };
       const query = navigator.permissions.query.bind(navigator.permissions);
-      navigator.permissions.query = ((descriptor: PermissionDescriptor) => String(descriptor.name).startsWith('local-network')
-        ? Promise.resolve(question) : query(descriptor)) as any;
-    }, decision === 'deny' ? 'denied' : 'prompt');
+      navigator.permissions.query = ((descriptor: PermissionDescriptor) => {
+        if (!String(descriptor.name).startsWith('local-network')) return query(descriptor);
+        if (state === 'unknown') return Promise.reject(new TypeError('Unsupported permission'));
+        return Promise.resolve(question);
+      }) as any;
+    }, unknown ? 'unknown' : decision === 'deny' ? 'denied' : 'prompt');
     page.on('popup', popup => popups.push(popup.url()));
     await page.goto(STUDIO_ORIGIN + '/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('setup-connect-card').click();
     const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
     await panel.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
-    if (safari) present = true;
+    if (decision === 'unknown answered') present = true;
     await panel.getByRole('button', { name: 'Continue after joining' }).click();
-    if (decision !== 'deny' && !safari) {
+    if (manual) {
+      const open = panel.getByRole('button', { name: 'Open the card’s own page', exact: true });
+      await expect(open).toBeVisible({ timeout: 3000 });
+      await expect(open).toBeInViewport();
+      await expect(panel.getByRole('status')).toContainText('setup Wi-Fi');
+      expect(popups).toEqual([]);
+      expect(documents).toBe(0);
+      expect(opaque).toBe(unknown ? 1 : 0);
+      if (blocked) expect(await page.evaluate(() => (window as any).attempts)).toBe(0);
+      await page.screenshot({ path: info.outputPath('manual-choice.png') });
+      if (decision.endsWith('cancel')) {
+        await page.keyboard.press('Escape');
+        await expect(panel).toBeHidden();
+        present = true;
+        await page.waitForTimeout(1450);
+        expect([documents, popups.length, writes]).toEqual([0, 0, 0]);
+        expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+        return;
+      }
+      present = true;
+      await open.click();
+    } else if (decision !== 'deny' && !unknown) {
       await expect(panel).toContainText('Allow local network access if asked');
       await expect.poll(() => reads).toBeGreaterThan(0);
       // Let the first unsuccessful round finish under the open question.
@@ -596,7 +626,7 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'b
     if (decision === 'deny' || decision === 'refuse prompt') {
       await expect(panel).toContainText('This browser is not allowed to look on your Wi-Fi', { timeout: 3500 });
       await expect(panel.getByTestId('connection-open-card-page')).toBeVisible();
-    } else if (decision !== 'Safari') {
+    } else if (!unknown && (!safari || blocked)) {
       await page.waitForTimeout(350);
       expect(popups).toEqual([]);
       present = true;
@@ -629,7 +659,7 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'b
       }
     }
     await page.screenshot({ path: info.outputPath('setup-decision.png') });
-    if (decision !== 'allow' && !safari && !blocked) {
+    if (decision !== 'allow' && !safari && !unknown && !blocked) {
       expect(popups).toEqual([]);
       expect(documents).toBe(0);
     }
@@ -637,10 +667,27 @@ for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari', 'b
       present = true;
       await panel.getByTestId('connection-open-card-page').click();
     }
-    if (decision === 'deny' || decision === 'Safari') {
+    if (decision === 'deny' || unknown || (safari && !blocked)) {
       await expect.poll(() => documents).toBe(1);
       await expect.poll(() => popups.length).toBe(1);
+      if (unknown) expect(opaque).toBe(1);
       await expect(panel).toBeVisible();
+    }
+    if (decision === 'Safari' || decision === 'unknown') {
+      // The separate page closed before it could identify any card.
+      const popup = page.context().pages().find(p => p !== page)!;
+      const closedAt = Date.now();
+      await popup.close();
+      await expect(panel.getByRole('status')).toContainText('card page closed', { timeout: 1500 });
+      const reopen = panel.getByRole('button', { name: 'Open the card’s own page', exact: true });
+      await expect(reopen).toBeInViewport();
+      info.annotations.push({ type: 'Reopen available', description: (Date.now() - closedAt) + ' ms' });
+      expect([documents, popups.length]).toEqual([1, 1]);
+      await page.screenshot({ path: info.outputPath('page-closed.png') });
+      await reopen.click();
+      await expect.poll(() => documents).toBe(2);
+      await expect.poll(() => popups.length).toBe(2);
+      await expect(reopen).toBeHidden();
     }
     expect(writes).toBe(0);
     expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();

@@ -115,13 +115,13 @@
         {
           "id": "choose-wifi",
           "title": "Choose your home Wi-Fi",
-          "line": "The piece opens a page of its own. Press Change network there, and pick your Wi-Fi.",
+          "line": "Look for Join Wi-Fi on the piece’s page. If you don’t see it, press Change network. Then choose your home Wi-Fi.",
           "screen": "choose-wifi.jpg",
           "icon": "",
           "marks": [
             {
               "n": 1,
-              "text": "Pick your home Wi-Fi and type its password. The piece uses 2.4 GHz networks, not 5 GHz."
+              "text": "Choose a 2.4 GHz network and enter its password on the piece’s page."
             },
             {
               "n": 2,
