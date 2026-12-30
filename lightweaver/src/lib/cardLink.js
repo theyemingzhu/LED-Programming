@@ -37,6 +37,7 @@ import {
   verifyExpectedCardAtHost,
 } from './cardIdentity.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
+import { observePreviewRequest } from './previewRequestTiming.js';
 import { activeCardUpdateState } from './cardLifecycle.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { readCardCommissioning } from './cardCommissioningFlow.js';
@@ -1282,11 +1283,14 @@ export function createCardLink({
         if (!body) throw new Error('invalid status');
         return recordStatusRead(body, startedAt);
       };
+      const finishCheck = observePreviewRequest('status', { host: pingHost, cardId: state.card?.id,
+        bootId: state.validatedBootId, operationGeneration: generation });
       try {
         return await Promise.race([read(), new Promise((_, reject) => {
           timer = setTimeout(() => { controller.abort(); reject(new Error('timeout')); }, probeTimeout());
         })]);
       } finally {
+        finishCheck?.();
         clearTimeout(timer);
       }
     };

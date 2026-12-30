@@ -233,6 +233,22 @@ test('count gaps containing timeouts and the longest gap on this edit only, neve
   }
 });
 
+test('frame timeout details only describe the measured interval and never expose request data', () => {
+  const start = { accepted: 1, missed: 1, timeouts: 1, httpErrors: 0, gaps: 0,
+    frameTimeouts: 1, afterHeaders: 0, withStatus: 1, withPermission: 0 };
+  const end = { ...start, accepted: 48, missed: 5, timeouts: 5, frameTimeouts: 4,
+    afterHeaders: 1, withStatus: 3, withPermission: 1, host: 'private' };
+  const counts = frameCountDelta(start, end);
+  const report = formatCardActionTrail(quietSave({ counts }));
+  assert.match(report, /3 frame timeouts · 1 after headers · 2 overlapped a status check · 1 overlapped a permission request/);
+  assert.doesNotMatch(report, /private/);
+  for (const invalid of [{ frameTimeouts: 5 }, { withStatus: 4 }, { withPermission: -1 }, { afterHeaders: 'private' }]) {
+    const log = quietSave({ counts: { ...counts, ...invalid } });
+    assert.doesNotMatch(formatCardActionTrail(log), /after headers|overlapped|private/);
+    assert.equal(recentSaveTiming(log).counts.timeouts, 4);
+  }
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });

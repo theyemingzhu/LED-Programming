@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLeanLightsSession } from './lightsDirectorSession.js';
+import { createCardLink } from './cardLink.js';
+import { createTransportAuthority, CARD_TRANSPORTS } from './cardTransport.js';
 
 // A frame stream the test drives by hand.
 function fakeStream(options, extras = {}) {
@@ -54,6 +56,78 @@ test('a card that already reports streaming is not refused (nothing is read)', a
   await assert.doesNotReject(() => session.start(['#111111']));
 });
 
+test('frame timeouts distinguish missing headers, slow bodies and overlapping checks on this boot only', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true });
+  const host = 'card.local';
+  const card = { id: 'lw-123412341234' };
+  const status = { app: 'Lightweaver', provisioningContractVersion: 1, cardId: card.id, bootId: 'now',
+    firmwareVersion: '1.9.1', buildId: 'a'.repeat(40),
+    runtimePhase: 'ready', commandReady: true, playbackReady: true, outputReady: true, knownGoodProject: true };
+  const calls = [];
+  let endPoll, endPermission, miss;
+  const fetchImpl = async (url, { signal }) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === '/api/status') return new Promise(resolve => { endPoll = () => resolve({ ok: true, json: async () => status }); });
+    if (path === '/api/owner/capability') return new Promise(resolve => { endPermission = () => resolve({ ok: true, json: async () => ({}) }); });
+    const body = !!signal;
+    const wait = () => new Promise((_, reject) => { miss = () =>
+      reject(new DOMException('private', body ? 'AbortError' : 'TimeoutError')); });
+    return body ? { ok: true, json: wait } : wait();
+  };
+  const link = createCardLink({ host, fetchImpl, directPingIntervalMs: 1000 });
+  t.after(() => link.destroy());
+  link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: status });
+  const authority = createTransportAuthority({ transport: CARD_TRANSPORTS.DIRECT, host, status, link, fetchImpl });
+  const frame = signal => authority.request('/api/stream/frame', { method: 'POST', signal })
+    .catch(lastError => {
+      assert.equal(lastError.name, signal ? 'AbortError' : 'TimeoutError');
+      onHealth({ delivered: false, lastError });
+    });
+  const deadline = new AbortController();
+  const pending = frame(deadline.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  endPoll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().operationGeneration, authority.operationGeneration);
+  // Chromium rejects a stalled response.json() with AbortError even when
+  // the reason on this request's signal is a timeout.
+  deadline.abort(new DOMException('deadline', 'TimeoutError'));
+  miss();
+  await pending;
+  const permission = authority.request('/api/owner/capability', { method: 'POST' });
+  const second = frame();
+  miss();
+  await second;
+  endPermission();
+  await permission;
+  const old = createTransportAuthority({ transport: CARD_TRANSPORTS.DIRECT, host, status: { ...status, bootId: 'old' }, fetchImpl });
+  const oldPermission = old.request('/api/owner/capability', { method: 'POST' });
+  const third = frame();
+  miss();
+  await third;
+  endPermission();
+  await oldPermission;
+  const stop = new AbortController();
+  const cancelled = frame(stop.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  stop.abort();
+  miss();
+  await cancelled;
+  const { frameTimeouts, afterHeaders, withStatus, withPermission, timeouts } = session.deliveryStats();
+  assert.deepEqual({ frameTimeouts, afterHeaders, withStatus, withPermission, timeouts },
+    { frameTimeouts: 3, afterHeaders: 1, withStatus: 1, withPermission: 1, timeouts: 3 });
+  assert.equal(session.deliveryStats().missed, 4);
+  assert.equal(calls.length, 7);
+  await session.stop();
+});
+
 test('frame counters separate long replies, unanswered requests, timeouts and HTTP errors without recording payloads', async () => {
   const { session, streams, clock } = setup();
   await session.start(['#111111']);
@@ -68,7 +142,8 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
   clock.tick(2200);
   onHealth({ delivered: true });
   assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
-    slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200] });
+    slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200],
+    frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0 });
   assert.equal(before.accepted, 1);
   assert.deepEqual(before.recentGaps, []);
   await session.stop();

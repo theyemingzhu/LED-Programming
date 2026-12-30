@@ -17,6 +17,33 @@ test('unrelated controller content and reload preserve existing physical checks'
   assert.equal(result.standaloneController.led.colorOrderConfirmed, true);
 });
 
+test('saving a pattern cycle preserves existing wiring and colour checks without granting new checks', () => {
+  const prior = { ...controller, controls: { encoder: { a: 4, b: 5, patternCycleIds: [] }, next: 8 } };
+  const next = structuredClone(prior);
+  next.controls.encoder.patternCycleIds = ['plasma'];
+  for (const current of [wiring, invalidated()]) {
+    const result = retainCardPhysicalVerification({ wiring: current, nextWiring: current, standaloneController: prior, nextStandaloneController: next });
+    assert.equal(result.wiring, current);
+    assert.equal(result.standaloneController.led.colorOrderConfirmed, true);
+    assert.deepEqual(result.standaloneController.controls.encoder.patternCycleIds, ['plasma']);
+  }
+});
+
+test('a changed encoder or button pin still invalidates physical checks alongside a new pattern cycle', () => {
+  const prior = { ...controller, controls: { encoder: { a: 4, b: 5, patternCycleIds: [] }, next: 8 } };
+  for (const controls of [
+    { encoder: { a: 6, b: 5 }, next: 8 },
+    { encoder: { a: 4, b: 5 }, next: 7 },
+    { encoder: { a: 4, b: 5, extraInput: 12 }, next: 8 },
+  ]) {
+    const next = { ...prior, controls: { ...controls, encoder: { ...controls.encoder, patternCycleIds: ['plasma'] } } };
+    const result = retainCardPhysicalVerification({ wiring, nextWiring: wiring, standaloneController: prior, nextStandaloneController: next });
+    assert.deepEqual(result.wiring.runs.map(run => run.verified), [false, false]);
+    assert.equal(result.wiring.verified, false);
+    assert.equal(result.standaloneController.led.colorOrderConfirmed, false);
+  }
+});
+
 test('changed output count invalidates its runs while preserving the other output', () => {
   const next = structuredClone(controller); next.outputs[0].pixels = 42;
   const result = retain(next);

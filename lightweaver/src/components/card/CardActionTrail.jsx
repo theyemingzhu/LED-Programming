@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
-  frameCountText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
+  frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
 } from '../../lib/cardActionTrail.js';
 import './card-action-trail.css';
 
@@ -42,7 +42,10 @@ function SaveTiming({ timing }) {
       {timing.reset && <p>{timing.reset} · {durationLabel(timing.resetAt)} after selection.</p>}
       {timing.counts && <>
         <p>Final preview · {frameCountText(timing.counts)}</p>
+        {timing.counts.frameTimeouts > 0 && <p>{frameTimeoutText(timing.counts)}</p>}
         <p>Long gaps exceed 1.5 s between confirmations. A gap can include several timeouts. Errors count final frame attempts.</p>
+        {timing.counts.frameTimeouts > 0 &&
+          <p>“After headers” means the card started replying. Checks can overlap the same frame without causing the delay.</p>}
         {timing.counts.gaps > 0 && timing.counts.slowSends != null &&
           <p>“During send” means a send took over 1.5 s. “Before send” means Studio waited that long to start the next send.</p>}
       </>}
