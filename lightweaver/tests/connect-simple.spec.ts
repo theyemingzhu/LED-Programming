@@ -530,6 +530,97 @@ test('setup-network route opens 192.168.4.1 only after the worker confirms joini
   ]);
 });
 
+for (const decision of ['deny', 'refuse prompt', 'allow', 'cancel', 'Safari'] as const) {
+  test('setup Wi-Fi keeps the network question in Studio · ' + decision, async ({ page, baseURL }, info) => {
+    const setup = 'http://192.168.4.1';
+    const popups: string[] = [];
+    let present = false, reads = 0, writes = 0, documents = 0;
+    // All addresses in this fresh HTTPS browser, including any popup,
+    // stay inside the fixture. Never reach a real setup network.
+    await page.context().route('**/*', route => {
+      const request = route.request();
+      if (new URL(request.url()).origin === setup && request.isNavigationRequest()) {
+        documents++;
+        if (present) return route.fulfill({ contentType: 'text/html', body: '<title>Unverified page</title><p>Practice only</p>' });
+      }
+      return route.abort('addressunreachable');
+    });
+    await installHttpsStudio(page, baseURL!);
+    await page.route(setup + '/**', route => {
+      const req = route.request();
+      if (req.method() === 'POST') writes++;
+      if (req.method() === 'GET' && req.url().endsWith('/api/status')) {
+        reads++;
+        if (present && !req.headers().origin) return route.fulfill({ status: 200, body: 'unverified' });
+      }
+      return route.abort('addressunreachable');
+    });
+    if (decision === 'Safari') await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
+    });
+    await page.addInitScript(state => {
+      const question = Object.assign(new EventTarget(), { state });
+      (window as any).answerQuestion = (answer: string) => {
+        question.state = answer;
+        question.dispatchEvent(new Event('change'));
+      };
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = ((descriptor: PermissionDescriptor) => String(descriptor.name).startsWith('local-network')
+        ? Promise.resolve(question) : query(descriptor)) as any;
+    }, decision === 'deny' ? 'denied' : 'prompt');
+    page.on('popup', popup => popups.push(popup.url()));
+    await page.goto(STUDIO_ORIGIN + '/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('setup-connect-card').click();
+    const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+    await panel.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
+    if (decision === 'Safari') present = true;
+    await panel.getByRole('button', { name: 'Continue after joining' }).click();
+    if (decision !== 'deny' && decision !== 'Safari') {
+      await expect(panel).toContainText('Allow local network access if asked');
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      // Let the first unsuccessful round finish under the open question.
+      await page.waitForTimeout(650);
+      expect(popups).toEqual([]);
+      expect(documents).toBe(0);
+      if (decision === 'cancel') await page.keyboard.press('Escape');
+      await page.evaluate(answer => (window as any).answerQuestion(answer),
+        decision === 'refuse prompt' ? 'denied' : 'granted');
+    }
+    if (decision === 'deny' || decision === 'refuse prompt') {
+      await expect(panel).toContainText('This browser is not allowed to look on your Wi-Fi', { timeout: 3500 });
+      await expect(panel.getByTestId('connection-open-card-page')).toBeVisible();
+    } else if (decision !== 'Safari') {
+      await page.waitForTimeout(350);
+      expect(popups).toEqual([]);
+      present = true;
+      if (decision === 'allow') {
+        await expect.poll(() => documents, { timeout: 6500 }).toBe(1);
+        await expect.poll(() => popups.length).toBe(1);
+        await expect(panel).toBeVisible();
+      } else {
+        await expect(panel).toBeHidden();
+        await page.waitForTimeout(1450);
+      }
+    }
+    await page.screenshot({ path: info.outputPath('setup-decision.png') });
+    if (decision !== 'allow' && decision !== 'Safari') {
+      expect(popups).toEqual([]);
+      expect(documents).toBe(0);
+    }
+    if (decision === 'deny') {
+      present = true;
+      await panel.getByTestId('connection-open-card-page').click();
+    }
+    if (decision === 'deny' || decision === 'Safari') {
+      await expect.poll(() => documents).toBe(1);
+      await expect.poll(() => popups.length).toBe(1);
+      await expect(panel).toBeVisible();
+    }
+    expect(writes).toBe(0);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  });
+}
+
 test('USB inspection does not ask the worker to know the board firmware history', async ({ page }) => {
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());

@@ -41,18 +41,20 @@ export function bestKnownHost(link = {}) {
   return stationIp || candidates[0] || DEFAULT_CARD_HOST;
 }
 
-function pauseForCard(ms, signal) {
+function pauseForCard(ms, signal, permission) {
   if (signal.aborted) return Promise.resolve();
   const win = typeof window === 'undefined' ? null : window;
   return new Promise(resolve => {
     function wake() {
       clearTimeout(timer);
       signal.removeEventListener('abort', wake);
+      permission?.removeEventListener?.('change', wake);
       win?.removeEventListener?.('online', wake);
       resolve();
     }
     const timer = setTimeout(wake, ms);
     signal.addEventListener('abort', wake, { once: true });
+    permission?.addEventListener?.('change', wake, { once: true });
     win?.addEventListener?.('online', wake, { once: true });
   });
 }
@@ -104,6 +106,7 @@ export async function findAndConnectCard({
   preferredHost = '',
   exactHost = false,
   bridgeFirst = false,
+  explicitPage = false,
   pair = false,
   offerCardId = false,
   onProgress = () => {},
@@ -341,18 +344,29 @@ export async function findAndConnectCard({
       if (current()) await pauseForCard(1_250, stopped);
     }
   };
-  // Only for an owner who asked for the card's own page. Where the browser can
-  // check first, the window opens once something answers there.
+  // Setup can prefer the card page, but confirming a Wi-Fi change is
+  // not a request to open an unreachable address under a network prompt.
   let pageRefused = false;
   const openCardPage = async () => {
     if (exactWritesRequired || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return;
     const { state, permission } = await reachWork;
-    // An open permission question answers nothing: the press decides then.
+    if (!explicitPage && permission) {
+      while (current() && permission.state === 'prompt') {
+        await pauseForCard(1_250, stopped, permission);
+      }
+      if (!current()) return;
+      if (permission.state === 'denied') {
+        reachProblem = 'denied';
+        abort();
+        return;
+      }
+      if (permission.state !== 'granted') return;
+    }
     const canAsk = state === 'direct' && (!permission || permission.state === 'granted');
     while (canAsk && current() && !await cardPageAnswers(host, { signal: stopped })) {
       if (current()) await pauseForCard(1_250, stopped);
     }
-    if (!current() || winner) return;
+    if (!current() || winner || (!explicitPage && permission && permission.state !== 'granted')) return;
     bridgeSearch = startCardBridgeSearch({ openHost: host });
     pageRefused = !bridgeSearch;
   };
@@ -429,13 +443,14 @@ export async function findAndConnectCard({
     }
     if (reachProblem && !observedFailure) return reachFailure(reachProblem, host, localStudioHandoffCandidate(host, persistedCard));
     const failure = connectionFailure(observedFailure, pageRefused);
-    if (failure.reason !== 'not-found' || bridgeFirst
+    if (failure.reason !== 'not-found' || (bridgeFirst && (explicitPage || bridgeSearch))
       || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return failure;
     const reach = await reachWork;
     if (reach.permission?.state === 'prompt') {
       const handoff = localStudioHandoffCandidate(host, persistedCard);
       return { ...failure, reason: 'network-prompt', ...(handoff ? { localHandoff: handoff } : { cardPageHost: host }), message: 'The browser is still asking about your local network. Choose Allow, then look again.' };
     }
+    if (bridgeFirst) return failure;
     // The same-tab way in loads the card's page here. Offer it only while the
     // browser cannot tell us that nothing is there.
     const localHandoff = reach.state !== 'direct' && localStudioHandoffCandidate(host, persistedCard);

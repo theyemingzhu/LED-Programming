@@ -467,7 +467,7 @@ export function CardConnectionCenter({
     window.location.hash = 'screen=flash&mode=install';
   };
 
-  const connect = async (rawHost = '', { bridge = false, exactHost = bridge, firstWifiSearch = false } = {}) => {
+  const connect = async (rawHost = '', { bridge = false, explicitPage = false, exactHost = bridge, firstWifiSearch = false } = {}) => {
     cancelUsbLookup();
     if (connectRun.current) return;
     setFailure('');
@@ -489,6 +489,7 @@ export function CardConnectionCenter({
         preferredHost: rawHost,
         exactHost,
         bridgeFirst: bridge,
+        explicitPage,
         offerCardId: firstWifiSearch && canSuggestCardId,
         signal: controller.signal,
         onProgress: progress => {
@@ -1214,7 +1215,7 @@ export function CardConnectionCenter({
       {failure && <p className="card-connection-failure" role="alert">{failure}</p>}
       {directAttempt?.cardPageHost && !directBusy && !usbInspection && (
         <div className="card-connection-actions">
-          <button type="button" className="btn" data-testid="connection-open-card-page" onClick={() => connect(directAttempt.cardPageHost, { bridge: true })}>Open the card’s own page</button>
+          <button type="button" className="btn" data-testid="connection-open-card-page" onClick={() => connect(directAttempt.cardPageHost, { bridge: true, explicitPage: true })}>Open the card’s own page</button>
         </div>
       )}
       {onOpenLocalHandoff && directAttempt?.localHandoff && !directBusy && !usbInspection && !directAttempt.connected && (
@@ -1268,7 +1269,7 @@ export function CardConnectionCenter({
         ) : (
           <>
             <p>Connecting through the card&rsquo;s own page is retained temporarily as a rollout fallback.</p>
-            <button type="button" className="btn" onClick={() => connect(host, { bridge: true })}>Connect through the card&rsquo;s own page (fallback)</button>
+            <button type="button" className="btn" onClick={() => connect(host, { bridge: true, explicitPage: true })}>Connect through the card&rsquo;s own page (fallback)</button>
           </>
         )}
       </details>
