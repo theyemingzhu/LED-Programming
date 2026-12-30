@@ -21,6 +21,20 @@ function sameOnlineProject(online, remote, snapshot) {
     && matches.length === 1 && same(matches[0]) && same(online.active) && same(remote));
 }
 
+// Older versions could keep an extra partial when a verified browser
+// copy gained its first card binding. Both documents must otherwise be
+// identical. Neither library destination is a safe one to choose.
+function bindingOnlyPair(match, evidence) {
+  if (match.status !== 'ambiguous' || match.source !== 'browser' || match.matches.length !== 2) return false;
+  const bound = match.matches.find(row => row.project.cardBinding);
+  const plain = match.matches.find(row => !row.project.cardBinding);
+  if (!bound?.recordId || !plain?.recordId || bound.recordId === plain.recordId) return false;
+  const { cardBinding, ...project } = bound.project;
+  return cardBinding.cardId === evidence.cardId && cardBinding.projectRevision === evidence.projectRevision
+    && project.origin?.kind === 'card-partial' && project.origin.cardId === evidence.cardId
+    && sameProjectLibraryRecordSnapshot(project, plain.project);
+}
+
 // Only a deliberate tab opening another project follows an installed browser
 // copy. A null result keeps the ordinary library open path.
 export function openVerifiedTabCopy({
@@ -48,8 +62,10 @@ export function openVerifiedTabCopy({
   const match = resolve();
   // The same ID in the library can be an earlier drawing with different
   // output settings. A deliberate tab switch may use the card's exact,
-  // independently saved layout when there is no matching local record.
-  if (match.status === 'none' && readLayout && openLayout && saved?.ok && current?.project?.id
+  // independently saved layout if there is no local match or the only
+  // difference between two partial copies is the verification receipt.
+  const pair = bindingOnlyPair(match, evidence);
+  if ((match.status === 'none' || pair) && readLayout && openLayout && saved?.ok && current?.project?.id
     && current.project.id !== projectId && link.state === 'connected-direct'
     && status.knownGoodProject && status.commandReady && status.outputReady && !status.safeMode
     && !status.provisionalSetup && !wifiJoinPending(status.wifi) && /^[a-f0-9]{64}$/.test(status.projectHead)
@@ -63,7 +79,13 @@ export function openVerifiedTabCopy({
 
   async function tryLayout() {
     const changed = { ok: false, reason: 'card-project-mismatch' };
-    const valid = () => canApply() && stillCurrent() && !readKeepOwed().includes(projectId) && resolve().status === 'none';
+    const candidates = choice => choice.matches?.map(row => row.candidate);
+    const originals = pair && structuredClone(candidates(match));
+    const valid = () => {
+      if (!canApply() || !stillCurrent() || readKeepOwed().includes(projectId)) return false;
+      const next = resolve();
+      return pair ? sameProjectLibraryRecordSnapshot(originals, candidates(next)) : next.status === 'none';
+    };
     if (!valid()) return changed;
     const found = await readLayout(link);
     if (!valid()) return changed;
