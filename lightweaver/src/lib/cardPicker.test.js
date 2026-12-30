@@ -1477,6 +1477,35 @@ test('Find cards probes account addresses first and sweeps the subnet they name'
   assert.equal(readPersistedCardIdentity(), null);
 });
 
+test('a verified second card on a known station ends the initial connected search before the wider search', async t => {
+  storageFixture(t);
+  const exact = { capabilities: { exactWrites: { version: 1 } } };
+  const peer = status(cardB, exact);
+  const accountCards = [accountRow(cardA, { address: hostA }), accountRow(cardB, { address: hostB })];
+  for (const [description, reply, knownPeerIds, shouldWiden] of [
+    ['known peer answered', peer, [cardB], false],
+    ['explicit wider search', peer, [], true],
+    ['no peer answered', null, [cardB], true],
+    ['the connected card answered twice', status(cardA, exact), [cardB], true],
+    ['no exact targeting support', status(cardB), [cardB], true],
+    ['missing boot', { ...peer, bootId: '' }, [cardB], true],
+    ['pending Wi-Fi', { ...peer, wifi: { transition: 'joining', transitionPending: true } }, [cardB], true],
+  ]) {
+    const requests = [];
+    let widened = false;
+    const result = await searchPickerCards({
+      sweep: true, knownPeerIds, accountCards,
+      fetchImpl: routeStatuses({ [hostA]: status(cardA, exact), [hostB]: reply }, requests),
+      runSweepBatch: async () => { widened = true; },
+    });
+    assert.equal(widened, shouldWiden, description);
+    if (!shouldWiden) assert.deepEqual(result.cards.map(card => card.id).sort(), [cardA, cardB]);
+    assert.ok(requests.some(r => new URL(r.url).hostname === hostB));
+    assert.ok(requests.every(r => r.init.method === 'GET'));
+    assert.equal(readPersistedCardIdentity(), null);
+  }
+});
+
 test('stopping Find before a queued batch starts issues no late requests or replacement offers', async t => {
   storageFixture(t);
   const search = new AbortController();

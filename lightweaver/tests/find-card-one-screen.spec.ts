@@ -493,6 +493,15 @@ test('Find another card gives a scheduled tab check a clear turn between search 
   await page.getByTestId('playback-find-another').click();
   const panel = page.getByTestId('find-another-card');
   await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
+  // A known second card answered directly. The first press must not
+  // start a wider search that can crowd out its next status check.
+  expect(due).toBe(false);
+  await expect(panel.getByRole('button', { name: 'Open Mandala' })).toBeVisible();
+  await expect(panel.getByTestId('find-card-where')).toHaveText('2 cards on Wi-Fi. USB cable not checked yet.');
+  const again = panel.getByRole('button', { name: 'Look for another card' });
+  await again.click();
+  await expect.poll(() => due, { timeout: 20_000 }).toBe(true);
+  await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
   expect(due).toBe(true);
   expect(collisions).toBe(0);
   await expect.poll(() => fresh).toBeGreaterThan(0);

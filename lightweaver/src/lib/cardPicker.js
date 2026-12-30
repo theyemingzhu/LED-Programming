@@ -452,6 +452,7 @@ export async function searchPickerCards({
   permission = localNetworkPermission,
   onPermission = () => {},
   sweep = false,
+  knownPeerIds = [],
   runSweepBatch = work => work(),
   accountCards = [],
   fetchImpl = globalThis.fetch,
@@ -546,6 +547,13 @@ export async function searchPickerCards({
   if (sweep && canContinue() && (found.size || await localNetworkAccessGranted())) {
     for (const batch of batches([...stationHints], SWEEP_CONCURRENCY)) {
       await Promise.all(batch.map(([host, id]) => check(host, SWEEP_TIMEOUT_MS, id)));
+    }
+    // A second tab answered on its own verified address. Leave the network
+    // free for its next status read. An explicit wider search has no shortcut.
+    const replies = [...found.values()];
+    if (replies.some(card => knownPeerIds.includes(card.id) && card.address && card.bootId
+      && card.exactWrites && !card.incompatible && !card.wifiPending)) {
+      return { cards: replies, unavailable: false };
     }
     // Two networks at most: the one that answers comes first, and a card list
     // that spans several homes must not turn one search into minutes.
