@@ -1520,9 +1520,10 @@ export function openLocalCardPage(rawHost = '', { path = '/', reason = 'open-car
   url.hash = fragment.toString();
   if (!win?.open) return { ok: false, reason: 'popup-blocked' };
   attachCardBridgeListener();
+  releaseInheritedBridgeWindowName(win);
   const askFirst = canAskCardFirst(win);
   const opened = openCardWindow(win, askFirst ? CARD_WAIT_PAGE : url.href, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
-  if (!opened) {
+  if (!opened || isCurrentBrowsingContext(opened, win)) {
     const active = reuseActiveBridgeWindow(host, origin);
     return active ? { ok: true, window: active } : { ok: false, reason: 'popup-blocked' };
   }
@@ -1866,11 +1867,12 @@ export function restoreCardBridgeHandoff(rawFlowId = '') {
   })) return staleRestoreResult();
   let opened = null;
   try {
-    opened = win.open(url.href, CARD_BRIDGE_WINDOW_NAME);
+    releaseInheritedBridgeWindowName(win);
+    opened = openCardWindow(win, url.href, CARD_BRIDGE_WINDOW_NAME);
   } catch {
     opened = null;
   }
-  if (!opened) {
+  if (!opened || isCurrentBrowsingContext(opened, win)) {
     dispatchBridgeChange();
     return { ok: false, reason: 'popup-blocked', retryable: true };
   }
