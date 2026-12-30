@@ -40,9 +40,16 @@ export function registerEditorInput(screen) {
   const press = event => {
     if (!event.isTrusted || document.hidden || cardSwitchPending()) return;
     const pane = event.target?.closest?.('[data-room-pane]');
+    // Switching editors leaves keyboard focus on the selected page button.
+    // Only its history shortcuts count. Visiting a page must stay passive.
+    const historyKey = event.type === 'keydown' && event.target === document.activeElement
+      && event.target?.dataset?.editorTab === screen && !event.defaultPrevented && !event.isComposing
+      && (event.ctrlKey || event.metaKey) && !event.altKey && /^(z|y)$/i.test(event.key)
+      && !document.querySelector('[role="dialog"], [role="menu"]');
     if (!(screen === 'layout' && event.target?.closest?.('[data-rail-tools]'))
-      && (!pane || pane.hidden || pane.dataset.roomPane !== screen)) return;
+      && !historyKey && (!pane || pane.hidden || pane.dataset.roomPane !== screen)) return;
     const link = getCardLinkState();
+    if (historyKey && !editorIsCurrent(link.card?.id, link.readiness?.projectId, screen, link)) return;
     gesture = { screen, id: link.card?.id, boot: link.readiness?.bootId, projectId: link.readiness?.projectId, time: performance.now() };
   };
   const inputs = ['pointerdown', 'pointerup', 'click', 'input', 'keydown'];

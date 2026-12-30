@@ -1,9 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isWaitingForCard, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
+import { isWaitingForCard, openCardWindow, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
 
 const card = () => ({ closed: false, location: { href: '/card-wait.html' } });
 const tick = (ms = 15) => new Promise(resolve => setTimeout(resolve, ms));
+
+test('reserving a named card window paints only a new, empty first document', () => {
+  const calls = [];
+  let target;
+  const win = { performance: { timeOrigin: 1_000, now: () => 50 }, open: (...args) => { calls.push(args); return target; } };
+  const empty = () => ({ style: {}, childNodes: [], setAttribute() {}, append(...nodes) { this.childNodes.push(...nodes); } });
+  const reserve = () => {
+    assert.equal(openCardWindow(win, '', 'card-window', 'popup'), target);
+    assert.deepEqual(calls.splice(0), [['', 'card-window', 'popup']]);
+  };
+  for (const change of [
+    t => { t.opener = {}; },
+    t => { t.performance.timeOrigin = 1_049; },
+    t => { t.history.length = 2; },
+    t => { t.location.href = 'https://studio.example/'; },
+    t => { t.document.title = 'Already open'; },
+    t => { t.document.head.append({}); },
+    t => { t.document.body.append({}); },
+    t => { Object.defineProperty(t, 'location', { get() { throw new Error('cross-origin'); } }); },
+  ]) {
+    const doc = { title: '', documentElement: empty(), head: empty(), body: empty(), createElement: empty };
+    target = { opener: win, location: { href: 'about:blank' }, history: { length: 1 }, performance: { timeOrigin: 1_051 },
+      document: doc, matchMedia: () => ({ matches: true }) };
+    change(target);
+    const before = JSON.stringify(doc);
+    reserve();
+    assert.equal(JSON.stringify(doc), before);
+  }
+  target = null;
+  reserve();
+  target = win;
+  reserve();
+});
 
 test('a card window stays on the dark page until the card answers, then moves once', async () => {
   const target = card();

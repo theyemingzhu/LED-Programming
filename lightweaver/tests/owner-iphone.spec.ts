@@ -104,6 +104,121 @@ const shot = async (page: Page, name: string) => {
 };
 const noSideways = async (page: Page) => expect(await page.getByTestId('piece-remote').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 
+test('a slow phone handoff paints immediately, then accepts the ready message from its own page', async ({ page }) => {
+  const { card, direct } = await iphone(page);
+  const visits: string[] = [];
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  await page.context().route(url => url.host === HOST, async route => {
+    const request = route.request();
+    visits.push(request.method() + ' ' + new URL(request.url()).pathname);
+    if (request.method() !== 'GET' || !request.isNavigationRequest()) return route.abort();
+    await gate;
+    await route.fulfill({ contentType: 'text/html', body: `<p>Waiting for a command</p><script>
+      opener.postMessage({ app: 'LightweaverCardBridge', type: 'ready' }, '${STUDIO_ORIGIN}');
+    </script>` });
+  });
+  const opened = page.waitForEvent('popup');
+  try {
+    const first = await page.evaluate(async host => {
+      const { openPieceWindow } = await import('/src/lib/pieceWindow.js' as string);
+      const open = window.open;
+      let child: Window | null = null;
+      window.open = (...args) => (child = open.apply(window, args));
+      try {
+        const held = openPieceWindow([host]);
+        (window as any).finishPhone = async () => {
+          const result = await held.ready;
+          await held.close();
+          return result.host;
+        };
+        const tab = child as Window | null;
+        if (!tab) throw new Error('missing popup');
+        const bounds = tab.document.getElementById('title')?.getBoundingClientRect();
+        return { first: tab.location.href, title: tab.document.getElementById('title')?.textContent,
+          width: tab.innerWidth, visible: tab.visualViewport?.width, scale: tab.visualViewport?.scale,
+          left: bounds?.left, right: bounds?.right,
+          color: tab.getComputedStyle(tab.document.body).backgroundColor, font: tab.getComputedStyle(tab.document.body).fontFamily };
+      } finally { window.open = open; }
+    }, HOST);
+    await expect.poll(() => visits).toEqual(['GET /']);
+    resume();
+    const popup = await opened;
+    await expect(popup.locator('p')).toHaveText('Waiting for a command');
+    const url = new URL(popup.url());
+    expect(url.host).toBe(HOST);
+    expect(url.searchParams.get('lwBridgeAttempt')).toBeTruthy();
+    expect(new URLSearchParams(url.hash.slice(1)).get('studioBridge')).toBe('1');
+    expect(await page.evaluate(() => (window as any).finishPhone())).toBe(HOST);
+    expect(first).toMatchObject({ first: 'about:blank', title: 'Looking for your card…', color: 'rgb(15, 13, 10)' });
+    expect(first.font).toContain('system-ui');
+    expect(first).toMatchObject({ width: 393, visible: 393, scale: 1 });
+    expect(first.left).toBeGreaterThanOrEqual(0);
+    expect(first.right).toBeLessThanOrEqual(first.visible!);
+    expect(visits).toEqual(['GET /']);
+    expect(direct).toEqual([]);
+    expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  } finally { resume(); }
+});
+
+async function checkDirectPhoneControls(page: Page, viaHelp: boolean) {
+  const { card, direct } = await iphone(page, { realPage: true });
+  const link = page.getByTestId('piece-open-card');
+  await expect(link).toHaveAttribute('rel', 'noopener');
+  await expect(link).toHaveAttribute('target', '_blank');
+  const href = (await link.getAttribute('href'))!;
+  expect([`http://${HOST}/`, `http://${ADDRESS}/`]).toContain(href);
+  if (viaHelp) {
+    await page.getByTestId('piece-is-dark').click();
+    await page.getByTestId('dark-cords-lit').click();
+    await expect(page.getByTestId('dark-choose')).toHaveText('Open Lotus');
+  }
+  const visits: string[] = [];
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  await page.context().route(url => url.host === new URL(href).host, async route => {
+    const request = route.request();
+    visits.push(request.method() + ' ' + request.url());
+    if (request.method() !== 'GET' || !request.isNavigationRequest()) return route.abort();
+    await gate;
+    await route.fulfill({ contentType: 'text/html', body: '<p>Card controls</p>' });
+  });
+  await page.evaluate(() => {
+    const open = window.open;
+    let tab: Window | null = null;
+    window.open = (...args) => (tab = open.apply(window, args));
+    (window as any).waiting = () => tab && ({
+      first: tab.location.href, text: tab.document.getElementById('title')?.textContent, detached: tab.opener === null,
+      width: tab.innerWidth, scale: tab.visualViewport?.scale,
+      color: tab.getComputedStyle(tab.document.body).backgroundColor,
+    });
+  });
+  const opened = page.waitForEvent('popup');
+  try {
+    await (viaHelp ? page.getByTestId('dark-choose') : link).click({ noWaitAfter: true });
+    await expect.poll(() => visits).toEqual(['GET ' + href]);
+    const first = await page.evaluate(() => (window as any).waiting());
+    resume();
+    const popup = await opened;
+    await expect(popup.locator('p')).toHaveText('Card controls');
+    expect(popup.url()).toBe(href);
+    expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+    expect(visits).toEqual(['GET ' + href]);
+    expect(direct).toEqual([]);
+    expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+    expect(first).toEqual({ first: 'about:blank', text: 'Looking for your card…', detached: true, color: 'rgb(15, 13, 10)',
+      width: 393, scale: 1 });
+  } finally { resume(); }
+}
+
+test('direct phone controls paint while waiting and the card has no opener', async ({ page }) => {
+  await checkDirectPhoneControls(page, false);
+});
+
+test('phone recovery opens the same controls with a painted wait and no opener', async ({ page }) => {
+  await checkDirectPhoneControls(page, true);
+});
+
 test('a look is made on an iPhone and one press plays it on the piece', async ({ page }) => {
   // A real card is off the air for about 14 seconds after a save.
   const { card, direct, stored } = await iphone(page, { restart: 14_200, realPage: true });

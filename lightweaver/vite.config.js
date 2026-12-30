@@ -19,6 +19,11 @@ import {
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const studioRelease = resolveStudioReleaseIdentity({ cwd: __dirname });
+// A new card window can paint before Studio's styles or an offline worker
+// arrive. Bundle only the waiting page's CSS, without a second palette.
+const waitPage = readFileSync(resolve(__dirname, 'public/card-wait.html'), 'utf8');
+const waitStyle = waitPage.match(/<style>([\s\S]*?)<\/style>/)?.[1].trim();
+if (!waitStyle) throw new Error('Missing card waiting page styles');
 
 function studioReleasePlugin() {
   return {
@@ -98,6 +103,7 @@ export default defineConfig(({ mode }) => {
       ? [react(), cardLocalAssetsPlugin()]
       : [react(), lightweaverApiPlugin(), studioReleasePlugin(), firmwareReleaseBuildGraphPlugin()],
     define: {
+      __LIGHTWEAVER_CARD_WAIT_CSS__: JSON.stringify(waitStyle),
       __LIGHTWEAVER_STUDIO_RELEASE__: JSON.stringify(studioRelease),
       __LIGHTWEAVER_BUILD_TARGET__: JSON.stringify(cardTarget ? 'card-local' : 'public-https'),
     },

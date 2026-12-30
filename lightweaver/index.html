@@ -20,7 +20,7 @@
   <link rel="icon" href="/app-icons/favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="icon" href="/app-icons/favicon-16.png" type="image/png" sizes="16x16" />
   <link rel="apple-touch-icon" href="/app-icons/apple-touch-icon.png" />
-  <link href="/fonts/local-fonts.css" rel="stylesheet" />
+  <link id="studio-fonts" href="/fonts/local-fonts.css" rel="preload" as="style" />
   <script>
     // Paint the saved theme before anything draws, so the loader never flashes dark on daylight.
     try {
@@ -163,6 +163,9 @@
     }
   </script>
   <script type="module">
+    // Start fetching fonts early, but never hold up the saved theme or loader.
+    const fonts = document.getElementById('studio-fonts');
+    if (fonts) fonts.rel = 'stylesheet';
     if (window.location.protocol !== 'file:') {
       import('/src/main.jsx').catch(window.showStudioStartupFailure);
       // A reload during USB setup already has a destination. Load its

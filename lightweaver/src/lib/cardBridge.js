@@ -19,7 +19,7 @@ import {
 import { isDifferentCardMismatch } from './cardReadiness.js';
 import { searchWithoutCardEditIntent } from './cardEditIntent.js';
 import { createStudioRouteStore } from './studioRoute.js';
-import { CARD_WAIT_PAGE, canAskCardFirst, isWaitingForCard, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
+import { CARD_WAIT_PAGE, canAskCardFirst, isWaitingForCard, openCardWindow, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { isCardLedType } from './cardHardwareContract.js';
 import {
@@ -553,7 +553,7 @@ function reuseActiveBridgeWindow(host, origin) {
 // click. Assigning location on that named window is how public Studio can
 // leave 192.168.4.1 for the remembered station address without another click.
 function navigateExistingCardBridgeWindow(host, origin) {
-  const target = ownedCardBridgeWindow() || adoptNamedCardBridgeWindow();
+  const target = ownedCardBridgeWindow() || adoptNamedCardBridgeWindow({ navigating: true });
   if (!target || bridgeTargetClosed(target)) return null;
   // Defense in depth: adoptNamedCardBridgeWindow already refuses to hand back
   // a self-match, but never assign location on this window itself regardless
@@ -1337,11 +1337,11 @@ export function attachCardBridgeListener() {
   listenerAttached = true;
 }
 
-function adoptNamedCardBridgeWindow() {
+function adoptNamedCardBridgeWindow({ navigating = false } = {}) {
   const win = browserWindow();
   if (!win?.open) return null;
   try {
-    const source = win.open('', CARD_BRIDGE_WINDOW_NAME);
+    const source = navigating ? openCardWindow(win, '', CARD_BRIDGE_WINDOW_NAME) : win.open('', CARD_BRIDGE_WINDOW_NAME);
     if (!source || bridgeTargetClosed(source) || ignoredBridgeWindows.has(source)) return null;
     if (isCurrentBrowsingContext(source, win)) {
       // The name resolved back to THIS window -- there is no separate card
@@ -1467,7 +1467,7 @@ export function openCardBridge(rawHost = '', {
   const origin = cardHostToUrl(host);
   const bridgeUrl = buildCardBridgeLaunchUrl(host, studioUrl);
   const askFirst = canAskCardFirst(win);
-  const opened = win.open(askFirst ? CARD_WAIT_PAGE : bridgeUrl, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
+  const opened = openCardWindow(win, askFirst ? CARD_WAIT_PAGE : bridgeUrl, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
   if (!opened || isCurrentBrowsingContext(opened, win)) {
     // Never treat this window as the bridge target, even if some host still
     // resolves the open back to self after the name was released above.
@@ -1520,9 +1520,10 @@ export function openLocalCardPage(rawHost = '', { path = '/', reason = 'open-car
   url.hash = fragment.toString();
   if (!win?.open) return { ok: false, reason: 'popup-blocked' };
   attachCardBridgeListener();
+  releaseInheritedBridgeWindowName(win);
   const askFirst = canAskCardFirst(win);
-  const opened = win.open(askFirst ? CARD_WAIT_PAGE : url.href, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
-  if (!opened) {
+  const opened = openCardWindow(win, askFirst ? CARD_WAIT_PAGE : url.href, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
+  if (!opened || isCurrentBrowsingContext(opened, win)) {
     const active = reuseActiveBridgeWindow(host, origin);
     return active ? { ok: true, window: active } : { ok: false, reason: 'popup-blocked' };
   }
@@ -1866,11 +1867,12 @@ export function restoreCardBridgeHandoff(rawFlowId = '') {
   })) return staleRestoreResult();
   let opened = null;
   try {
-    opened = win.open(url.href, CARD_BRIDGE_WINDOW_NAME);
+    releaseInheritedBridgeWindowName(win);
+    opened = openCardWindow(win, url.href, CARD_BRIDGE_WINDOW_NAME);
   } catch {
     opened = null;
   }
-  if (!opened) {
+  if (!opened || isCurrentBrowsingContext(opened, win)) {
     dispatchBridgeChange();
     return { ok: false, reason: 'popup-blocked', retryable: true };
   }
@@ -2346,7 +2348,7 @@ export function startCardBridgeSearch({ openHost = '' } = {}) {
   releaseInheritedBridgeWindowName(win);
   let target;
   try {
-    target = win.open('', CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
+    target = openCardWindow(win, '', CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
     if (!target || isCurrentBrowsingContext(target, win) || target.location?.href !== 'about:blank') return null;
   } catch {
     return null;

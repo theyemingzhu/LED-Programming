@@ -841,6 +841,9 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const autoWireRef = useRef(null);
   // Artwork in, finished show out (layout/show/): offered after an import, or from the File menu.
   const makeShow = useMakeShow({ onShown: () => { state.clearLayoutSelection?.(); chooseLayersMode('arrange'); } });
+  // An automatic show can reuse the same row IDs for different layers.
+  // Once someone starts working in the panel, keep the rows they picked.
+  const cancelIncomingShow = makeShow.stage === 'arriving' ? makeShow.dismiss : undefined;
   const showCard = installerSetup || !makeShow.stage ? null
     : makeShow.stage === 'offer' && makeShow.reading ? <ShowOffer reading={makeShow.reading} onOpen={makeShow.choose} onDismiss={makeShow.dismiss}/>
       : makeShow.trying?.first && makeShow.stage === 'trying' ? <ShowArrived moodId={makeShow.trying.choice.moodId} onStep={makeShow.step}
@@ -1676,7 +1679,8 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           {!saveInToolbar && refreshWarning}
         </WireHoverDescription>
         {phone && sideSwitch}
-        <div className="la-mode-content is-draw" id="layout-inspector-content">
+        <div className="la-mode-content is-draw" id="layout-inspector-content"
+             onPointerDownCapture={cancelIncomingShow} onKeyDownCapture={cancelIncomingShow}>
           {!(showLayers && !specsOpen) && <FollowArtwork state={state} liveFrameRef={liveFrameRef}/>}
           {showLayers && !specsOpen && <LayersPanel key={`${projectId}:${projectLifecycle.generation}`} state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}

@@ -46,6 +46,13 @@ async function cacheFirst(request) {
   return (await cache.match(request)) || fetch(request);
 }
 
+// Pages redirects .html to a clean path. A navigation cannot use a cached
+// response with that redirect history. Keep the body and headers intact.
+function navigationPage(page) {
+  if (!page.redirected || new URL(page.url).origin !== self.location.origin) return page;
+  return new Response(page.body, { status: page.status, statusText: page.statusText, headers: page.headers });
+}
+
 async function networkFirst(request, fallbackPath) {
   try {
     // The server can already be on a newer build. Keep the last complete
@@ -54,7 +61,7 @@ async function networkFirst(request, fallbackPath) {
   } catch (error) {
     const cache = await caches.open(CACHE_NAME);
     const fallback = await cache.match(fallbackPath);
-    if (fallback) return fallback;
+    if (fallback) return request.mode === 'navigate' ? navigationPage(fallback) : fallback;
     throw error;
   }
 }
@@ -63,7 +70,13 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
-  if (request.mode === 'navigate' && url.pathname === '/mapper.html') {
+  // The card's Wi-Fi may have no internet. Show the small local waiting
+  // page immediately, without falling back to another Studio session.
+  if (request.mode === 'navigate' && (url.pathname === '/card-wait.html' || url.pathname === '/card-wait')) {
+    event.respondWith(cacheFirst('/card-wait.html').then(navigationPage));
+    return;
+  }
+  if (request.mode === 'navigate' && (url.pathname === '/mapper.html' || url.pathname === '/mapper')) {
     event.respondWith(networkFirst(request, '/mapper.html'));
     return;
   }
@@ -90,7 +103,8 @@ export async function generateServiceWorker({ distDir = defaultDistDirectory } =
     .map(file => `/${file}`)
     .sort();
   const localShell = files
-    .filter(file => file === 'index.html' || file === 'mapper.html' || file === 'manifest.webmanifest' || file.startsWith('fonts/') || file.startsWith('app-icons/'))
+    .filter(file => file === 'index.html' || file === 'mapper.html' || file === 'card-wait.html'
+      || file === 'manifest.webmanifest' || file.startsWith('fonts/') || file.startsWith('app-icons/'))
     .map(file => `/${file}`);
   const precache = [...new Set(['/index.html', '/studio-release.json', ...localShell, ...hashedAssets])].sort();
   const release = JSON.parse(await readFile(resolve(directory, 'studio-release.json'), 'utf8'));

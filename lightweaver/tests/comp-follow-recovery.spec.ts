@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { cardState } from './harness/cardStates';
-import { addColumn } from '../src/lib/compColumns.js';
+import { addColumn, activeColumnId, columnView } from '../src/lib/compColumns.js';
 import { addOverlay } from '../src/lib/overlays.js';
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
@@ -780,6 +780,42 @@ test('a partial frame receipt in Chromium distinguishes a deadline from Stop wit
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+});
+
+test('Undo on the selected Layout tab returns both playback and the editable copy to the previous look', async ({ page }) => {
+  test.setTimeout(defaultTimingName() === 'real' ? 200_000 : 100_000);
+  await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 4000; });
+  const { card } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const posts = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
+  const writes = () => posts('/api/config');
+  const storedLook = () => {
+    const copy = card.state.projectStore;
+    if (!copy) return null;
+    const groupings = JSON.parse(copy.text).project.layout.groupings;
+    const grouping = groupings.groupings.find((item: { id: string }) => item.id === groupings.activeId);
+    const comp = columnView(groupings, grouping.id, activeColumnId(grouping));
+    return [copy.projectId, comp.columnName, comp.whole?.look?.swatchId];
+  };
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
+  await expect.poll(storedLook, { timeout: 15_000 }).toEqual([card.state.projectId, 'TEST', 'plasma']);
+  const previous = card.state.bootId;
+  const copies = posts('/api/projects/commit').length;
+  expect(writes()).toHaveLength(2);
+  const layout = page.getByTestId('room-switch').getByRole('button', { name: 'Layout' });
+  await layout.click();
+  await expect(layout).toBeFocused();
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_ID);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => writes().length, { timeout: 20_000 }).toBe(3);
+  const restored = writes()[2].body as any;
+  expect(restored.piece.id).toBe(card.state.projectId);
+  expect(restored.zones).toEqual((writes()[0].body as any).zones);
+  await expect.poll(storedLook, { timeout: 45_000 }).toEqual([card.state.projectId, 'TEST', 'ocean']);
+  await expect(page.locator('[data-save-state="on-card"]').first()).toBeVisible();
+  expect(card.state.bootId).not.toBe(previous);
+  expect(card.state.projectFingerprint).toBe(restored.projectFingerprint);
+  expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
+  expect(writes()).toHaveLength(3);
 });
 
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {

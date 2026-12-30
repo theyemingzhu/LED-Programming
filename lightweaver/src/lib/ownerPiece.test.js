@@ -6,7 +6,7 @@ import { ClientLoadError } from '../client/clientProjectLoad.js';
 import { addCollectionLook, keepMadeLook, newPlaylist, normalizeOwnerSet, ownerLooks } from './ownerSet.js';
 import { DEFAULT_MAKE } from './ownerMake.js';
 import { pieceSentence, playPlaylist, putLooks, sendThroughPage, startTry } from './ownerPiece.js';
-import { openPieceWindow } from './pieceWindow.js';
+import { openPieceControls, openPieceWindow } from './pieceWindow.js';
 import { CARD_BRIDGE_APP } from './cardBridge.js';
 
 const project = JSON.parse(readFileSync(new URL('../../tests/fixtures/real-card-project-2026-11-24.json', import.meta.url), 'utf8'));
@@ -93,6 +93,28 @@ async function phone(id, { held = false, busy = false, ack, statusChange } = {})
   };
   return { target, page, connect, play, messages, status };
 }
+
+test('direct controls only open the local home page and detach before navigation', () => {
+  const calls = [];
+  const tab = {
+    location: { href: 'about:blank', replace(href) { calls.push([href, tab.opener]); } },
+    close() { calls.push('closed'); },
+  };
+  const win = { open(...args) { calls.push(args); return tab; } };
+  const href = 'http://lotus.local/';
+  for (const other of ['http://example.org/', 'http://name@lotus.local/', href + 'api/status', href + '?command', href + '#command', 'about:blank']) {
+    assert.equal(openPieceControls(other, win), false);
+  }
+  assert.deepEqual(calls, []);
+  tab.opener = win;
+  assert.equal(openPieceControls(href, win), true);
+  assert.deepEqual(calls, [['about:blank', '_blank'], [href, null]]);
+  calls.length = 0;
+  Object.defineProperty(tab, 'opener', { get: () => win, set() {} });
+  assert.equal(openPieceControls(href, win), false);
+  assert.deepEqual(calls, [['about:blank', '_blank'], 'closed']);
+  assert.equal(openPieceControls(href, { open: () => null }), false);
+});
 
 test('the phone opens read-only and attaches a single provisional controller grant to the installed look', async () => {
   const { target, play, messages } = await phone('lw-012345678901');

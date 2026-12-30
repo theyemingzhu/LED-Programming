@@ -1450,6 +1450,18 @@ test('a Studio tab that inherited the bridge window name is never navigated in p
   assert.equal(opened.at(-1).name, CARD_BRIDGE_WINDOW_NAME);
 });
 
+test('Wi-Fi setup never navigates the Studio tab carrying the inherited bridge name', () => {
+  const tab = fakeCardTab();
+  const { win, opened } = stubWindowWithInheritedBridgeName({ openResult: tab });
+  const before = win.location.href;
+  const result = openLocalCardPage('192.168.4.1', { path: '/?wifiSetup=1' });
+  assert.equal(win.location.href, before);
+  assert.equal(win.name, '');
+  assert.equal(result.window, tab);
+  assert.equal(opened.length, 1);
+  assert.equal(new URL(opened[0].url).search, '?wifiSetup=1');
+});
+
 test('a Studio tab that inherited the bridge window name is never adopted as a bridge target either', () => {
   const { win, opened } = stubWindowWithInheritedBridgeName({ openResult: null });
   win.location.search = '?cardBridge=1&cardHost=192.168.50.61';

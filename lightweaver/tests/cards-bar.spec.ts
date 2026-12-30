@@ -1574,6 +1574,32 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
   }
 });
 
+// A Layout save installs playback, then stores the editable copy. A commit
+// contains hashes, not the actual look. Check the payload and its readback.
+async function checkMandalaChange(card: Awaited<ReturnType<typeof keeping>>['cards']['mandala'],
+  start: number, bootId: string, patternId: string) {
+  const writes = () => configWrites(card).slice(start);
+  await expect.poll(() => writes().map((r: any) => r.path), { timeout: 20_000 })
+    .toEqual(['/api/config', '/api/projects/commit']);
+  const [playback, backup] = writes();
+  expect(playback.exact).toEqual({ cardId: MANDALA_CARD, bootId });
+  expect(playback.body.piece.id).toBe(mandala.id);
+  expect(playback.body.startupPatternId).toBe('lightweaver-section-layout');
+  expect(playback.body.zones).toEqual([
+    expect.objectContaining({ id: 'layer-whole', patternId, ranges: [{ start: 0, count: 402 }] }),
+  ]);
+  expect(backup.exact).toEqual({ cardId: MANDALA_CARD, bootId: card.state.bootId });
+  expect(backup.body.projectId).toBe(mandala.id);
+  await expect.poll(() => card.state.projectStore?.head).toBe(backup.body.contentHash);
+  const { project } = JSON.parse(card.state.projectStore!.text);
+  expect(project.id).toBe(mandala.id);
+  expect(project.backup.kind).toBe('layout-only');
+  const { activeId, groupings } = project.layout.groupings;
+  expect(groupings.find((g: any) => g.id === activeId)?.whole?.look?.swatchId).toBe(patternId);
+  expect(project.layout.strips.map((s: any) => s.pixelCount)).toEqual(mandala.layout.strips.map(s => s.pixelCount));
+  expect(writes()).toHaveLength(2);
+}
+
 // Use the existing guarded practice cards. Stop at the first wrong recipient,
 // wrong stored project or missing acknowledgement. The test clock never runs
 // on a physical board. A separate real-time journey covers elapsed playback.
@@ -1612,19 +1638,18 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
     });
     await expect.poll(saves, { timeout: 4000 }).toEqual([{ trigger: 'manual-save', checked: true }]);
     await quiet(1200);
+    const boot = spirit.state.bootId;
     await change('ocean');
-    await expect.poll(() => configWrites(spirit).length, { timeout: 20_000 }).toBe(initial + 1);
+    await checkMandalaChange(spirit, initial, boot, 'ocean');
     await expect(page.locator('[data-save-state="on-card"]').first()).toBeVisible({ timeout: 25_000 });
     expect(configWrites(sky)).toEqual([]);
     expect(looks(sky)).toEqual([]);
-    expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain(mandala.id);
-    expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain('ocean');
     expect(await saves()).toEqual([
       { trigger: 'manual-save', checked: true }, { trigger: 'quiet-save', checked: true },
     ]);
     stored = spirit.state.projectFingerprint;
     expect(stored).toBeTruthy();
-    saved = initial + 1;
+    saved = initial + 2;
   });
   await test.step('Reload and verify both installed identities before group play', async () => {
     const reads = spirit.requests.filter(r => r.path === '/api/status').length;
@@ -1781,9 +1806,9 @@ test('a design kept by itself only ever goes to its own card, also when another 
   expect(configWrites(cards.tree), 'nothing is stored while Mandala is open').toHaveLength(onTree);
 
   // Mandala's own change goes to Mandala.
+  const boot = cards.mandala.state.bootId;
   await change('fire');
-  await expect.poll(() => configWrites(cards.mandala).length, { timeout: 30_000 }).toBe(onMandala + 1);
-  expect(JSON.stringify(configWrites(cards.mandala).at(-1).body)).toContain(mandala.id);
+  await checkMandalaChange(cards.mandala, onMandala, boot, 'fire');
   expect(configWrites(cards.tree)).toHaveLength(onTree);
 
   // The store restarts Mandala; both cards answer again before the next switch.
@@ -1797,7 +1822,7 @@ test('a design kept by itself only ever goes to its own card, also when another 
   await page.waitForTimeout(5000);
   expect(await page.evaluate(() => localStorage.getItem('lw_keep_on_piece_v1')), 'its change still counts as not stored').toContain(tree.id);
   expect(configWrites(cards.tree), 'nothing without a press').toHaveLength(onTree);
-  expect(configWrites(cards.mandala)).toHaveLength(onMandala + 1);
+  expect(configWrites(cards.mandala)).toHaveLength(onMandala + 2);
 });
 
 test('a change still waiting is never stored on its card after that card was erased or given another piece', async ({ page, baseURL }) => {

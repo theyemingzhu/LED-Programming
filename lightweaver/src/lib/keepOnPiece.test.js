@@ -208,10 +208,14 @@ test('Layout cannot schedule an unverified, stale or incomplete installation eve
 test('Layout compares the last quiet firmware read with the verified binding before syncing a project', async () => {
   const app = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
   const code = app.slice(app.indexOf('const saveProjectToCard = useCallback'), app.indexOf('// The card holds what this browser last saved'));
-  const attempt = async (installation, before, byItself = true) => {
+  const attempt = async (installation, before, byItself = true, { switching = false, current = true, returned = live } = {}) => {
     const noop = () => {};
     const writes = [];
+    const backups = [];
+    let reading = before;
     const deps = { ...keep, cardLink: { card: { id }, readiness: live, host: 'lightweaver.local', validatedBootId: 'boot' },
+      cloudLibrary: { session: null }, isProjectLifecycleMarkerCurrent: () => current, cardSwitchPending: () => switching,
+      saveCardBackupAfterInstall: async options => { backups.push(options); return { ok: true }; },
       projectLifecycle: { installation }, currentProjectId: 'tree', cardStatus: {}, cardSaveRef: {}, setCardSavePending: noop,
       dismissNoticeKey: noop, beginEditorSave: noop, noteCardAction: noop, finishCardAction: noop, useCallback: fn => fn,
       prepareEditorSave: async () => () => true, withStudioHardwareOperation: (_kind, work) => work(),
@@ -220,11 +224,24 @@ test('Layout compares the last quiet firmware read with the verified binding bef
       prepareCardDeployment: () => ({ config: {}, runtimePackage: {} }), cardSaveProjectFromSnapshot: noop,
       prepareCardStoragePayload: noop, connectedCardConfigLimitBytes: noop, runtimePackageForCardOperation: () => ({}),
       noteCardCheckHold: noop, noteCardCheckRelease: noop, withCardReadRetry: read => read(), CARD_READ_RETRY: {},
-      readCardProjectEvidence: async () => before, syncRuntimePackageToCard: options => writes.push(options.allowProjectChange),
-      waitForCardDeploymentVerification: () => ({ cardId: id }), storedByCard: noop, markProjectInstalled: noop,
+      readCardProjectEvidence: async () => reading,
+      syncRuntimePackageToCard: options => {
+        writes.push(options.allowProjectChange);
+        reading = returned;
+        return { rebooting: false };
+      },
+      waitForCardDeploymentVerification: async (_prepared, { readEvidence }) => readEvidence(), storedByCard: noop, markProjectInstalled: noop,
       flushProjectAutosave: noop, setStandaloneController: noop, commitProjectStateWithoutEdit: noop };
     const save = new Function(...Object.keys(deps), code + 'return saveProjectToCard;')(...Object.values(deps));
     await save({ byItself });
+    const safeBackup = writes.length && !switching && current && returned === live;
+    assert.equal(backups.length, safeBackup ? 1 : 0);
+    if (backups.length) {
+      assert.equal(backups[0].verifiedBootId, live.bootId);
+      assert.equal(backups[0].project.id, live.projectId);
+      assert.equal(backups[0].previousStatus, live);
+      assert.equal(backups[0].sameBootSave.evidence, returned);
+    }
     return writes;
   };
   assert.deepEqual(await attempt(record, { ...live, projectRevision: 3 }), []);
@@ -232,4 +249,9 @@ test('Layout compares the last quiet firmware read with the verified binding bef
   assert.deepEqual(await attempt(record, { ...live, projectFingerprint: undefined }), []);
   assert.deepEqual(await attempt(record, live), [false]);
   assert.deepEqual(await attempt({ ...record, verified: false }, live, false), [true]);
+  assert.deepEqual(await attempt(record, live, true, { switching: true }), [false]);
+  assert.deepEqual(await attempt(record, live, true, { current: false }), [false]);
+  for (const changed of [{ bootId: 'different' }, { cardId: 'other' }, { projectId: 'other' }]) {
+    assert.deepEqual(await attempt(record, live, true, { returned: { ...live, ...changed } }), [false]);
+  }
 });
