@@ -518,6 +518,8 @@ function revokedStreamError(reason = 'authority-revoked') {
 }
 
 export const HTTP_FRAME_RETRIES = 3;
+// Local evidence only. A JSON reply cannot set this marker.
+const RECOVERED_SEQUENCE = Symbol('recovered sequence');
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
@@ -772,9 +774,11 @@ export function createHttpFrameTransport(host = '', {
       // frame arrives; either way the card answers 409. A caller that names no
       // sequence takes a fresh lease and sends the frame again, a few times,
       // before the failure is reported.
+      let reconciling = false;
       for (let attempt = 0; ; attempt += 1) {
         try {
-          return await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
+          const result = await sendFrameOnce(pixels, seg, attempt ? { ...options, newerFrame: undefined } : options);
+          return reconciling ? { ...result, [RECOVERED_SEQUENCE]: true } : result;
         } catch (error) {
           // A timeout after headers leaves the sequence just as uncertain
           // as a missing header. Verify who still has the lights before
@@ -810,6 +814,7 @@ export function createHttpFrameTransport(host = '', {
             // A WebSocket source can be active even with both labels empty.
             const vacant = expired && !lease?.lostReply && !owner.studioStream && !owner.streamWindow && !owner.streamScreen;
             if (!sameStream && !vacant) stopUnverifiedPreview();
+            if (sameStream && lease.lostReply) reconciling = true;
           }
           lease = null;
         }
@@ -1064,12 +1069,13 @@ export function createCardFrameStream({
     if (truncationNotice) truncationNoticeAt = now();
   }
 
-  function emitHealth(frameTag, sentAt) {
+  function emitHealth(frameTag, sentAt, sequenceRecovered) {
     if (typeof onHealth !== 'function') return;
     try {
       onHealth({
         active,
         ...(frameTag !== undefined ? { frameTag } : {}),
+        ...(sequenceRecovered ? { sequenceRecovered: true } : {}),
         ...(sentAt !== undefined && !consecutiveFailures && lastDeliveredAt >= sentAt
           ? { sendMs: lastDeliveredAt - sentAt } : {}),
         delivered: consecutiveFailures === 0,
@@ -1131,6 +1137,7 @@ export function createCardFrameStream({
       && (!ownership || ownership.isOwner());
     const send = (async () => {
       const sentAt = now();
+      let sequenceRecovered = false;
       try {
         // Leave a slow link its full deadline. Only abandon the wait for
         // a stale picture on a warm, responsive link with a newer one ready.
@@ -1162,6 +1169,7 @@ export function createCardFrameStream({
         } else {
           lastSentAt = now();
           lastDeliveredAt = lastSentAt;
+          sequenceRecovered = result?.[RECOVERED_SEQUENCE] === true;
           quickReplies = frameTag?.following && lastSentAt >= sentAt && lastSentAt - sentAt < 250
             ? Math.min(4, quickReplies + 1) : 0;
           sentFrames += 1;
@@ -1173,7 +1181,7 @@ export function createCardFrameStream({
       } catch (error) {
         if (isCurrent()) noteFailure(error);
       }
-      if (isCurrent()) emitHealth(frameTag, sentAt);
+      if (isCurrent()) emitHealth(frameTag, sentAt, sequenceRecovered);
     })();
     inflightPromise = send;
     try {

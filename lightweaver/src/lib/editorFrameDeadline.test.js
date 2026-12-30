@@ -108,6 +108,7 @@ for (const applied of [false, true]) {
     assert.equal(stats.timeouts, 1);
     assert.equal(stats.frameTimeouts, 1);
     assert.equal(stats.newerFrameTimeouts, 1);
+    assert.equal(stats.sequenceRecoveries, applied ? 1 : 0);
     assert.equal(stats.missed, 1);
     assert.equal(stats.gaps, 0);
     assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
@@ -146,7 +147,7 @@ for (const [label, options, changed, resume] of [
       setTimeout(() => controller.abort(new DOMException('Frame deadline', 'TimeoutError')), ms);
       return controller.signal;
     });
-    const { tick, waiting, frames, leases, calls, status, director } = await preview(t,
+    const { tick, waiting, frames, leases, calls, status, director, session } = await preview(t,
       { screen: 'layout', count: 553, applied: true, body: true, ...options });
     const sent = frames.length;
     await tick(2100);
@@ -155,6 +156,7 @@ for (const [label, options, changed, resume] of [
     Object.assign(status, changed);
     await tick(9900);
     assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.equal(session.deliveryStats().sequenceRecoveries, resume ? 1 : 0);
     assert.equal(frames[sent].seq, frames[sent - 1].seq);
     if (resume) {
       assert.equal(leases(), 2);
