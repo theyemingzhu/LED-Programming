@@ -5,6 +5,9 @@ import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { toggleSpecs } from './harness/canvasView';
 import { openCardFromBar } from './harness/cardTab';
+import { useOwnerLayout } from './harness/ownerLayout';
+import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { testBaseURL } from './testPort.mjs';
 
 // Live in Layout: the practice card receives live frames while the
 // switch is on, and gets its own look back when it goes off. Nothing is saved.
@@ -805,6 +808,54 @@ test('Two windows: a protected Wiring test must finish before the other editor c
   await follows(pageA);
   await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
   await expect(check).toHaveAttribute('aria-pressed', 'false');
+});
+
+test.describe('Test lights in the public Layout', () => {
+  test.use({ baseURL: STUDIO_ORIGIN });
+
+  for (const delay of [0, 4500]) test('a rejected frame on a new boot retires the test before the idle check at ' + delay + ' ms', async ({ page }, info) => {
+    test.setTimeout(65_000);
+    await useOwnerLayout(page);
+    await installHttpsStudio(page, testBaseURL);
+    const { card } = await openLayoutWithCard(page, {}, {
+      ownerNoTouch: true, exactWrites: true, studioStreamPriority: true,
+    });
+    await page.getByTestId('mode-wiring').click();
+    await leadLayout(page);
+    const button = page.getByTestId('wire-check');
+    const line = page.getByTestId('wire-check-lights-state');
+    await button.click();
+    await expect(line).toHaveText('On the lights');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    // Hit both the first delivered frame and an established stream.
+    if (delay) await page.waitForTimeout(delay);
+    const oldBoot = card.state.bootId;
+    const refused = page.waitForResponse(response =>
+      response.url().endsWith('/api/exact/v1/stream/frame') && response.status() === 409);
+    card.state.installedStartupPatternId = 'ocean';
+    card.reboot();
+    card.dropFrameSockets(true);
+    const seen = card.requests.length;
+    const frames = card.frames.length;
+    expect(card.state.bootId).not.toBe(oldBoot);
+    await refused;
+    await expect.soft(button).toHaveAttribute('aria-pressed', 'false', { timeout: 5000 });
+    await page.screenshot({ path: info.outputPath('https-boot-guard.png') });
+    await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toBeVisible({ timeout: 1000 });
+    await expect(line.filter({ hasText: /Reconnecting/ })).toHaveCount(0);
+    if (delay) await page.waitForTimeout(1740);
+    const after = card.requests.slice(seen);
+    expect(after.filter(r => r.method === 'GET' && r.path === '/api/status').length).toBeGreaterThanOrEqual(2);
+    expect(after.filter(r => r.path.startsWith('/api/stream/') && r.exact?.bootId === card.state.bootId)).toEqual([]);
+    expect(card.frames.length).toBe(frames);
+    await expect(button).toHaveAttribute('aria-pressed', 'false', { timeout: 1000 });
+    await button.click();
+    await expect(line).toHaveText('On the lights', { timeout: 5000 });
+    await expect(page.getByRole('alert').filter({ hasText: 'Start the test again' })).toHaveCount(0);
+    expect(card.frames.length).toBeGreaterThan(frames);
+    expect(card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.exact)
+      .toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
+  });
 });
 
 test('A restart during Test lights retires the previous boot until another deliberate press', async ({ page }, info) => {
