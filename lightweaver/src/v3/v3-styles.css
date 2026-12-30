@@ -1855,7 +1855,8 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 
 /* A tight top bar drops the crumb's status words (the dot still says unsaved)
    rather than cutting them off mid-word. */
-@container (max-width: 420px) { .crumb .proj-status { display: none; } }
+@container (max-width: 240px) { .crumb .proj-status { display: none; } }
+@media (max-width: 640px) { @container (max-width: 420px) { .crumb .proj-status { display: none; } } }
 
 /* ── One slider ──────────────────────────────────────────────────────────────
    Every fader in Studio: a thin track with a round green handle. The paint is on
