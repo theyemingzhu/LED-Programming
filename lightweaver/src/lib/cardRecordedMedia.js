@@ -162,10 +162,10 @@ export function mediaProjectChanged(cause) {
   return new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.', cause);
 }
 
-// A normal status check can see a replacement while the recording read is
-// in flight. Keep that evidence even if the read succeeds and a later status
-// goes back to the old project. Losing permission alone proves no change.
-function changedDuringRead(before, after, identity, host) {
+// A status check can see a replacement before the upload's commit reply
+// or its readback. Stop at that receipt even if a later check would show
+// the old project again. Losing permission alone proves no change.
+function changedDuringReceipt(before, after, identity, host) {
   const status = after?.readiness;
   return after?.state === 'connected-direct' && after.host === host
     && after.card?.id === identity.cardId && after.validatedBootId === identity.bootId
@@ -312,17 +312,17 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
         method: 'POST', headers: authHeaders(identity, capability),
         body: { ...authBody(identity, capability), ...body }, signal,
       });
-      if (verb !== 'read') return send();
+      if (verb !== 'commit' && verb !== 'read') return send();
       const before = linkState()?.readiness;
       let reply;
       try {
         reply = await send();
       } catch (error) {
         if (['transport-revoked', 'controller-changed'].includes(error?.reason)
-          && changedDuringRead(before, linkState(), identity, authority.host)) throw mediaProjectChanged(error);
+          && changedDuringReceipt(before, linkState(), identity, authority.host)) throw mediaProjectChanged(error);
         throw error;
       }
-      if (changedDuringRead(before, linkState(), identity, authority.host)) throw mediaProjectChanged();
+      if (changedDuringReceipt(before, linkState(), identity, authority.host)) throw mediaProjectChanged();
       return reply;
     };
   }
