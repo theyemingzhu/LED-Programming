@@ -216,6 +216,7 @@ import './patterns-workspace.css';
 import '../styles/project-stacks.css';
 import './patterns-studio.css';
 import './patterns-page.css';
+import { PANES_QUERY, PaneDock, PanesMenu } from './PaneDock.jsx';
 import { PaceLine } from '../components/layout/layers/PatternPanel.jsx';
 import { SwatchFilter } from '../components/layout/layers/SwatchFilter.jsx';
 import { matchesFilters, matchesSearch, swatchFacets } from '../lib/swatchFilter.js';
@@ -689,6 +690,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const paneTab = roomTab === 'ideas' ? roomTab : '';
     const layersMode = layerRows.length > 0 && (!editingLayoutSection || Boolean(paneTab));
     const onPhone = useMediaMatch('(max-width: 760px)');
+    const panesOn = useMediaMatch(PANES_QUERY) && layersMode;
     // A piece with no comp yet offers its rows here, as Layout does; the first change makes the comp.
     const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
     useEffect(() => {
@@ -5018,7 +5020,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           requestAnimationFrame(() => menuButtonRef.current?.focus({ preventScroll: true }));
         }} />}
         <div className="screen-scroll" ref={workspaceScrollRef}>
-          <div className="pm pm-workspace pm-studio" data-section-scale={sectionScale} data-library={libraryTab} data-layers={layersMode ? 'true' : undefined}>
+          <div className="pm pm-workspace pm-studio" data-section-scale={sectionScale} data-library={libraryTab} data-layers={layersMode ? 'true' : undefined} data-panes={panesOn ? 'true' : undefined}>
             <span className="sr-only" role="status">{sectionFixFeedback?.projectId === projectId ? sectionFixFeedback.message : ''}</span>
             {/* hero */}
             <header className="pm-hero">
@@ -5068,6 +5070,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
               <div className="pm-actions">
+                {panesOn && <PanesMenu/>}
                 <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
@@ -5173,6 +5176,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               {/* MAIN */}
               <section className="pm-main">
                 <div className="pm-piece-col">
+                <div className="pl-stage">
                 {editingSavedLook && (expandedStackId !== activeLookId || libraryTab !== 'stacks')
                   && !stackInstallBlockerIds?.includes(activeLookId) && renderSectionFix(editingSavedLook, { source: 'assignments', showName: true, testId: 'stack-assignment-section-fix', focusAfterUpdate: () => () => previewPaneRef.current?.querySelector('button')?.focus({ preventScroll: true }) })}
                 {sectionFixResult('assignments', activeLookId)}
@@ -5476,6 +5480,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
+                </div>
                 {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
@@ -5854,6 +5859,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 </div>
 
               </aside>
+              {panesOn && <PaneDock/>}
             </div>
           </div>
         </div>
