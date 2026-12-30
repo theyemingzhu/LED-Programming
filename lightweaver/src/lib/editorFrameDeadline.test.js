@@ -9,7 +9,7 @@ import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
   at = 9, body = false, moving = true, priority = true, editorFollow = true,
-  conflict = 'sequence is not nextSequence' } = {}) {
+  conflict = 'sequence is not nextSequence', refusal = null } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
     for (let n = 0; n < ms; n += 10) {
@@ -55,13 +55,18 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     if (frame.seq !== next) return Response.json({ error: conflict }, { status: 409 });
     const success = () => ({ ok: true, nextSequence: ++next, expiresInMs: 6000 });
     if (frames.length !== at) return Response.json(success());
+    if (refusal) {
+      Object.assign(status, refusal.change);
+      return Response.json({ error: refusal.error }, { status: 409 });
+    }
     const result = applied ? success() : null;
     const hold = () => new Promise((resolve, reject) => {
       waiting = { signal, finish: () => {
         const response = result || success();
         resolve(body ? response : Response.json(response));
       } };
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      signal.addEventListener('abort', () => reject(body
+        ? new DOMException('Reading the response was aborted', 'AbortError') : signal.reason), { once: true });
     });
     return body ? { ok: true, json: hold } : hold();
   };
@@ -78,8 +83,8 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     editorFollow, validate: () => ready,
     getFrame: () => Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
   await director.whenSettled();
-  for (let n = 0; !waiting && n < 100; n++) await tick(10);
-  assert.ok(waiting, 'reached the deliberately delayed reply');
+  for (let n = 0; frames.length < at && n < 100; n++) await tick(10);
+  assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
   return { tick, frames, calls, states, waiting, status, claim, session, director,
     invalidate: () => { ready = false; }, leases: () => leases };
 }
@@ -124,6 +129,43 @@ for (const [label, options] of [
     await tick(160);
     assert.equal(session.deliveryStats().missed, 0);
     assert.ok(frames.length > before);
+  });
+}
+
+for (const [label, options, changed, resume] of [
+  ['same screen and sequence refusal', {}, {}, true],
+  ['different screen in the same window', {}, { streamScreen: 'pattern' }, false],
+  ['the same screen on a replacement lease', { conflict: 'stream lease binding changed' }, {}, false],
+  ['a different screen before warm-up', { at: 3 }, { streamScreen: 'pattern' }, false],
+]) {
+  test('the full frame deadline during a response body checks ownership on ' + label, async t => {
+    // The response headers arrived. Chromium rejects the body with AbortError
+    // while the request's own deadline signal carries TimeoutError.
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Frame deadline', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+    const { tick, waiting, frames, leases, calls, status, director } = await preview(t,
+      { screen: 'layout', count: 553, applied: true, body: true, ...options });
+    const sent = frames.length;
+    await tick(2100);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(frames.length, sent);
+    Object.assign(status, changed);
+    await tick(9900);
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.equal(frames[sent].seq, frames[sent - 1].seq);
+    if (resume) {
+      assert.equal(leases(), 2);
+      assert.equal(director.getState().state, 'live');
+      assert.ok(frames.length > sent + 1);
+    } else {
+      assert.equal(leases(), 1);
+      assert.equal(frames.length, sent + 1);
+      assert.equal(director.getState().state, 'stood-down');
+      assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+    }
   });
 }
 
@@ -175,6 +217,40 @@ for (const [cause, patch] of [
     assert.equal(director.getState().state, 'stood-down');
     assert.match(director.getState().error.message, /verify the preview/);
     assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+  });
+}
+
+for (const [label, error, change, resume, priority = true] of [
+  ['reused labels', 'stream lease binding changed', {}, false],
+  ['another screen', 'stream lease binding changed', { streamScreen: 'pattern' }, false],
+  ['unnamed holder', 'stream lease binding changed', { streamWindow: '' }, false],
+  ['another window', 'stream lease binding changed', { streamWindow: 'another' }, false],
+  ['new boot', 'stream lease is missing', { bootId: 'restart' }, false],
+  ['another card', 'stream lease expired', { cardId: 'lw-000000000002' }, false],
+  ['changed screen after a sequence refusal', 'sequence is not nextSequence', { streamScreen: 'pattern' }, false],
+  ['new holder after expiry', 'stream lease expired', { streamScreen: 'pattern' }, false],
+  ['unknown refusal', 'frame source busy or frame range invalid', {}, false],
+  ['missing current status', 'stream lease is missing', { capabilities: {} }, false],
+  ['no owner labels on an older card', 'stream lease binding changed', {}, false, false],
+  ['same sequence holder', 'sequence is not nextSequence', {}, true],
+  ['active WebSocket at expiry', 'stream lease expired', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
+  ['active WebSocket with no lease', 'stream lease is missing', { studioStream: true, streamWindow: '', streamScreen: '' }, false],
+  ['expired lease', 'stream lease expired', { studioStream: false, streamWindow: '', streamScreen: '' }, true],
+  ['missing lease', 'stream lease is missing', { studioStream: false, streamWindow: '', streamScreen: '' }, true],
+]) {
+  test('an immediate frame refusal checks ownership on ' + label, async t => {
+    const { tick, frames, leases, calls, director } = await preview(t, {
+      screen: 'layout', count: 553, priority, refusal: { error, change },
+    });
+    await tick(9900);
+    assert.equal(leases(), resume ? 2 : 1);
+    assert.equal(director.getState().state, resume ? 'live' : 'stood-down');
+    if (resume) assert.ok(frames.length > 10);
+    else assert.equal(frames.length, 9, 'the refused frame must be the last write');
+    assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
+    if (change.studioStream || change.streamScreen === 'pattern') {
+      assert.equal(director.getState().error.streamOwner?.bindingChanged, true, 'retire the local grant across editor changes');
+    }
   });
 }
 

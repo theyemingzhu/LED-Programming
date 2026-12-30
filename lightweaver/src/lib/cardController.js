@@ -632,8 +632,9 @@ export function createCardController({
     const entry = entries.get(target?.id);
     return valid(target, entry) && allowedDuringRestart(target, entry, route);
   }
-  // A 3500 card can name a rival stream, but cannot retire the browser's
-  // editor grant. Remember that loss across Layout and Patterns remounts.
+  // A 3500 card can name a rival or refuse our binding even when a child
+  // window copied both labels. Retire only the matching browser editor
+  // grant so changing screens cannot take playback back automatically.
   function watchEditorStream({ cardId, bootId, host }) {
     const entry = entries.get(cardId);
     const target = entry?.target;
@@ -642,7 +643,8 @@ export function createCardController({
     const visit = selectionVersion;
     const generation = entry.snapshot.generation;
     return owner => {
-      if (!owner?.otherWindow || !owner.streamWindow || owner.cardId !== cardId || owner.bootId !== bootId
+      const namedRival = owner?.otherWindow && owner.streamWindow;
+      if ((!namedRival && owner?.bindingChanged !== true) || owner.cardId !== cardId || owner.bootId !== bootId
         || selected !== cardId || visit !== selectionVersion || entries.get(cardId) !== entry
         || target.host !== entry.target.host || target.transport !== entry.target.transport
         || generation !== entry.snapshot.generation || !valid(target, entry)
@@ -655,7 +657,8 @@ export function createCardController({
       try {
         storage.setItem(RETIRED + cardId, JSON.stringify({ owner: tabId, bootId, generation: entry.wire.generation }));
       } catch { /* The original grant will expire. */ }
-      stop(entry, 'lost', 'Another Studio window took the lights. Take control to play here.');
+      stop(entry, 'lost', namedRival ? 'Another Studio window took the lights. Take control to play here.'
+        : 'The card is using a different preview. Take control to play here.');
       // This tab gets no storage event for its own retirement. Observe it now
       // so the next Take compares against that loss, still rejecting a new owner.
       if (!readLocal(entry.target)) syncLocal(entry);

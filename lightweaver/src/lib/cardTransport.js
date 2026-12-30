@@ -328,6 +328,21 @@ export function createTransportAuthority({
   };
   const baseUrl = transport === CARD_TRANSPORTS.LOCAL ? '' : cardHostToUrl(normalizedHost);
   const doFetch = fetchImpl || globalThis.fetch;
+  // Only the normal link check can validate a restart. Move it forward
+  // on this selection when a frame is refused or its owner read sees
+  // the new boot. Neither observation allows us to replay a write.
+  const checkStreamRestart = () => {
+    if (currentCardSwitch()) return;
+    const current = link?.getState?.();
+    const selected = readPersistedCardIdentity();
+    if (current?.state === 'connected-direct' && sameSnapshot(immutableSnapshot, currentSnapshot())
+      && current.card?.id === immutableSnapshot.cardId && current.validatedBootId === immutableSnapshot.bootId
+      && current.readiness?.bootId === immutableSnapshot.bootId && current.readiness.projectId === status.projectId
+      && selected?.id === immutableSnapshot.cardId && selectedAtCreation?.id === selected.id
+      && (selected.pickerSelectionId || '') === (selectedAtCreation.pickerSelectionId || '')) {
+      link.checkForController?.(current);
+    }
+  };
   const request = async (path, init = {}, newerFrame) => {
     assertCurrent();
     if (waitingForProject(immutableSnapshot.cardId) && isCardMutation(path, init.method) && path !== '/api/owner/capability') throw switchingError();
@@ -361,6 +376,7 @@ export function createTransportAuthority({
     }
     delete fetchInit.controllerIntent;
     delete fetchInit.layoutRead;
+    delete fetchInit.afterFrameRefusal;
     const paired = readPersistedCardIdentity();
     const exactWrite = isCardMutation(path, init.method)
       && (exactWritesRequired || paired?.exactWritesRequired === true || cardRequiresExactWrites(immutableSnapshot.cardId));
@@ -398,6 +414,10 @@ export function createTransportAuthority({
       if (!layoutCommit && result?.ok !== false && (!result?.head || result.head === init.body?.contentHash)) controller?.accepted(init.body, result);
       if (path === '/api/status' && result?.cardId === immutableSnapshot.cardId && result.bootId === immutableSnapshot.bootId) {
         noteVerifiedCardReply(normalizedHost, result.cardId, started);
+      } else if (init.afterFrameRefusal && exactWritesRequired && path === '/api/status'
+        && (init.method || 'GET') === 'GET' && result?.cardId === immutableSnapshot.cardId
+        && typeof result.bootId === 'string' && result.bootId && result.bootId !== immutableSnapshot.bootId) {
+        checkStreamRestart();
       }
       outcome = result;
       return result;
@@ -410,20 +430,8 @@ export function createTransportAuthority({
         revocationReason = error.code;
         error.reason = error.code;
         error.requestSent = true;
-        // A frame or its lease can be the first operation to notice a restart.
-        // Bring the ordinary two-read check forward on this selection only.
-        // The rejection never identifies a new boot or replays the frame.
         if (firstRefusal && (path === '/api/stream/frame' || path === '/api/stream/lease') && request.init.method === 'POST'
-          && error.status === 409 && error.code === CARD_RESTARTED_REASON && !currentCardSwitch()) {
-          const current = link?.getState?.();
-          const selected = readPersistedCardIdentity();
-          if (current?.state === 'connected-direct' && sameSnapshot(immutableSnapshot, currentSnapshot())
-            && current.card?.id === immutableSnapshot.cardId && current.validatedBootId === immutableSnapshot.bootId
-            && current.readiness?.bootId === immutableSnapshot.bootId && current.readiness.projectId === status.projectId
-            && selected?.id === paired.id && (selected.pickerSelectionId || '') === (paired.pickerSelectionId || '')) {
-            link.checkForController?.(current);
-          }
-        }
+          && error.status === 409 && error.code === CARD_RESTARTED_REASON) checkStreamRestart();
       }
       throw error;
     } finally {

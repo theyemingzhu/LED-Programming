@@ -226,6 +226,53 @@ test('a named stream in another browser survives ordinary navigation in the old 
   }
 });
 
+test('a copied window label cannot take a replacement stream back by changing editors', async ({ page, browser }, info) => {
+  const { open, card } = board(true, { matchingStrip: true });
+  const other = await independent(browser, info);
+  const changes = () => card.requests.filter(r => r.method === 'POST'
+    && (persisted(r.path) || ['/api/stream/lease', '/api/stream/stop', '/api/control'].includes(r.path)));
+  try {
+    // A newly opened child can inherit the opener's sessionStorage. Isolate
+    // the two tabs here so only the actual lease refusal can stop the first.
+    for (const tab of [page, other]) await tab.addInitScript(() => {
+      sessionStorage.setItem('lw.studioWindowId', 'copied-label');
+    });
+    await Promise.all([open(page), open(other)]);
+    await pick(page, 'Forge');
+    await expect.poll(() => card.frames.length).toBeGreaterThan(3);
+    const first = card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.body?.leaseId;
+    expect(first).toBeTruthy();
+    await pick(other, 'Ocean');
+    await expect.poll(() => card.httpLeaseLog.length).toBe(2);
+    for (const lease of card.httpLeaseLog) expect(lease).toMatchObject({ windowId: 'copied-label', screen: 'pattern' });
+    const second = card.requests.findLastIndex(r => r.path === '/api/stream/lease');
+    await expect.poll(() => card.requests.slice(second + 1)
+      .some(r => r.path === '/api/stream/frame' && r.body?.leaseId === first)).toBe(true);
+    const after = card.frames.length;
+    await expect.poll(() => card.frames.length).toBeGreaterThan(after + 5);
+    await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+    await expect(page.getByPlaceholder('Search patterns')).toBeVisible();
+    const atReturn = card.frames.length;
+    await expect.poll(() => card.frames.length).toBeGreaterThan(atReturn + 5);
+    expect(changes().map(r => r.path)).toEqual(['/api/stream/lease', '/api/stream/lease']);
+    await controls(page, 'view');
+    await controls(other, 'owned');
+    await openMenu(page);
+    await expect(panel(page)).toContainText('The card is using a different preview.');
+    await panel(page).getByRole('button', { name: 'Take control', exact: true }).click();
+    await controls(page, 'owned');
+    await pick(page, 'Plasma');
+    const regained = card.frames.length;
+    await expect.poll(() => card.frames.length).toBeGreaterThan(regained + 3);
+    await controls(other, 'view');
+    expect(changes().map(r => r.path)).toEqual(Array(3).fill('/api/stream/lease'));
+  } finally {
+    await other.context().close();
+  }
+});
+
 test('old firmware names its browser-only limit and coordinates two tabs without a controller endpoint', async ({ page }, info) => {
   const { open, card } = board(true);
   const other = await page.context().newPage();

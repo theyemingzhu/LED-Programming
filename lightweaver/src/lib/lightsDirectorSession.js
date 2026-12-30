@@ -154,7 +154,7 @@ export function createLeanLightsSession({
       otherWindow = health.otherWindow === true || health.lastError?.otherWindow === true;
       lastError = health.lastError || Object.assign(new Error('Another Studio window took the lights'), { reason: health.reason });
       delivered = false;
-      void yieldToNewOwner();
+      void yieldToNewOwner(lastError.streamOwner);
       return;
     }
     if (health?.delivered === true && !health.truncated) {
