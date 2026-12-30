@@ -785,6 +785,8 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect(check.getByTestId('save-timing')).toContainText('Aurora');
   await expect(check.getByTestId('save-timing')).toContainText('First frame');
   await expect(check.getByTestId('save-timing')).toContainText('Final preview');
+  await expect(check.getByTestId('save-timing')).toContainText(/pauses? since selection · First at/);
+  await expect(check.getByTestId('save-timing')).toContainText(/gaps? with a timeout · Longest gap/);
   await expect(check.getByTestId('save-timing')).toContainText(/\b[1-9]\d* long gap/);
   await expect(check.getByTestId('card-action-text')).not.toHaveValue(new RegExp(card.state.cardId));
   await expect(check.getByRole('button', { name: 'Clear recent check' })).toHaveCount(0);
@@ -795,6 +797,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('save-timing')).toContainText('Selection to verification');
+  await expect(page.getByTestId('save-timing')).toContainText('Longest gap');
   const recent = page.getByTestId('card-action-text');
   await expect(recent).toBeVisible();
   const receipts = (await recent.inputValue()).split('\n');

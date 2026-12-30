@@ -62,6 +62,8 @@ export function createLeanLightsSession({
   let acceptedFrames = 0;
   let missed = 0, timeouts = 0, httpErrors = 0, gaps = 0;
   let slowSends = 0, lateStarts = 0;
+  let timeoutGaps = 0, timeoutSinceDelivery = false;
+  let recentGaps = Object.freeze([]);
   let lastError = null;
   let restored = null;
   let stopPromise = null;
@@ -160,6 +162,10 @@ export function createLeanLightsSession({
       const gap = at - lastDeliveredAt;
       if (lastDeliveredAt !== null && gap > stallMs) {
         gaps++;
+        if (timeoutSinceDelivery) timeoutGaps++;
+        // The timer takes its own baseline on a confirmed frame. These
+        // bounded durations let it find a maximum for that interval alone.
+        recentGaps = Object.freeze([...recentGaps.slice(-127), Math.round(gap)]);
         // Timing says where the wait occurred, never which device caused
         // it. Don't infer an idle pump after an unsuccessful transmission.
         if (Number.isFinite(health.sendMs) && health.sendMs >= 0 && health.sendMs <= gap) {
@@ -167,6 +173,7 @@ export function createLeanLightsSession({
           else if (!lastError && gap - health.sendMs > stallMs) lateStarts++;
         }
       }
+      timeoutSinceDelivery = false;
       lastError = null;
       lastDeliveredAt = at;
       stalledMs = 0;
@@ -181,7 +188,7 @@ export function createLeanLightsSession({
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
     missed++;
-    if (lastError.name === 'TimeoutError') timeouts++;
+    if (lastError.name === 'TimeoutError') { timeouts++; timeoutSinceDelivery = true; }
     else if (lastError.reason === 'http-frame-failed') httpErrors++;
     // A refused frame may mean another window holds the lease: ask the card.
     if (failing > 0 && lastError.reason === 'http-frame-failed') {
@@ -270,9 +277,9 @@ export function createLeanLightsSession({
       if (failure) throw failure;
       return { restored };
     },
-    // Snapshot totals only on request. No event, frame or error history.
+    // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
-      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts };
+      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };
