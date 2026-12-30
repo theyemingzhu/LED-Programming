@@ -5499,10 +5499,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 {/* browse */}
                  <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} hidden={Boolean(paneTab)} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
                   {/* Saved looks sit beside Patterns as one compact pair of chips; both stay reachable. */}
-                  <div className="project-stack-library-head">
-                    {layersMode ? <strong className="pl-library-name">{libraryTab === 'stacks' ? 'All comps' : 'Patterns'}</strong> : <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />}
+                  {!(layersMode && libraryTab === 'patterns') && <div className="project-stack-library-head">
+                    {layersMode ? <strong className="pl-library-name">All comps</strong> : <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />}
                     {libraryTab === 'stacks' && !layersMode && newLookButton()}
-                  </div>
+                  </div>}
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
                   {libraryTab === 'patterns' && expandedStackId !== null && <div className="project-stack-howto"><button type="button" className="wordlink" data-testid="stack-return-save" onClick={() => setLibraryTab('stacks')}>Back to look</button></div>}
                   {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Saved looks">
@@ -5597,7 +5597,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>
                   <div className="pm-bank-filters">
                   <div className="pl-searchrow">
-                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patterns" aria-label="Search patterns" /></div>
+                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${filtered.length === 1 ? '1 pattern' : `${filtered.length} patterns`}`} aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {!layersMode && newLookButton()}
@@ -5606,7 +5606,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <div className="chips">
                       {PATTERN_CATS.filter(c => c.id !== 'mix').map((c) => <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
                     </div>
-                    <span className="pt-count">{Math.min(shownCount, filtered.length)} of {filtered.length} shown</span>
                   </div>
                   </div>
                   {/* This refusal now floats (see the 'pattern-gate-notice'

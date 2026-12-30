@@ -167,9 +167,9 @@ test('the pattern bank header count never exceeds its own total', async ({ page 
   if (match) {
     expect(Number(match[1])).toBeLessThanOrEqual(Number(match[2]));
   }
-  // The correctly-scoped duplicate stays, so the fact is not lost, only the
-  // broken restatement of it.
-  await expect(page.locator('.pt-count')).toBeVisible();
+  // The correctly-scoped count is said in the search box, so the fact is not
+  // lost, only the broken restatement of it.
+  await expect(page.getByPlaceholder(/^Search \d+ patterns$/)).toBeVisible();
 });
 
 // ── Item 4: the refusal notice stays clear of the target card ──────────────

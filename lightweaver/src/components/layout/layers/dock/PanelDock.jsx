@@ -5,7 +5,7 @@ import './panel-dock.css';
 import {
   DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, DOCK_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W, SECOND_MAX_W, SECOND_MIN_W,
   clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameBasis, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
-  letGoOnce, neighbourBelow, readDock, resetDock, ROOM_PANELS, roomStyle, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, writeDock } from './panelDock.js';
+  letGoOnce, neighbourBelow, readDock, resetDock, ROOM_PANELS, restsAlone, roomStyle, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, withRests, writeDock } from './panelDock.js';
 import { ICONS } from './SideRail.jsx';
 import { quietMs } from '../../../../lib/quietMotion.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
@@ -135,6 +135,16 @@ export function PanelDock({ children, room = null }) {
     writeDock(next);
   }, [slideFrom]);
 
+  // Panels with nothing to show rest as their title bar (useDockRest) and open again when they have something.
+  // It is never stored: a fold the owner made is `state.folded`, and it stays theirs.
+  const resting = !narrow && Boolean(room) && room !== 'off'; // panels that make room for each other may also rest
+  const [rests, setRests] = useState({}); // { [panelId]: 'resting' | 'woken' }: woken is one opened by hand anyway
+  const rest = useCallback((id, empty) => setRests(current => {
+    if (Boolean(current[id]) === Boolean(empty)) return current;
+    const { [id]: _was, ...others } = current;
+    return empty ? { ...others, [id]: 'resting' } : others;
+  }), []);
+
   useEffect(() => {
     const onResize = () => commit(current => clampFloating(current, viewport()));
     window.addEventListener('resize', onResize);
@@ -168,11 +178,20 @@ export function PanelDock({ children, room = null }) {
     let next = state;
     if (narrow) next = { ...next, floating: {}, stacks: {}, iconic: {} };
     if (narrow || !wide) next = { ...next, columns: { ...next.columns, second: [] } };
-    return next;
-  }, [narrow, wide, state]);
+    return resting ? withRests(next, rests) : next;
+  }, [narrow, wide, state, rests, resting]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const fold = useCallback((id, value) => {
+    if (resting && restsAlone(stateRef.current, id) && rests[id]) {
+      setRests(current => ({ ...current, [id]: value ? 'resting' : 'woken' }));
+      if (value) return;
+    }
+    commit(current => setFolded(current, id, value));
+  }, [commit, resting, rests]);
   // An icon strip's panel that is no longer in an icon window is not pulled out.
   const flyoutNow = flyout && iconicTop(shown, flyout.id) != null && hostOf(shown, flyout.id) === flyout.host ? flyout : null;
-  const value = useMemo(() => ({ state: shown, stateRef, commit, dockRef, secondRef, overlay, narrow, compact: narrow || !wide, titles, focusTab, flyout: flyoutNow, setFlyout, room: narrow ? null : room }), [room, shown, commit, overlay, narrow, wide, titles, flyoutNow]);
+  const value = useMemo(() => ({ state: shown, stateRef, shownRef, commit, fold, rest, dockRef, secondRef, overlay, narrow, compact: narrow || !wide, titles, focusTab, flyout: flyoutNow, setFlyout, room: narrow ? null : room }), [room, shown, commit, fold, rest, overlay, narrow, wide, titles, flyoutNow]);
 
   // A pulled-out panel closes on a press outside it and its strip, or Escape.
   useEffect(() => {
@@ -441,20 +460,28 @@ export function useDockFold(fallbackKey = null) {
   const dock = useContext(DockContext);
   const [own, setOwn] = useState(() => readOwnFold(fallbackKey));
   const inDock = Boolean(panel && dock);
-  const host = panel?.host;
-  const commit = dock?.commit;
+  const foldFrame = dock?.fold;
+  const id = panel?.id;
   const set = useCallback(value => {
-    if (inDock) { commit(current => setFolded(current, host, value)); return; }
+    if (inDock) { foldFrame(id, value); return; }
     setOwn(value);
     if (!fallbackKey) return;
     try { window.localStorage.setItem(fallbackKey, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-  }, [inDock, commit, host, fallbackKey]);
-  const folded = inDock ? isFolded(dock.state, host) : own;
+  }, [inDock, foldFrame, id, fallbackKey]);
+  const folded = inDock ? isFolded(dock.state, panel.host) : own;
   const onDoubleClick = inDock ? undefined : event => {
     if (event.target.closest?.(NO_FOLD) && !event.target.closest?.(FOLD_TAB)) return;
     set(!own);
   };
   return [folded, set, onDoubleClick];
+}
+
+// The panel has nothing to show: in the dock it closes to its title bar by itself, and opens when `empty` ends.
+export function useDockRest(empty) {
+  const id = useContext(PanelContext)?.id;
+  const rest = useContext(DockContext)?.rest;
+  useLayoutEffect(() => { if (id) rest?.(id, empty); }, [id, rest, empty]);
+  useEffect(() => () => { if (id) rest?.(id, false); }, [id, rest]);
 }
 
 // For a panel whose own component renders the dock: it hands its children the fold, since a hook
@@ -520,7 +547,8 @@ export function DockPanel({ id, title, resize = true, children }) {
   const style = flyStyle || roomy || (floating
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
     : (isFiller
-      ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : id === 'advanced' && dock.room === 'part' ? '26px' : DOCKED_MIN_H }
+      ? dock.room === 'none' && ['swatches', 'overlays'].includes(id) ? { flex: '1000 1 248px', minHeight: DOCKED_MIN_H } // nothing picked: shares the room with Layers
+      : { flex: '1 1 0', minHeight: id === 'layers' ? undefined : id === 'advanced' && dock.room === 'part' ? '26px' : DOCKED_MIN_H }
       : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}`, '--dock-full-h': narrow || state.heights[host] != null ? undefined : `${height}px` } : undefined)));
 
   // The panel's slot among the docked ones, for the insertion line and release.
@@ -825,7 +853,7 @@ export function DockPanel({ id, title, resize = true, children }) {
   // Pattern tab opens a folded panel, so the fold seen when the double-click began is what flips.
   const pressed = useRef({ at: 0, folded: false });
   const notePress = event => {
-    if (event.detail === 1) pressed.current = { at: Date.now(), folded: isFolded(stateRef.current, id) };
+    if (event.detail === 1) pressed.current = { at: Date.now(), folded: isFolded(dock.shownRef.current, id) };
   };
   const foldOnDouble = event => {
     const target = event.target;
@@ -833,9 +861,9 @@ export function DockPanel({ id, title, resize = true, children }) {
     if (hidden || !bar || !wrapRef.current?.contains(bar)) return;
     if (!target.closest(FOLD_TAB) && target.closest(NO_FOLD)) return;
     const press = pressed.current;
-    const was = Date.now() - press.at < DOUBLE_CLICK_MS ? press.folded : isFolded(stateRef.current, id);
+    const was = Date.now() - press.at < DOUBLE_CLICK_MS ? press.folded : isFolded(dock.shownRef.current, id);
     pressed.current = { at: 0, folded: false };
-    commit(current => setFolded(current, id, !was));
+    dock.fold(id, !was);
   };
 
   // A panel that was left sized beyond what the dock can now hold gives way. Checked when its own size or place changes and
@@ -855,14 +883,21 @@ export function DockPanel({ id, title, resize = true, children }) {
   // state changes in a render the height the frame had before is compared with the height it has now, and the frame
   // is held at the old one and let go to the new (docked or floating; the frames below follow because they sit below).
   // A frame whose size changes because another folded (the one that now stretches to the bottom) glides too.
+  const styleRef = useRef(style);
+  styleRef.current = style;
   const glide = useRef({ epoch: null, seen: 0, timer: 0, running: false });
   const clearGlide = wrap => {
     const g = glide.current;
     window.clearTimeout(g.timer);
     g.running = false;
-    // Back to what React set (a docked frame's flex, a floating one's height), not to nothing.
-    Object.entries(g.held || {}).forEach(([prop, value]) => { if (value) wrap.style.setProperty(prop, value); else wrap.style.removeProperty(prop); });
-    g.held = null;
+    // Back to what React set last (a docked frame's flex, a floating one's height), not to nothing, and not to
+    // what it was when the glide began: picking a part changes the sizes while the panels are still opening.
+    const drawn = styleRef.current || {};
+    if (g.held) HOLD_PROPS.forEach(prop => {
+      const value = drawn[prop.replace(/-(\w)/g, (_, letter) => letter.toUpperCase())];
+      if (value == null) wrap.style.removeProperty(prop); else wrap.style.setProperty(prop, typeof value === 'number' ? `${value}px` : value);
+    });
+    g.held = false;
     delete wrap.dataset.gliding;
   };
   useLayoutEffect(() => {
@@ -880,7 +915,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     if (hidden || !changed || !before || !now || Math.abs(before - now) < 4) return;
     const ms = quietMs();
     if (!ms) return;
-    g.held = Object.fromEntries(HOLD_PROPS.map(prop => [prop, wrap.style.getPropertyValue(prop)]));
+    g.held = true;
     const hold = (prop, value) => wrap.style.setProperty(prop, value, 'important');
     hold('flex', 'none'); hold('min-height', '0'); hold('max-height', 'none'); hold('overflow', 'hidden'); hold('height', `${before}px`);
     wrap.getBoundingClientRect();

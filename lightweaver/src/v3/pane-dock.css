@@ -2,14 +2,23 @@
    patterns-page.css; everything here holds only while the page has data-panes. */
 .pl-stage { display: contents; }
 
-.pm.pm-workspace.pm-studio[data-panes] .pm-grid { position: relative; display: block; }
+.pm.pm-workspace.pm-studio[data-panes] { padding: 0; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-grid { position: relative; display: block; background: var(--border-soft); }
+.pm.pm-workspace.pm-studio[data-panes][data-layers] .pm-library-col { padding: 0; border: 0; }
 .pm.pm-workspace.pm-studio[data-panes] .pm-piece-col { display: contents; }
-.pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside) { position: absolute; isolation: isolate; box-sizing: border-box; min-width: 0; max-height: none; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: var(--r-md); background: var(--bg-panel); outline: 1px solid var(--border-soft); outline-offset: -1px; }
+.pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside) { position: absolute; isolation: isolate; box-sizing: border-box; min-width: 0; max-height: none; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg-panel); }
 .pm.pm-workspace.pm-studio[data-panes] .pl-stage { display: flex; flex-direction: column; }
 .pm.pm-workspace.pm-studio[data-panes] .pm-aside { overflow: hidden auto; }
 .pm.pm-workspace.pm-studio[data-panes] .pm-target .pm-preview-pane { min-height: 0; flex-basis: 0; }
 .pm.pm-workspace.pm-studio[data-panes] .pm-target { display: flex; flex-direction: column; margin: 0; padding: 0; }
-.pm.pm-workspace.pm-studio[data-panes] .pm-browse { border: 0; }
+.pm.pm-workspace.pm-studio[data-panes] .pm-browse { border: 0; border-radius: 0; }
+/* The piece fills its panel; its name and buttons sit in the corner a piece leaves free. */
+.pm.pm-workspace.pm-studio[data-panes] :is(.pm-target .pm-preview-pane, .pm-project-preview) { padding: 0; border: 0; border-radius: 0; }
+.pm-studio[data-panes] .pl-caption { position: absolute; z-index: 3; inset: auto var(--space-2) var(--space-2) auto; max-width: calc(100% - var(--space-4)); padding: 0; background: none; }
+.pm-studio[data-panes] .pl-caption :is(h2, p) { color: color-mix(in oklch, white 82%, black); text-shadow: 0 1px 3px black; }
+.pm-studio[data-panes] .pl-caption::before { opacity: 0.7; background-image: radial-gradient(circle at center, color-mix(in oklch, white 70%, black) 0.8px, transparent 1.2px); }
+.pm-studio[data-panes] .pl-caption-words { flex: 0 1 auto; }
+.pm-studio[data-panes] .pl-caption h2 { font-size: var(--text-control); }
 /* What plays fills its panel, however tall that is made. */
 .pm-studio[data-panes] .pl-comps .cg { block-size: 100%; border: 0; }
 .pm-studio[data-panes] .pl-comps .cg-scroll { block-size: 100%; max-height: none; }
@@ -28,6 +37,8 @@
 .pm-studio[data-panes] .pt-tab { cursor: inherit; }
 
 /* The line between two panels: nothing at rest, lit when it can be taken, brighter when it clicks into place. */
+/* A menu opened inside a panel lies over the lines between the panels and over its neighbors. */
+.pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside):has([role="menu"]) { z-index: 6; }
 .pdk { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .pdk-edge { position: absolute; pointer-events: auto; touch-action: none; cursor: col-resize; }
 .pdk-edge[data-dir="col"] { cursor: row-resize; }
@@ -75,7 +86,7 @@ body.is-pane-sizing-col, body.is-pane-sizing-col * { cursor: row-resize !importa
 [data-pane-host] > .plab-piece > .plab-preview { flex: 1 1 0; }
 [data-pane-host] > .plab-piece > .plab-journey { flex: none; }
 /* The bar of a panel that has no bar of its own. */
-.pdk-bar { position: sticky; top: 0; z-index: 4; display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: calc(var(--space-1) * 6); padding-inline: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--text-hi); font: 500 var(--text-small)/1 var(--font-ui); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pdk-bar { position: sticky; top: 0; z-index: 4; display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--dock-bar-h); padding-inline: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--text-hi); font: 500 var(--text-small)/1 var(--font-ui); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .look-design-side[data-pane][data-pane] { padding-block-start: 0; }
 .look-design-side > .pdk-bar { margin: 0 calc(var(--space-2) * -1) var(--space-3); }
 /* Controls made wide stand in columns, so a slider is never as long as the page. */

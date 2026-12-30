@@ -1,5 +1,5 @@
 // An empty panel or body says one plain sentence and offers one button, in the
-// same quiet voice as the Recent row's "Swatches you use show up here".
+// same quiet voice everywhere.
 export function EmptyHint({ children, action = null, testId, className = '', ...rest }) {
   return (
     <div className={`lw-empty${className ? ` ${className}` : ''}`} data-testid={testId} {...rest}>

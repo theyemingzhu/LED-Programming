@@ -1,4 +1,4 @@
-import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle, useDockFold, useDockRest } from './dock/PanelDock.jsx';
 import { AdjustRows } from './AdjustRows.jsx';
 
 // The Adjust panel (it was called Motion, and keeps that id in saved panel arrangements): the settings of what the
@@ -9,6 +9,7 @@ const chevron = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 
 
 export function MotionPanel({ adjust }) {
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
+  useDockRest(!adjust.refs?.length && !adjust.focusId);
   const fold = collapsed ? 'Open the Adjust panel' : 'Fold the Adjust panel away';
   return (
     <section className={`ptn motion${collapsed ? ' is-collapsed' : ''}`} data-testid="motion-panel" aria-label="Adjust">

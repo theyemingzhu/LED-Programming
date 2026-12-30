@@ -541,11 +541,12 @@ export function PatternPanel({ groupings, groupingId, target, playingId = '', up
       {!collapsed && (
         <div className="ptn-body" id="ptn-body">
           <div className="ptn-tabpanel" id="ptn-panel-swatches">
-            {/* The swatches are one grid. Recently used is its first row: a row is always reserved, so
-                nothing below it moves when the first swatch is used, and a hairline sets it apart. */}
+            {/* The swatches are one grid. Recently used is its first row,
+                and a hairline sets it apart. */}
             <div className="ptn-swatches" data-testid="pattern-swatches" role="group" aria-label="Patterns" data-view={view}
                  ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={swatchBoxStyle} onPointerDownCapture={endRest}>
-              <div className="ptn-recent-wrap">
+              {/* It is there from the first swatch used, not before. */}
+              {recentEntries.length > 0 && <div className="ptn-recent-wrap">
                 <div className="ptn-group-label" data-testid="pattern-group-label" data-group="recent">Recent</div>
                 <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used" data-filtered={filters.size ? 'true' : undefined}>
                   {recentEntries.map(entry => (
@@ -554,7 +555,7 @@ export function PatternPanel({ groupings, groupingId, target, playingId = '', up
                             style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
                   ))}
                 </div>
-              </div>
+              </div>}
               {!sections.length && <>{noneSwatch}<p className="ptn-nomatch" data-testid="pattern-no-match">No swatch matches the filter.</p></>}
               {sections.map((section, at) => (
                 <Fragment key={section.id}>

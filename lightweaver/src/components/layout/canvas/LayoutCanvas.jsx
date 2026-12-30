@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useMediaMatch } from '../../../lib/useMediaMatch.js';
 import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
 import { StripPopover } from './StripPopover.jsx';
 import { CanvasRulers } from './CanvasRulers.jsx';
@@ -381,6 +383,12 @@ export function LayoutCanvas({
   }
   const { mode, drawMode, waypoints, ghostPt, ghostD } = draw;
   // Wall view steps aside while drawing, picking an LED or looking at every comp: those need the chips.
+  // A computer has one bar along the bottom: the canvas readouts stand on it, and the drawing keeps their line.
+  const [statusSlot, setStatusSlot] = useState(null);
+  const wideEnough = useMediaMatch('(min-width: 901px)');
+  const hasChrome = Boolean(chrome);
+  useLayoutEffect(() => { setStatusSlot(hasChrome && wideEnough ? document.querySelector('[data-canvas-status]') : null); }, [hasChrome, wideEnough]);
+  const toFooter = bar => (statusSlot ? createPortal(bar, statusSlot) : bar);
   const wallView = Boolean(chrome?.wallView) && mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor
     && !addStrip?.open && compsView !== 'all';
   const showSvgWiring = mode === 'draw' && !showOnly && !(quietWiring && lightShown) && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
@@ -718,7 +726,7 @@ export function LayoutCanvas({
     onFirstLedPick(strip.id, nearest.index);
   };
   return (
-        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${chrome && !artboardShown ? ' no-artboard' : ''}${lightShown ? ' is-lit' : ''}${wallView ? ' is-wall-view' : ''}`} data-led-level={ledLevel}>
+        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${statusSlot ? ' status-in-footer' : ''}${chrome && !artboardShown ? ' no-artboard' : ''}${lightShown ? ' is-lit' : ''}${wallView ? ' is-wall-view' : ''}`} data-led-level={ledLevel}>
         {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}>{paintOn && <PaintLiveBar strips={paintStrips}/>}</div>}
         {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
@@ -1785,7 +1793,7 @@ export function LayoutCanvas({
         {/* ── The status bar along the bottom of the canvas (Illustrator's status area):
              zoom, cursor in mm, what is selected, and the counts. The counts keep
              the old chip: hovering or focusing it opens the full readouts upward. ── */}
-        {chrome ? (
+        {chrome ? toFooter(
           <div className="lw-status-bar" data-testid="canvas-status-bar" role="group" aria-label="Canvas status">
             <span className="sb-seg sb-zoom"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" items={viewItems}/></span>
             <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
@@ -1810,7 +1818,7 @@ export function LayoutCanvas({
                 {totalLeds.toLocaleString()} {totalLeds === 1 ? 'LED' : 'LEDs'} · {strips.length} {strips.length === 1 ? 'strip' : 'strips'}
               </span>
             </div>
-          </div>
+          </div>,
         ) : (
         <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
           <div className="la-chip-more">

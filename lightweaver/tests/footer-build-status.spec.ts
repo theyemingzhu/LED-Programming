@@ -133,7 +133,9 @@ test('footer reduces telemetry to card, firmware, Studio and Test strip controls
   await expect(footer).not.toContainText('pixels');
   await expect(footer).not.toContainText('firmware 1.0.0');
   await expect(footer).not.toContainText('density');
-  await expect(footer).not.toContainText('LEDs ·');
+  // On Layout the drawing's own readout stands here once; the card's part repeats no count.
+  await expect(footer.locator('[data-canvas-status]').getByTestId('canvas-status-chip')).toContainText('LEDs ·');
+  await expect(footer.getByText(/LEDs ·/)).toHaveCount(1);
   await expect(footer).not.toContainText('fps');
 
   await expect(page.getByLabel('Test strip LED count')).toHaveCount(0);

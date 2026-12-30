@@ -1465,9 +1465,8 @@ test('v3 patterns mounts the mockup shell with a chip-ready catalog', async ({ p
   // read as MORE shown than exist the moment a saved look or custom pattern
   // was on the bank (filtered.length counted across mixes + custom patterns
   // + real patterns, divided against real patterns alone). It was dropped;
-  // the correctly-scoped count lives in `pt-count`, next to the category
-  // chips, and is asserted there instead.
-  await expect(page.locator('.pt-count')).toContainText(`of ${REAL_PATTERNS.length} shown`);
+  // the correctly-scoped count is said once, in the empty search box.
+  await expect(page.getByRole('textbox', { name: 'Search patterns' })).toHaveAttribute('placeholder', `Search ${REAL_PATTERNS.length} patterns`);
 });
 
 test('Warm Fade plays and saves at the chosen speed directly in Patterns', async ({ page }) => {
@@ -1766,7 +1765,7 @@ test('direct Patterns navigation cannot consume a card edit intent without exact
 test('search filters the browse grid', async ({ page }) => {
   await gotoFreshPatterns(page);
 
-  await page.getByPlaceholder('Search patterns').fill('ocean');
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
 
   await expect(page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]')).toBeVisible();
   const shown = await page.locator('.pm-cards .pmcard').count();

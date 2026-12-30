@@ -57,7 +57,7 @@ section.lw-facts.is-compact .lw-fact > .hh {
 }
 section.lw-facts.is-compact .lw-fact > .hh.is-warn,
 section.lw-facts.is-compact .lw-fact .hh.is-warn { color: var(--warn); }
-section.lw-facts.is-compact .lw-fact > .hh.is-wrap { order: 1; white-space: normal; flex-basis: 100%; padding-left: calc(var(--lw-facts-label) + 10px); }
+section.lw-facts.is-compact .lw-fact > .hh.is-wrap { order: 1; white-space: normal; flex-basis: 100%; padding-left: var(--lw-fact-in, calc(var(--lw-facts-label) + 10px)); }
 
 /* the one optional action at the end of a row */
 section.lw-facts.is-compact .lw-fact > .lw-fact-act,
@@ -80,7 +80,7 @@ section.lw-facts.is-compact .lw-fact > p.hh {
   order: 2;
   flex: 1 1 100%;
   margin: 0 0 2px;
-  padding-left: calc(var(--lw-facts-label) + 10px);
+  padding-left: var(--lw-fact-in, calc(var(--lw-facts-label) + 10px));
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
@@ -141,6 +141,12 @@ section.lw-facts.is-compact .lw-stepper-key {
 }
 
 section.lw-facts.is-compact .lw-keys { padding: var(--space-1); gap: var(--space-1); }
+/* Every value starts on one line. Only what is typed into is a box. */
+@media (min-width: 641px) {
+  section.lw-facts.is-compact .lw-rv { padding-left: 0; background: transparent; box-shadow: none; }
+  section.lw-facts.is-compact .lw-keys { padding: 0; background: transparent; box-shadow: none; }
+  section.lw-facts.is-compact { --lw-fact-in: calc(var(--lw-facts-label) + var(--space-2)); }
+}
 section.lw-facts.is-compact .lw-key { min-height: 26px; padding: 0 var(--space-2); font-size: var(--text-caption); }
 section.lw-facts.is-compact .lw-fader { width: 120px; }
 

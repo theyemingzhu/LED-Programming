@@ -40,7 +40,7 @@ async function seed(page: Page) {
 }
 
 const pick = async (page: Page, name: string) => {
-  await page.getByPlaceholder('Search patterns').fill(name);
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(name);
   await page.locator('.pmcard').first().click();
 };
 
@@ -179,7 +179,7 @@ test('Patterns can undo and redo clearing a comp, leaving text editing and other
     await page.keyboard.press('ControlOrMeta+z');
     await expect(whole).toHaveAttribute('data-swatch-id', 'forge');
   }
-  const search = page.getByPlaceholder('Search patterns');
+  const search = page.getByPlaceholder(/^Search (\d+ )?patterns?$/);
   await search.focus();
   await page.keyboard.press('End');
   await page.keyboard.type('x');
