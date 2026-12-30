@@ -4,6 +4,7 @@ import { DOCK_EVENT, activateDockTab, readDock } from './panelDock.js';
 import {
   RAIL_W, closesFlyout, flyoutPanel, flyoutRect, openFlyout, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
+import { readSideLeft } from '../../../../lib/timelineWide.js';
 
 // The Layout side panel collapsed to a strip of icons, like Illustrator's
 // "collapse to icons". The panels stay mounted; a pulled-out one is the same
@@ -67,7 +68,7 @@ export function useSideRail({ available, mode, sideWidth, onMode }) {
     activateDockTab(id);
     const rail = button.closest('.side-rail');
     const rect = flyoutRect({
-      id, iconTop: button.getBoundingClientRect().top, railLeft: rail.getBoundingClientRect().left,
+      id, iconTop: button.getBoundingClientRect().top, railLeft: rail.getBoundingClientRect().left, railRight: readSideLeft() ? rail.getBoundingClientRect().right : null,
       viewport: { width: window.innerWidth, height: window.innerHeight }, width: sideWidth || 320, dock,
     });
     setFly({ id, rect });

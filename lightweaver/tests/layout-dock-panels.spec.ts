@@ -239,7 +239,7 @@ test('Close panel hides a panel and the Window menu opens it again where it was'
   await page.getByTestId('dock-window-menu').click();
   for (const id of ['layers', 'comps', 'swatches', 'overlays']) await expect(page.getByTestId(`dock-window-${id}`)).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('dock-window-advanced')).toHaveAttribute('aria-checked', 'false');
-  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Properties', 'Arrangements', 'Swatches', 'Overlays', 'Adjust', 'Advanced', 'Tools', 'Timelinefullwidth']);
+  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Properties', 'Arrangements', 'Swatches', 'Overlays', 'Adjust', 'Advanced', 'Tools', 'Timelinefullwidth', 'Panelsontheleft']);
   await page.getByTestId('dock-window-advanced').click();
   await expect(page.getByTestId('dock-panel-advanced')).toBeVisible();
   expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);

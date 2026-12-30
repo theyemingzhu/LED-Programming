@@ -46,6 +46,8 @@ import { createLiveControlAuthorityGate } from '../lib/cardLiveControl.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { handBackToOnlineStudio } from '../lib/runtimeMode.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
+import { PaneBar, PaneDock, PanesMenu, usePanesFit } from './PaneDock.jsx';
+import { SHOW_PANES } from '../lib/panePages.js';
 
 const SLOW_MODES = MODE_LIBRARY.filter((m) => m.tier === 'slow');
 const LIVELY_MODES = MODE_LIBRARY.filter((m) => m.tier === 'lively');
@@ -234,6 +236,7 @@ function ShowScreen({
   connected, cardLink, currentProject, go, onOpenSecureStudioTool,
   active = true,
 }) {
+  const panesFit = usePanesFit();
   const project = useProject();
   // Play keeps Show loaded behind its Playlist tab. Hidden and not streaming,
   // the animation loop idles; the sound itself keeps playing.
@@ -1140,6 +1143,7 @@ function ShowScreen({
           >
             {lightsClaimed ? 'Stop playing on the lights' : 'Play on the lights'}
           </button>
+          {panesFit && <PanesMenu set={SHOW_PANES}/>}
           </RoomSlot>
         </div>
 
@@ -1153,7 +1157,7 @@ function ShowScreen({
             the moment the content is taller than the column, so anything added
             here later stays reachable.
           */}
-          <div style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', gap: 14, padding: 24, background: 'var(--bg-canvas)', overflow: 'auto' }}>
+          <div className="sh-piece" style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', gap: 14, padding: 24, background: 'var(--bg-canvas)', overflow: 'auto' }}>
             <div
               role="group"
               aria-label="Show layout template"
@@ -1289,6 +1293,7 @@ function ShowScreen({
 
           {/* controls */}
           <aside className="sh-insp">
+            {panesFit && <PaneBar name="Controls"/>}
             <div className="sh-insp-body">
               {/*
                 Each inspector section is its own element, so it can be drawn
@@ -1510,6 +1515,7 @@ function ShowScreen({
               </section>
             </div>
           </aside>
+          {panesFit && <PaneDock set={SHOW_PANES}/>}
         </div>
       </div>
 

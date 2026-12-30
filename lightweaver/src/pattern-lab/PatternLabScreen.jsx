@@ -81,6 +81,8 @@ import ColorJourneyComposer from './ColorJourneyComposer.jsx';
 import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx';
 import { shownTwins } from '../lib/stripTwins.js';
 import { viewBoxAroundLights } from '../lib/layoutGeometry.js';
+import { PaneBar, PaneDock, PanesMenu, usePanesFit } from '../v3/PaneDock.jsx';
+import { LAB_PANES } from '../lib/panePages.js';
 import './pattern-lab.css';
 import './pattern-lab-workbench.css';
 
@@ -661,6 +663,7 @@ export default function PatternLabScreen({
   const [pendingProjectSave, setPendingProjectSave] = useState(null);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
   const mobileDrawer = useLabWidth(640);
+  const panesFit = usePanesFit();
   const separateVerdict = useLabWidth(900);
   const drawerOpen = sheetDetent !== 'closed';
   // Modal-ness is a property of ONE detent, not of "the drawer is open".
@@ -2144,6 +2147,7 @@ export default function PatternLabScreen({
           >
             Build a look
           </button>
+          {panesFit && <PanesMenu set={LAB_PANES}/>}
           <nav className="plab-workflow" aria-label="Pattern Lab workflow">
             {WORKFLOW.map(([title, description, tooltip, icon], index) => (
               <button
@@ -2167,6 +2171,7 @@ export default function PatternLabScreen({
         {separateVerdict && verdict}
 
         <section className="plab-workspace" aria-label="Pattern authoring workspace" ref={workspaceRef}>
+          <div className="plab-piece">
           <div className="plab-preview" inert={sheetModal ? '' : undefined}>
             <div className="plab-preview-bar" data-working={pendingPatternId ? 'true' : undefined}>
               {/* The design's name lives ON the design, in the bar directly
@@ -2368,6 +2373,7 @@ export default function PatternLabScreen({
               onPreviewTime={changePreviewTime}
             />
           )}
+          </div>
 
           {sheetModal && (
             <button className="plab-drawer-backdrop" type="button" aria-label="Dismiss pattern controls" onClick={closeDrawer} />
@@ -2386,6 +2392,7 @@ export default function PatternLabScreen({
             onPointerDownCapture={activateInspectorStep}
             onKeyDown={trapDrawerFocus}
           >
+            {panesFit && <PaneBar name="Controls"/>}
             {mobileDrawer && (
               <button
                 type="button"
@@ -2669,6 +2676,7 @@ export default function PatternLabScreen({
               </div>}
             </div>
           </aside>
+          {panesFit && <PaneDock set={LAB_PANES}/>}
         </section>
       </div>
     </main>

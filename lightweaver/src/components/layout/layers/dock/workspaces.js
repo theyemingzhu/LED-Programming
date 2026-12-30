@@ -1,5 +1,5 @@
 // Saved workspaces for the Layout side panels: the whole dock arrangement, the side panel's width and whether the
-// Timeline runs the full width, under a name.
+// Timeline runs the full width or the panels stand on the left, under a name.
 // No React here; WindowMenu.jsx draws the menu. "Essentials" is built in: the default arrangement. It cannot be saved over or deleted.
 import { defaultDock, normaliseDock } from './panelDock.js';
 
@@ -14,10 +14,10 @@ export const SIDE_MAX_W = 720;
 
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 
-// One saved arrangement: the dock, the side width (0 for the default width) and, only when it is on, the full-width Timeline.
-export function snapshotOf(dock, sideW = 0, timeWide = false) {
+// One saved arrangement: the dock, the side width (0 for the default width) and, only when they are on, the full-width Timeline and the panels on the left.
+export function snapshotOf(dock, sideW = 0, timeWide = false, sideLeft = false) {
   const width = Number.isFinite(sideW) && sideW >= SIDE_MIN_W && sideW <= SIDE_MAX_W ? Math.round(sideW) : 0;
-  return { dock: normaliseDock(JSON.parse(JSON.stringify(dock))), sideW: width, ...(timeWide === true ? { timeWide: true } : null) };
+  return { dock: normaliseDock(JSON.parse(JSON.stringify(dock))), sideW: width, ...(timeWide === true ? { timeWide: true } : null), ...(sideLeft === true ? { sideLeft: true } : null) };
 }
 export const essentialsSnapshot = () => snapshotOf(defaultDock(), 0);
 
@@ -46,7 +46,7 @@ export function normaliseWorkspaces(raw) {
       if (!name || name.toLowerCase() === ESSENTIALS.toLowerCase() || name !== key) continue;
       const entry = raw.saved[key];
       if (!plain(entry) || !plain(entry.dock)) continue;
-      out.saved[name] = snapshotOf(entry.dock, entry.sideW, entry.timeWide);
+      out.saved[name] = snapshotOf(entry.dock, entry.sideW, entry.timeWide, entry.sideLeft);
     }
   }
   if (typeof raw.active === 'string' && (raw.active === ESSENTIALS || out.saved[raw.active])) out.active = raw.active;
@@ -69,13 +69,13 @@ export function workspaceNames(workspaces) {
 // What a name stands for: the built-in default, or the saved snapshot. Null for a name nobody saved.
 export function snapshotFor(workspaces, name) {
   if (name === ESSENTIALS) return essentialsSnapshot();
-  return workspaces.saved[name] ? snapshotOf(workspaces.saved[name].dock, workspaces.saved[name].sideW, workspaces.saved[name].timeWide) : null;
+  return workspaces.saved[name] ? snapshotOf(workspaces.saved[name].dock, workspaces.saved[name].sideW, workspaces.saved[name].timeWide, workspaces.saved[name].sideLeft) : null;
 }
 // Save the arrangement as `name` (replacing one of that name) and make it the current workspace. Essentials cannot be saved over.
-export function saveWorkspace(workspaces, rawName, dock, sideW = 0, timeWide = false) {
+export function saveWorkspace(workspaces, rawName, dock, sideW = 0, timeWide = false, sideLeft = false) {
   const name = cleanName(rawName);
   if (nameProblem(name)) return workspaces;
-  return { active: name, saved: { ...workspaces.saved, [name]: snapshotOf(dock, sideW, timeWide) } };
+  return { active: name, saved: { ...workspaces.saved, [name]: snapshotOf(dock, sideW, timeWide, sideLeft) } };
 }
 // Make a workspace the current one. The caller applies its snapshot.
 export function switchWorkspace(workspaces, name) {
