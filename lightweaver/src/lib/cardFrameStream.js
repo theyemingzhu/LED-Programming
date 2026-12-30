@@ -824,7 +824,21 @@ export function createHttpFrameTransport(host = '', {
       cancelPendingOpen();
       if (revoked) return { ok: true, revoked: true };
       assertAuthority();
-      const reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+      let reply;
+      try {
+        reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+      } catch (error) {
+        // A Stop can be the first request refused after a takeover.
+        // Identify only the original binding the card rejected. A timeout
+        // or an expired lease says nothing about a competing editor.
+        if (studioPriority && error?.reason === 'http-frame-failed' && error.status === 409
+          && error.cardSaid === 'stream lease binding changed') {
+          revoked = true;
+          lease = null;
+          error.rejectedRelease = { cardId: initial.cardId, bootId: initial.bootId };
+        }
+        throw error;
+      }
       revoked = true;
       lease = null;
       return confirm ? reply : { ok: true };

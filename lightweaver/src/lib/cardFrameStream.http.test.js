@@ -441,6 +441,35 @@ function priorityCard({ capability, streamWindow = '' }) {
   return { calls, fetchImpl };
 }
 
+test('only a rejected active binding on Stop retires this editor and forbids another release', async () => {
+  for (const [capability, status, message, replaced] of [
+    [true, 409, 'stream lease binding changed', true],
+    [true, 409, 'stream lease is missing', false],
+    [true, 409, 'stream lease expired', false],
+    [true, 503, 'stream lease binding changed', false],
+    [false, 409, 'stream lease binding changed', false],
+  ]) {
+    const card = priorityCard({ capability });
+    const authority = priorityAuthority();
+    let stops = 0;
+    const transport = createHttpFrameTransport(authority.host, { authority, fetchImpl: (url, init) => {
+      if (!url.endsWith('/stream/stop')) return card.fetchImpl(url, init);
+      stops++;
+      return Response.json({ error: message }, { status });
+    } });
+    await transport.sendFrame(['FF0000'], 0, { physicalOrder: true });
+    await assert.rejects(transport.sendCancel(), error => {
+      assert.equal(error.status, status);
+      assert.equal(error.cardSaid, message);
+      assert.deepEqual(error.rejectedRelease, replaced ? { cardId: authority.cardId, bootId: authority.bootId } : undefined);
+      return true;
+    });
+    if (replaced) assert.equal((await transport.sendCancel()).revoked, true);
+    assert.equal(stops, 1);
+    transport.close();
+  }
+});
+
 test('a card with studioStreamPriority is told this window and screen on the lease, and only then', async () => {
   globalThis.location = { hash: '#screen=layout&x=1' };
   for (const capability of [true, false]) {

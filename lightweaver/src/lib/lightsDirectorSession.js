@@ -280,6 +280,9 @@ export function createLeanLightsSession({
           setState('restored');
         } catch (error) {
           failure = error;
+          if (error?.rejectedRelease && currentSelection()) {
+            noteCompetingStream?.({ ...error.rejectedRelease, bindingChanged: true });
+          }
           stream = null;
           lastError = error;
           restored = false;
