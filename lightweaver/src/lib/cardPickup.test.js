@@ -370,6 +370,28 @@ for (const variant of ['receipt only', 'no active record', 'another revision', '
   });
 }
 
+for (const svgText of ['', '<svg/>']) {
+  test(`a layout-only return compares empty SVG values without discarding artwork (${svgText || 'empty'})`, async t => {
+    const snapshot = setupPickup(t);
+    const { status } = snapshot;
+    const saved = createDefaultProject();
+    saved.id = status.projectId;
+    saved.origin = cardPartialOrigin(status.cardId);
+    saved.layout.svgText = svgText;
+    storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(saved));
+    const [original] = storage.listProjectLibraryRecords();
+    const opened = structuredClone(original.project);
+    opened.origin.at++;
+    opened.layout.svgText = null;
+    snapshot.mount(opened);
+    assert.equal(snapshot.fresh(opened), false);
+    assert.equal((await snapshot.saveOutgoing(opened)).ok, true);
+    const rows = storage.listProjectLibraryRecords();
+    assert.equal(rows.length, svgText ? 2 : 1);
+    assert.deepEqual(rows.find(row => row.id === original.id), original);
+  });
+}
+
 test('repeated reads keep their original recovery timestamps, never reusing a changed record or ambiguous draft', async t => {
   const snapshot = setupPickup(t);
   const { status } = snapshot;

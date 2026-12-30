@@ -1508,6 +1508,11 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     const records = listProjectLibraryRecords();
     const matches = matchingPickupRecords(original ? pickup.source : project, records);
     if (matches.length || fresh) return matches.length === 1;
+    // A layout-only backup strips SVG to null. An older copy may store
+    // the same absence as an empty string. This is a save check only.
+    if (!project.cardBinding && project.layout?.svgText === null) {
+      return matchingPickupRecords({ ...project, layout: { ...project.layout, svgText: '' } }, records).length === 1;
+    }
     // Opening an older partial directly can add its first verified binding.
     // After a reload this receipt alone must not fork the active document.
     // It never makes the unbound record a destination for future edits.
