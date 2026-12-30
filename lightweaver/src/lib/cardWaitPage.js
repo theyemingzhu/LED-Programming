@@ -26,23 +26,23 @@ function hasOfflineWorker(win) {
 }
 
 function paintWaitingPage(doc) {
-  doc.documentElement.style.cssText = 'background:#0f0d0a;color-scheme:dark';
-  doc.body.style.cssText = 'margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;box-sizing:border-box;background:#0f0d0a;color:#efe6d6;font:500 17px/1.45 system-ui,sans-serif;text-align:center';
   doc.title = 'Lightweaver';
+  doc.documentElement.style.colorScheme = 'dark';
+  const style = doc.createElement('style');
+  style.textContent = typeof __LIGHTWEAVER_CARD_WAIT_CSS__ === 'string'
+    ? __LIGHTWEAVER_CARD_WAIT_CSS__ : 'body{background:Canvas;color:CanvasText;font-family:system-ui}';
+  doc.head.append(style);
   const ring = doc.createElement('div');
   ring.setAttribute('aria-hidden', 'true');
-  ring.style.cssText = 'width:34px;height:34px;border-radius:50%;border:2px solid #3a332a;border-top-color:#9cb983';
+  ring.className = 'ring';
   const title = doc.createElement('p');
-  title.style.cssText = 'margin:0;max-width:32ch';
   title.id = 'title';
   title.setAttribute('role', 'status');
   title.textContent = 'Looking for your card…';
   const more = doc.createElement('p');
   more.id = 'more';
   more.textContent = 'Its page opens here as soon as it answers.';
-  more.style.cssText = 'margin:0;color:#b5a996;font-size:15px;font-weight:400;max-width:32ch';
   doc.body.append(ring, title, more);
-  return ring;
 }
 
 function emptyFirstDocument(target, win, started) {
@@ -96,12 +96,9 @@ export function openCardWindow(win, url, ...args) {
     return target;
   }
   try {
-    const ring = paintWaitingPage(doc);
+    paintWaitingPage(doc);
     firstDocuments.add(doc);
     if (!url && localPage && canAskCardFirst(win)) target.location.replace(CARD_WAIT_PAGE);
-    if (!target.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      ring.animate([{ transform: 'rotate(0turn)' }, { transform: 'rotate(1turn)' }], { duration: 1600, iterations: Infinity });
-    }
   } catch { /* A cross-origin card page may already be open. */ }
   return target;
 }
