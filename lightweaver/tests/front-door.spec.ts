@@ -29,6 +29,38 @@ async function strangerAt(page: Page, hash = '', options: { storage?: Record<str
 
 test.use({ deviceScaleFactor: 2 });
 
+for (const theme of ['dark', 'daylight']) {
+  test('the ' + theme + ' startup screen paints before the local font sheet arrives', async ({ page }) => {
+    await page.addInitScript(theme => {
+      if (theme === 'daylight') localStorage.setItem('lw_tweaks_v2', JSON.stringify({ theme }));
+    }, theme);
+    let release!: () => void;
+    const fonts = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    await page.route('**/fonts/local-fonts.css', async route => {
+      requests++;
+      await fonts;
+      await route.continue();
+    });
+    // Isolate first paint. No editor, saved project or card is needed.
+    await page.route('**/src/main.jsx*', route => route.fulfill({ contentType: 'text/javascript', body: 'export {}' }));
+    try {
+      await page.goto('/', { waitUntil: 'commit' });
+      await expect.poll(() => requests).toBe(1);
+      const startup = page.locator('#studio-startup');
+      await expect(startup).toBeVisible({ timeout: 5_000 });
+      await expect(startup).toHaveCSS('background-color', theme === 'dark' ? 'rgb(26, 24, 20)' : 'rgb(246, 242, 234)');
+      await expect(startup.getByRole('status')).toContainText('Opening Lightweaver Studio');
+      await expect.poll(() => page.evaluate(() => performance.getEntriesByName('first-paint').length)).toBeGreaterThan(0);
+    } finally {
+      release();
+    }
+    await expect.poll(() => page.evaluate(() => Array.from(document.styleSheets).some(sheet =>
+      sheet.href?.endsWith('/fonts/local-fonts.css') && sheet.cssRules.length >= 4))).toBe(true);
+    expect(requests).toBe(1);
+  });
+}
+
 for (const hosted of [true, false]) {
   test('first visit keeps the local USB LED bridge ' + (hosted ? 'off the public site' : 'available on a local development server'), async ({ page }) => {
     await page.clock.install();
