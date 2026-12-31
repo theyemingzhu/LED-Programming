@@ -168,6 +168,16 @@ for (const [screen, route, button] of [
   await expect(page.getByTestId('look-loss-guard')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('look-loss-keep')).toBeEnabled();
   expect(configWrites(card)).toHaveLength(0);
+  if (screen === 'Card') {
+    // Card uses a different save handler from Patterns. The reviewed list
+    // must authorize this fresh press without making the warning loop.
+    await page.getByTestId('look-loss-replace').click();
+    await expect.poll(() => configWrites(card).length, { timeout: 30_000 }).toBe(1);
+    await expect(page.getByTestId('look-loss-guard')).toHaveCount(0);
+    expect(lookIds(configWrites(card)[0].body)).toEqual(['fire']);
+    await expect.poll(() => card.state.patterns.map(p => p.id)).toEqual(['fire']);
+    expect(configWrites(card)).toHaveLength(1);
+  }
 });
 
 test('Replace anyway only covers a complete comparison on that press', async ({ page }, info) => {
