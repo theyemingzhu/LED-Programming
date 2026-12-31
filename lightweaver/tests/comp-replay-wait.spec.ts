@@ -12,7 +12,8 @@ import { openCardFromBar } from './harness/cardTab';
 import { cardState, MATRIX_CARD_ID, MATRIX_HOST } from './harness/cardStates';
 import { guardLaunchOptions, isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
 
-async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false, online?: LibraryFixture) {
+async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false, online?: LibraryFixture,
+  packedHttpFrames = false) {
   test.setTimeout(restartOnSave ? 140_000 : 60_000);
   if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
   const spec = { ...cardState('playing'), pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true,
@@ -20,7 +21,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
       cardName: 'Spirit', projectName: 'Mandala Test' } : {}),
     exactWrites: true, ownerNoTouch: true, studioStreamPriority: true };
   const card = createCardSimulator(spec, { cardId: MATRIX_CARD_ID, previewPlayback: { syncZones: false, zones: [] },
-    independentLayoutHead,
+    independentLayoutHead, packedHttpFrames,
     initialOutputs: [{ id: 'out16', pin: 16, pixels: 12, segments: [{ id: 'run-s16', count: 12, direction: 'forward' }] }],
   });
   if (restartOnSave) card.setRestartSilence(process.env.LW_PRACTICE_TIMING === 'real' ? 14_000 : 900);
@@ -103,7 +104,10 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
 
 test.use({ launchOptions: { ...guardLaunchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('saving an online ring from Card settings returns to a painted Aurora preview in Patterns', async ({ page, baseURL }) => {
+for (const [refuseRead, name] of [
+  [false, 'saving an online ring from Card settings returns to a painted Aurora preview in Patterns'],
+  [true, 'Patterns reports a refused offline copy after the automatic return from Card'],
+] as const) test(name, async ({ page, baseURL }) => {
   if (!baseURL || !isLoopbackHost(new URL(baseURL).hostname) || physicalCardAllowed) throw Error('Local practice cards only');
   await page.setViewportSize({ width: 1386, height: 1280 });
   await installHttpsStudio(page, baseURL);
@@ -161,6 +165,23 @@ test('saving an online ring from Card settings returns to a painted Aurora previ
     const report = await response.json().catch(() => null);
     if (report?.bootId && report.bootId !== before) reads.push(report);
   });
+  // A first read by the writer can finish after Card has yielded to Patterns.
+  // Let later ordinary reads succeed without rewriting the original receipt.
+  let layoutReads = 0;
+  await page.route('**/api/projects/read**', async route => {
+    const request = route.request();
+    if (request.method() !== 'GET' || !card.state.projectStore || !posts('/api/projects/commit').length) return route.fallback();
+    const headers = request.headers();
+    if (headers['x-lightweaver-expected-head'] !== card.state.projectStore.head) return route.fallback();
+    expect(headers['x-lightweaver-card-id']).toBe(MATRIX_CARD_ID);
+    expect(headers['x-lightweaver-boot-id']).toBe(card.state.bootId);
+    if (++layoutReads === 1 && refuseRead) {
+      await page.waitForURL(/#screen=pattern\b/, { timeout: 10_000 });
+      return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { ok: false, error: 'owner capability rejected' } });
+    }
+    return route.fallback();
+  });
   // This confirmation enters the replacement route and starts a single write.
   await save.click({ timeout: 8000 });
   await expect(page).toHaveURL(/#screen=pattern\b/, { timeout: 60_000 });
@@ -191,7 +212,53 @@ test('saving an online ring from Card settings returns to a painted Aurora previ
   const [commit] = posts('/api/projects/commit');
   expect(commit.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
   expect(commit.body).toMatchObject({ contentHash: card.state.projectStore!.head });
+  await expect.poll(() => layoutReads).toBeGreaterThan(0);
   expect((await picture()).lit).toBeGreaterThan(12);
+  const warning = page.getByTestId('card-layout-warning');
+  if (refuseRead) {
+    await expect(warning).toBeVisible({ timeout: 8000 });
+    await expect(warning).toContainText('Studio could not verify the offline layout copy.');
+  } else await expect(warning).toHaveCount(0);
+  await page.getByRole('button', { name: 'Card tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click();
+  const recent = page.getByRole('dialog', { name: 'Recent check' });
+  const result = refuseRead ? 'Playback saved. Offline layout · request refused · reading the copy back'
+    : 'Playback saved. Offline layout verified.';
+  await expect(recent.getByTestId('card-action-summary')).toContainText(result);
+  await recent.getByRole('button', { name: 'Close', exact: true }).click();
+  if (refuseRead) {
+    await expect(warning).toBeInViewport();
+    await expect(warning).toHaveRole('status');
+  } else await expect(warning).toHaveCount(0);
+  await expect(canvas).toBeInViewport();
+  await expect.poll(async () => (await picture()).lit).toBeGreaterThan(12);
+  if (refuseRead) {
+    // The title is portaled into the room header. The layer text can spill
+    // outside a shrunken target even when the two outer boxes do not overlap.
+    const target = page.getByTestId('patterns-target');
+    const layer = target.locator('.pl-target-layer');
+    const chip = page.getByTestId('installed-project-chip');
+    const tools = page.getByRole('button', { name: 'Card tools', exact: true });
+    for (const [width, height] of [[390, 844], [320, 680], [760, 900], [1280, 770]]) {
+      await page.setViewportSize({ width, height });
+      await expect(layer).toHaveText('Whole piece');
+      await expect(chip).toBeInViewport();
+      await expect(tools).toBeInViewport();
+      await expect.poll(async () => {
+        const layerText = await layer.evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect().toJSON();
+        });
+        const boxes = await Promise.all([chip.boundingBox(), tools.boundingBox()]);
+        return layerText.width > 0 && layerText.left >= 0 && layerText.right <= width
+          && boxes.every(box => box && (layerText.right <= box.x || layerText.left >= box.x + box.width
+            || layerText.bottom <= box.y || layerText.top >= box.y + box.height));
+      }, { message: 'Whole piece must stay separate from the install status and tools at ' + width, timeout: 3000 }).toBe(true);
+    }
+  }
+  expect(posts('/api/config')).toHaveLength(1);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
 });
 
 for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as const) {
@@ -524,6 +591,48 @@ test('a separate comp says Live preview only and keeps the draft when the instal
   expect(card.frames.length).toBe(released);
   expect(persistent()).toEqual([]);
   expect(posts().filter(r => r.path === '/api/control')).toHaveLength(1);
+});
+
+test('one late acceptance on a moving 12-light preview does not strand the next picture', async ({ page }) => {
+  const { card, status } = await openSeparateDraft(page, true, true, undefined, true);
+  await page.getByTestId('pattern-tile-aurora').click();
+  await expect(status).toHaveAttribute('data-follow', 'follows', { timeout: 9000 });
+  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(14);
+  expect(card.frames.at(-1)).toHaveLength(12);
+  const leases = card.httpLeaseLog.length;
+  expect(leases).toBeGreaterThan(0);
+  const before = card.frames.length;
+  const frames: Array<{ at: number; sequence: number; leaseId: string; rgbBase64: string }> = [];
+  let release!: () => void;
+  const lost = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/stream/frame', async route => {
+    if (route.request().method() !== 'POST' || frames.length >= 3) return route.fallback();
+    const frame = route.request().postDataJSON();
+    frames.push({ ...frame, at: Date.now() });
+    if (frames.length === 1) await new Promise(resolve => setTimeout(resolve, 320));
+    if (frames.length === 2) {
+      await lost;
+      return route.abort('timedout');
+    }
+    return route.fallback();
+  });
+  try {
+    await expect.poll(() => frames.length, { timeout: 6000 }).toBe(3);
+    const [late, held, fresh] = frames;
+    expect(held.at - late.at).toBeGreaterThanOrEqual(300);
+    expect(held.rgbBase64).toHaveLength(48);
+    expect(fresh.rgbBase64).toHaveLength(48);
+    expect(held.leaseId).toBe(late.leaseId);
+    expect(held.sequence).toBe(late.sequence + 1);
+    expect(fresh.sequence).toBe(held.sequence);
+    expect(fresh.leaseId).toBe(held.leaseId);
+    expect(fresh.rgbBase64).not.toBe(held.rgbBase64);
+    expect(fresh.at - held.at).toBeLessThan(1500);
+  } finally { release(); }
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before + 2);
+  expect(card.httpLeaseLog).toHaveLength(leases);
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(?:exact\/v1\/)?(config|projects|wiring|control|update|wifi|reboot)\b/.test(r.path))).toEqual([]);
 });
 
 test('a resumed 12-light Plasma comp keeps its grant through one 800ms renderer delay', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { beginCardAction, finishCardAction, noteCardAction } from './cardActionTrail.js';
+import { beginCardAction, finishCardAction, noteCardAction, layoutIssueFor } from './cardActionTrail.js';
 
 // Snapshot only the target of this gesture. A later selection must not
 // supply the identity for an earlier command, save or callback.
@@ -29,7 +29,20 @@ export function beginEditorSave(link, screen, automatic) {
 export function storedByCard(id, cardId, config, bootId) {
   const receipt = { cardId, projectId: config.projectId || config.piece?.id, revision: config.projectRevision, bootId };
   noteCardAction(id, 'verified', receipt);
-  return finishCardAction(id, 'ok', { ...receipt, code: 'stored' });
+  return finishCardAction(id, 'ok', { ...receipt, code: 'stored', projectFingerprint: config.projectFingerprint });
+}
+
+// A background read can establish which installation is open, but only
+// the writer's own readback establishes whether it verified its copy.
+export function manualLayoutIssue(link, projectId, installation) {
+  const status = link?.readiness;
+  const expected = link?.expectedCard?.id || link?.expectedCard?.cardId;
+  if (!installation?.verified || !status?.cardId || !status.bootId || !status.projectFingerprint || !projectId
+    || (expected && expected !== status.cardId) || !Number.isSafeInteger(status.projectRevision) || status.projectRevision < 0
+    || link.card?.id !== status.cardId || link.validatedBootId !== status.bootId || status.projectId !== projectId
+    || installation.cardId !== status.cardId || installation.projectRevision !== status.projectRevision
+    || installation.projectFingerprint !== status.projectFingerprint) return '';
+  return layoutIssueFor(status);
 }
 
 // Only an actual rendered frame from this press may settle its preview.

@@ -1,6 +1,7 @@
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
-import { beginCardAction, finishCardAction, noteCardAction } from '../lib/cardActionTrail.js';
-import { actionTarget, beginCompAction, beginCompositionSwitch, beginEditorSave, storedByCard } from '../lib/editorTrail.js';
+import { beginCardAction, finishCardAction, noteCardAction, subscribeCardActionTrail } from '../lib/cardActionTrail.js';
+import { actionTarget, beginCompAction, beginCompositionSwitch, beginEditorSave, storedByCard, manualLayoutIssue } from '../lib/editorTrail.js';
+import { UiCard } from '../components/ui/UiCard.jsx';
 /* Light Weaver v3 — Patterns & Mixes (faithful to v3, cleaned + recolored) */
 /* Exact mockup file, converted from window-global script to ES module.
    The visual body (helpers + JSX structure + class names) is the mockup's own.
@@ -579,6 +580,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const localHandoff = !connected && !['wrong-card', 'firmware-incompatible', 'identity-missing'].includes(probed?.reason)
       ? localStudioHandoffCandidate(cardHost) : null;
     return { needsBridge: !connected, directProbeReady: connected, localHandoff };
+  }
+
+  // Card can return to Patterns before its independent layout read finishes.
+  function ManualLayoutWarning({ link, projectId, installation }) {
+    const issue = React.useSyncExternalStore(subscribeCardActionTrail,
+      () => manualLayoutIssue(link, projectId, installation));
+    return issue ? (
+      <div role="status" data-testid="card-layout-warning">
+        <UiCard tone="warning" title={issue === 'full' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE : 'Studio could not verify the offline layout copy.'} />
+      </div>
+    ) : null;
   }
 
   // Mount neither the previous piece's preview nor its card controls while
@@ -5182,6 +5194,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               <section className="pm-main">
                 <div className="pm-piece-col">
                 <div className="pl-stage">
+                {active && connected && !switchingCard && <ManualLayoutWarning
+                  link={cardLink} projectId={projectId} installation={currentInstallation(projectLifecycle)} />}
                 {editingSavedLook && (expandedStackId !== activeLookId || libraryTab !== 'stacks')
                   && !stackInstallBlockerIds?.includes(activeLookId) && renderSectionFix(editingSavedLook, { source: 'assignments', showName: true, testId: 'stack-assignment-section-fix', focusAfterUpdate: () => () => previewPaneRef.current?.querySelector('button')?.focus({ preventScroll: true }) })}
                 {sectionFixResult('assignments', activeLookId)}

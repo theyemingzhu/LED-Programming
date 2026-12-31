@@ -239,6 +239,70 @@ test('a group click distinguishes two commands, an actual reply and a lost reply
   assert.deepEqual([recent().at(-1).step, recent().at(-1).code], ['failed', 'partial']);
 });
 
+test('the returning editor sees the exact manual layout failure until a newer stored save', () => {
+  const status = { cardId: 'lw-111111111111', bootId: 'returned', projectId: 'private-art',
+    projectRevision: 7, projectFingerprint: 'a'.repeat(16) };
+  const link = { card: { id: status.cardId }, readiness: status, validatedBootId: status.bootId };
+  const installed = { ...status, verified: true };
+  const issue = (current = link, id = status.projectId, installation = installed) =>
+    editor.manualLayoutIssue(current, id, installation);
+  const save = (screen = 'card') => editor.storedByCard(editor.beginEditorSave(link, screen, false),
+    status.cardId, status, status.bootId);
+  const previous = save();
+  const writer = save();
+  assert.equal(issue(), '');
+  let observed;
+  const unsubscribe = trail.subscribeCardActionTrail(() => { observed = issue(); });
+  Object.assign(writer.check, { stage: 'readback', issue: 'refused' });
+  writer.finish({ ok: false, reason: 'failed' });
+  unsubscribe();
+  assert.equal(observed, 'refused');
+  assert.equal(issue({ ...link, readiness: { ...status, projectHead: 'changed' } }), 'refused');
+  assert.equal(issue({ ...link, card: { id: 'other' } }), '');
+  assert.equal(issue({ ...link, validatedBootId: 'older' }), '');
+  assert.equal(issue(link, 'other'), '');
+  assert.equal(issue(link, status.projectId, null), '');
+  assert.equal(issue(link, status.projectId, { ...installed, verified: false }), '');
+  for (const key of Object.keys(status)) {
+    assert.equal(issue({ ...link, readiness: { ...status, [key]: 'other' } }), '', key);
+  }
+  assert.equal(issue(link, status.projectId, { ...installed, projectRevision: 8 }), '');
+  assert.equal(issue(link, status.projectId, { ...installed, projectFingerprint: 'different' }), '');
+  previous.finish({ ok: true, verifiedHead: 'b'.repeat(64) });
+  assert.equal(issue(), 'refused', 'a late copy cannot hide the latest refusal');
+  trail.finishCardAction(editor.beginEditorSave(link, 'pattern', true), 'blocked', { code: 'not-ready' });
+  assert.equal(issue(), 'refused');
+  const late = save();
+  assert.equal(issue(), '');
+  save().finish({ ok: true, verifiedHead: 'c'.repeat(64) });
+  late.finish({ ok: false });
+  assert.equal(issue(), '', 'stale failure cannot replace a verified result');
+  save('pattern').finish({ ok: false });
+  assert.equal(issue(), '', 'only the manual Card writer is reported here');
+  save().finish({ ok: false, reason: 'too-big' });
+  assert.equal(issue(), 'full');
+  assert.doesNotMatch(JSON.stringify(trail.readCardActionTrail()), /lw-111111111111|returned|private-art|aaaaaaaaaaaaaaaa/);
+  trail.clearCardActionTrail();
+  assert.equal(issue(), '');
+});
+
+test('a Card copy caution requires the selected card and a known revision, including zero', () => {
+  for (const projectRevision of [0, undefined, null, -1, 0.5, '0']) {
+    const status = { cardId: 'lw-aaaaaaaa1111', projectId: 'piece', projectRevision,
+      bootId: 'current', projectFingerprint: 'a'.repeat(16) };
+    const card = { id: status.cardId };
+    const link = { card, expectedCard: card, readiness: status, validatedBootId: status.bootId };
+    const installed = { ...status, verified: true };
+    editor.storedByCard(editor.beginEditorSave(link, 'card', false), card.id, status, status.bootId)
+      .finish({ ok: false });
+    assert.equal(editor.manualLayoutIssue(link, status.projectId, installed),
+      projectRevision === 0 ? 'unconfirmed' : '', String(projectRevision));
+    for (const expectedCard of [{ id: 'lw-bbbbbbbb1111' }, { cardId: 'lw-bbbbbbbb1111' }]) {
+      assert.equal(editor.manualLayoutIssue({ ...link, expectedCard }, status.projectId, installed), '');
+    }
+  }
+});
+
 test('a confirmed save records the returned revision exactly once, even if a later action is already open', () => {
   const link = { card: { id: 'lw-111111111111' }, readiness: { bootId: 'before', projectId: 'work', projectRevision: 2 } };
   const first = editor.beginEditorSave(link, 'layout', true);

@@ -341,6 +341,15 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
   let click = Math.max(0, ...recent.map(e => e.click), ...frozen.map(e => e.click));
   const pending = new Map();
   let pattern;
+  // Only the latest writer can warn the returning editor. Its full target
+  // stays in this closure, never in the persisted or displayed history.
+  let lastStoredClick = 0;
+  let failedLayout = null;
+  function layoutIssueFor(status) {
+    return failedLayout && failedLayout.cardId === status.cardId && failedLayout.bootId === status.bootId
+      && failedLayout.projectId === status.projectId && failedLayout.revision === status.projectRevision
+      && failedLayout.projectFingerprint === status.projectFingerprint ? failedLayout.layoutResult : '';
+  }
   const listeners = new Set();
   function publish() {
     try {
@@ -419,11 +428,16 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
     }
     if (details.projectId && details.projectId !== base.projectId) delete base.revision;
     const receipt = { ...base, ...details };
+    const stored = action.kind === 'save' && outcome === 'ok' && details.code === 'stored';
+    if (stored && action.click > lastStoredClick) {
+      lastStoredClick = action.click;
+      failedLayout = null;
+    }
     append(action, outcome, receipt, now());
     if (pattern?.id === id && pattern.waiting) timer(id, pattern.waiting);
     // A layout copy finishes separately. Retain the exact playback receipt,
     // even if another save completes before that copy is read back.
-    if (action.kind === 'save' && outcome === 'ok' && details.code === 'stored') {
+    if (stored) {
       const check = {};
       let done = false;
       return { check, finish(result) {
@@ -436,6 +450,10 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
           : ['card-changed', 'project-changed'].includes(result?.reason) ? 'changed'
           : ['head-conflict', 'full-project', 'different-project'].includes(result?.reason) ? 'protected'
           : 'unconfirmed';
+        if (action.click === lastStoredClick && screen === 'card' && base.code === 'manual-save' && layoutResult !== 'verified') {
+          failedLayout = { cardId: context.cardId, bootId: context.bootId, projectId: context.projectId,
+            revision: context.revision, projectFingerprint: context.projectFingerprint, layoutResult };
+        }
         append(action, 'layout', allowed({ cardId, bootId, projectId, revision, screen, transport,
           layoutResult, layoutStage: check.stage }), now());
       } };
@@ -446,10 +464,11 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
     frozen = [];
     firstIssue = undefined;
     pending.clear();
+    failedLayout = null;
     pattern = null;
     publish();
   }
-  return { begin, note, timer, finish, clear,
+  return { begin, note, timer, finish, clear, layoutIssueFor,
     read: () => ({ windowId, recent: recent.map(e => ({ ...e })), frozen: frozen.map(e => ({ ...e })),
       firstIssue: firstIssue && { ...firstIssue }, persistent: !!storage }),
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } };
@@ -464,6 +483,7 @@ export const noteCardTimer = (id, reason, pausedMs, counts, earlierCounts, betwe
 };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
+export const layoutIssueFor = status => trail().layoutIssueFor(status);
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
 export const clearCardActionTrail = () => trail().clear();
 
