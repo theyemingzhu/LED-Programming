@@ -10,6 +10,7 @@ import { LibraryFixture } from './harness/libraryFixture';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
 import { openCardFromBar } from './harness/cardTab';
+import { useOwnerLayout } from './harness/ownerLayout';
 import { answerFirstInstallCheck } from './ux/drivers';
 
 test.describe.configure({ timeout: 90_000 });
@@ -784,9 +785,35 @@ test('a partial frame receipt in Chromium distinguishes a deadline from Stop wit
 });
 
 test('Undo on the selected Layout tab returns both playback and the editable copy to the previous look', async ({ page }) => {
+  await undoStoredLook(page, 'tab');
+});
+
+test('Layout Undo after closing Control following Check colors resumes only the intended edit', async ({ page }) => {
+  await useOwnerLayout(page);
+  await undoStoredLook(page, 'control');
+});
+
+test('Layout history cannot change the drawing behind an open Control dialog', async ({ page }) => {
+  await useOwnerLayout(page);
+  await tree(page, undefined, { wholePlasma: true });
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeEnabled();
+  const before = await undo.getAttribute('title');
+  await page.getByTestId('controller-menu').click();
+  const panel = page.getByTestId('controller-panel');
+  await expect(panel).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(panel).toBeFocused();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await undo.getAttribute('title')).toEqual(before);
+});
+
+async function undoStoredLook(page: Page, focus: 'tab' | 'control') {
   test.setTimeout(defaultTimingName() === 'real' ? 200_000 : 100_000);
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 4000; });
-  const { card } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const { card, status } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
   const posts = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
   const writes = () => posts('/api/config');
   const storedLook = () => {
@@ -805,9 +832,47 @@ test('Undo on the selected Layout tab returns both playback and the editable cop
   const layout = page.getByTestId('room-switch').getByRole('button', { name: 'Layout' });
   await layout.click();
   await expect(layout).toBeFocused();
-  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_ID);
+  const control = page.getByTestId('controller-menu');
+  await expect(control).toHaveAttribute('data-card-id', TREE_ID);
+  const wiring = posts('/api/wiring/activate').length;
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  if (focus === 'control') {
+    await page.getByTestId('mode-wiring').click();
+    const colors = page.getByTestId('wire-colors-check');
+    await colors.click();
+    await expect(page.getByTestId('wire-check-lights-state')).toHaveAttribute('data-lights-state', 'live');
+    await colors.click();
+    await expect(page.getByTestId('wire-colors')).toHaveCount(0);
+    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    const unfold = page.getByRole('button', { name: 'Unfold the Comps sheet' });
+    if (await unfold.isVisible()) await unfold.click();
+    await expect(whole).toHaveAttribute('data-swatch-id', 'plasma');
+    await expect(status).toHaveAttribute('data-follow', 'viewing');
+    await expect(control).toHaveAttribute('data-state', 'owned');
+    const before = card.frames.length;
+    await control.click();
+    const panel = page.getByTestId('controller-panel');
+    await expect(panel).toBeFocused();
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(control).toBeFocused();
+    await expect(control).toHaveAttribute('aria-expanded', 'false');
+    // The user checked the owner, closed the panel and paused to read the
+    // canvas. Do not let a previous input in Arrange authorize this key.
+    await page.waitForTimeout(2_100);
+    await expect(control).toBeFocused();
+    await expect(status).toHaveAttribute('data-follow', 'viewing');
+    expect(card.frames).toHaveLength(before);
+    expect(writes()).toHaveLength(2);
+  }
+  const frames = card.frames.length;
   await page.keyboard.press('ControlOrMeta+z');
+  if (focus === 'control') {
+    await expect(whole).toHaveAttribute('data-swatch-id', 'ocean');
+    await expect(status).toHaveAttribute('data-follow', 'follows', { timeout: 5_000 });
+    await expect.poll(() => card.frames.length).toBeGreaterThan(frames);
+  }
   await expect.poll(() => writes().length, { timeout: 20_000 }).toBe(3);
+  expect(writes()[2].exact).toEqual({ cardId: TREE_ID, bootId: previous });
   const restored = writes()[2].body as any;
   expect(restored.piece.id).toBe(card.state.projectId);
   expect(restored.zones).toEqual((writes()[0].body as any).zones);
@@ -816,8 +881,10 @@ test('Undo on the selected Layout tab returns both playback and the editable cop
   expect(card.state.bootId).not.toBe(previous);
   expect(card.state.projectFingerprint).toBe(restored.projectFingerprint);
   expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
+  expect(posts('/api/projects/commit')[copies].exact).toEqual({ cardId: TREE_ID, bootId: card.state.bootId });
+  expect(posts('/api/wiring/activate')).toHaveLength(wiring);
   expect(writes()).toHaveLength(3);
-});
+}
 
 test('Layout Undo keeps the elapsed quiet time across a brief frame gap and explains the wait', async ({ page }, info) => {
   const { card, follows, status, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });

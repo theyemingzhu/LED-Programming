@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { getSharedCardLink, reduceCardLink } from './cardLink.js';
 import { canControlCard, controllerForCommand, getCardController, observeCardController, requestCardControl } from './cardController.js';
 import { getLightsDirector } from './lightsDirector.js';
-import { hasEditorInput, noteEditorRename, prepareEditorSave, registerEditorInput, takeEditorRename } from './editorControl.js';
+import { editorHistoryAction, hasEditorInput, noteControlKey, noteEditorRename, prepareEditorSave, registerEditorInput, takeEditorRename } from './editorControl.js';
 
 test('only a current editor tab can receive trusted Undo and Redo after switching pages', t => {
   const id = 'lw-112233445567';
@@ -33,7 +33,7 @@ test('only a current editor tab can receive trusted Undo and Redo after switchin
   };
   listeners.get('click')({ type: 'click', isTrusted: true, target: tab });
   assert.equal(input(), false, 'passive page visit');
-  for (const props of [{ isTrusted: false }, { key: 'a' }, { ctrlKey: false }, { altKey: true },
+  for (const props of [{ isTrusted: false }, { key: 'a' }, { key: 'y', shiftKey: true }, { ctrlKey: false }, { altKey: true },
     { defaultPrevented: true }, { isComposing: true }, { target: { ...tab } }]) assert.equal(press(props), false);
   dialog = true;
   assert.equal(press(), false);
@@ -46,6 +46,113 @@ test('only a current editor tab can receive trusted Undo and Redo after switchin
   target.readiness.bootId = 'second';
   assert.equal(input(), false, 'an old shortcut must not survive a restart');
   assert.equal(press({ key: 'y', ctrlKey: false, metaKey: true }), true);
+});
+
+test('a Control key belongs only to the current, focused, owned editor and the exact dispatched event', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const id = 'lw-112233445569';
+  const target = {
+    host: 'lightweaver.local', state: 'connected-direct', transport: 'direct', operationGeneration: 2, disconnectGeneration: 0,
+    card: { id }, expectedCard: { id, pickerSelectionId: 'pick' }, validatedBootId: 'first',
+    readiness: { cardId: id, bootId: 'first', projectId: 'wings', projectHead: 'one', capabilities: { controllerLease: 1 },
+      controller: { active: false, busy: false, generation: 0 } },
+  };
+  let link = target;
+  t.mock.method(getSharedCardLink(), 'getState', () => link);
+  const own = { active: true, busy: false, generation: 1, expiresInMs: 15000 };
+  observeCardController(target);
+  const claimed = await requestCardControl(target, { screen: 'Wiring', test: true,
+    fetchImpl: async () => Response.json({ ok: true, cardId: id, bootId: 'first', controller: own }) });
+  assert.equal(claimed.ok, true);
+  const control = getCardController(id);
+  const director = getLightsDirector();
+  const previous = director.getFrontScreen();
+  const doc = globalThis.document;
+  const button = { tagName: 'BUTTON' };
+  let popup = false;
+  globalThis.document = { activeElement: button, hidden: false, querySelector: () => popup };
+  director.setFrontScreen('layout');
+  t.after(() => {
+    registerEditorInput('');
+    if (doc === undefined) delete globalThis.document;
+    else globalThis.document = doc;
+    director.setFrontScreen(previous);
+  });
+  const key = (extra = {}, owner = control) => {
+    registerEditorInput('');
+    const event = { type: 'keydown', target: button, key: 'z', ctrlKey: true, isTrusted: true, ...extra };
+    noteControlKey(event, target, owner);
+    return event;
+  };
+  const input = () => hasEditorInput(id, 'wings', 'layout');
+  const dispatch = (event, screen = 'layout') => editorHistoryAction(event, screen);
+  const first = key();
+  assert.equal(input(), false, 'merely recording a key does not authorize it');
+  dispatch({ ...first });
+  assert.equal(input(), false, 'different event');
+  assert.equal(dispatch(first), 'undo');
+  assert.equal(input(), true);
+  for (const props of [{ shiftKey: true }, { key: 'y' }, { key: 'Y', metaKey: true, ctrlKey: false }]) {
+    assert.equal(dispatch(key(props)), 'redo');
+    assert.equal(input(), true);
+  }
+  for (const props of [{ altKey: true }, { key: 'y', shiftKey: true }, { isComposing: true }, { key: 'a' },
+    { ctrlKey: false }, { defaultPrevented: true }, { target: { tagName: 'INPUT' } }]) {
+    assert.equal(dispatch(key(props)), undefined);
+    assert.equal(input(), false);
+  }
+  for (const event of [key({ isTrusted: false }), key({ target: {} }), key({}, { ...control, busy: true }),
+    key({}, { ...control, state: 'other' }), key({}, { ...control, generation: control.generation + 1 })]) {
+    dispatch(event);
+    assert.equal(input(), false);
+  }
+  const consumed = key();
+  consumed.defaultPrevented = true;
+  assert.equal(dispatch(consumed), undefined);
+  assert.equal(input(), false);
+  const blocked = key();
+  popup = true;
+  assert.equal(dispatch(blocked), undefined);
+  popup = false;
+  assert.equal(input(), false);
+  assert.equal(dispatch(key(), 'pattern'), undefined);
+  assert.equal(input(), false);
+  const changedPage = key();
+  director.setFrontScreen('pattern');
+  assert.equal(dispatch(changedPage, 'pattern'), undefined);
+  assert.equal(hasEditorInput(id, 'wings', 'pattern'), false);
+  assert.equal(dispatch(key(), 'pattern'), 'undo');
+  assert.equal(hasEditorInput(id, 'wings', 'pattern'), true);
+  director.setFrontScreen('layout');
+  const inBackground = key();
+  globalThis.document.hidden = true;
+  assert.equal(dispatch(inBackground), undefined);
+  assert.equal(input(), false);
+  globalThis.document.hidden = false;
+  for (const change of [{ host: 'other.local' }, { operationGeneration: 3 }, { disconnectGeneration: 1 },
+    { expectedCard: { id, pickerSelectionId: 'other' } }, { missedPings: 1 }, { cardBlank: true },
+    { card: { id: 'lw-112233445568' } }, { state: 'revalidating' }, { activity: 'pending' },
+    ...[{ bootId: 'second' }, { projectHead: 'two' }, { projectId: 'elsewhere' }].map(fields =>
+      ({ readiness: { ...target.readiness, ...fields } }))]) {
+    const event = key();
+    link = { ...target, ...change };
+    assert.equal(dispatch(event), undefined, JSON.stringify(change));
+    assert.equal(input(), false);
+    link = target;
+  }
+  const expired = key();
+  observeCardController({ ...target, readiness: { ...target.readiness,
+    controller: { active: false, busy: false, generation: 1 } } });
+  assert.equal(canControlCard(target), false);
+  assert.equal(dispatch(expired), undefined, 'a shortcut cannot reclaim expired control');
+  assert.equal(input(), false);
+  const renewed = await requestCardControl(target, { screen: 'Wiring', test: true, take: true,
+    fetchImpl: async () => Response.json({ ok: true, cardId: id, bootId: 'first', controller: { ...own, generation: 2 } }) });
+  assert.equal(renewed.ok, true);
+  const late = key({}, getCardController(id));
+  observeCardController({ ...target, readiness: { ...target.readiness, controller: { ...own, generation: 3 } } });
+  assert.equal(dispatch(late), undefined, 'another window took control before dispatch');
+  assert.equal(input(), false);
 });
 
 test('a committed top-bar rename counts once under an existing editor grant and cannot start one', async t => {
