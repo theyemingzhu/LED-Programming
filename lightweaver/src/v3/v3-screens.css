@@ -1802,12 +1802,17 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
 /* With its title and actions carried into the room header, a screen's own
    hero row is empty on desktop and gives its height back. */
 .pm-hero:empty { display: none; }
-.room-slot-status .pm-title { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; min-width: 0; }
+/* Patterns moves its title here, outside the workspace's responsive rules.
+   Let the chip wrap below the target before either can overlap Card tools. */
+.room-slot-status .pm-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; }
+.room-slot-status .pl-target { flex-wrap: wrap; row-gap: var(--space-1); max-width: 100%; }
+.room-slot-status .pl-target-layer { white-space: normal; overflow-wrap: anywhere; }
 .room-slot-status .pm-title h1 { font-size: var(--text-section); margin: 0; }
 /* Inside the Play room the Playlist tab already names the screen, so its page
    heading stays for screen readers only (it read "Playlist" beside the tab). */
 .room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
-.room-slot-status .pm-journey-chip { white-space: nowrap; }
+.room-slot-status .pm-journey-chip { max-width: 100%; }
+.room-slot-status .pm-journey-chip .setup-journey-chip { max-width: 100%; margin-top: 0; white-space: normal; overflow-wrap: anywhere; }
 .room-header .room-slots { flex: 1 1 auto; }
 .room-header .room-slot-status { margin-right: auto; padding-left: 0; }
 .room-tabs + .room-slots .room-slot-status { padding-left: var(--space-4); }
