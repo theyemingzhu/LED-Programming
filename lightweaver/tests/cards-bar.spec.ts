@@ -1715,6 +1715,12 @@ test('two visits with the same edit number keep the last installed look online',
       release();
       await expect.poll(() => copies().length, { timeout: 35_000 }).toBe(count + 1);
       await expect(chip).toHaveText('On the card · Installed project');
+      const backup = copies()[count];
+      expect(backup.exact).toEqual({ cardId: TREE_CARD, bootId: sky.state.bootId });
+      expect(backup.body.projectId).toBe(tree.id);
+      expect(backup.body.contentHash).toBeTruthy();
+      await expect.poll(() => sky.state.projectStore?.head).toBe(backup.body.contentHash);
+      expect(copies()).toHaveLength(count + 1);
       expect(writes()).toHaveLength(before + 1);
       expect(sky.state.installedStartupPatternId).toBe(choice);
       expect(playback(JSON.parse(sky.state.projectStore!.text).project)).toEqual(Array(7).fill(choice));
@@ -1808,9 +1814,11 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       await expect(chip).toHaveText('On the card · Installed project', { timeout: 8_000 });
       await expect.poll(() => backups(a).length, { timeout: 16_000 }).toBe(previous + 1);
       expect(a.state.bootId).not.toBe(boot);
-      expect(backups(a)[previous].exact).toEqual({ cardId: id, bootId: a.state.bootId });
-      expect(a.state.projectStore?.head).not.toBe(copy);
-      expect(a.state.projectStore?.projectId).toBe(project.id);
+      const backup = backups(a)[previous];
+      expect(backup.exact).toEqual({ cardId: id, bootId: a.state.bootId });
+      expect(backup.body.projectId).toBe(project.id);
+      expect(backup.body.contentHash).toBeTruthy();
+      expect(backup.body.contentHash).not.toBe(copy);
       expect(a.state.projectFingerprint).toBe(req.body.projectFingerprint);
       await expect.poll(() => page.evaluate(() => {
         const entries = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [];
@@ -1818,6 +1826,9 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
         return last?.code === 'quiet-save' && entries.some((r: any) => r.kind === 'save' && r.click === last.click &&
           r.step === 'layout' && r.layoutResult === 'verified' && r.layoutStage === 'readback');
       }), { timeout: 8000 }).toBe(true);
+      expect(a.state.projectStore?.head).toBe(backup.body.contentHash);
+      expect(a.state.projectStore?.projectId).toBe(project.id);
+      expect(backups(a)).toHaveLength(previous + 1);
       await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
       const document = () => library.projects.get(a === sky ? 'c-tree' : 'c-mandala')!.document;
       if (a === sky) {
