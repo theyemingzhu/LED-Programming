@@ -63,11 +63,12 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `reinstall` | A factory write finishes before USB disappears | On reload show the completed write. Verify the same blank card on Wi-Fi, then restore once. No repeated erase or Wi-Fi submission. |
 | `addresses` | A worker has a stale address and an ID-only record | Find the first card via its artwork and the other via its default name. Check both full IDs before playing separately and together. |
 | `startup` | Guest returns to a stale draft after switching | Reopen the installed pattern and wiring. Keep the other draft. |
+| `copies` | A card tab opens a same-name draft after a verified read | With three browser copies and a conflicting online drawing, switch away and back. Match playback, wiring, installation and both local saves. Preserve the other copies. Expect no frames or writes. |
 | `restart` | A delayed restart collides with the editor connection | Recover once on the verified new boot. Stop if another editor has taken control. |
 | `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
 | `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
 | `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
-| `parallel` | Several of these paths changed | Run all twenty-three checks in up to three workers. The normal guard blocks local card traffic. |
+| `parallel` | Several of these paths changed | Run all twenty-four checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 

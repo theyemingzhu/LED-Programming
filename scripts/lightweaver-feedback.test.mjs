@@ -122,6 +122,7 @@ test('USB, addresses, startup, names and window handoff select their focused che
     ['lib/cardCommissioningReturn.test.js', 'reinstall'],
     ['lib/cardDiscoveryHints.js', 'addresses'],
     ['lib/cardTabRecovery.js', 'startup'],
+    ['lib/cardTabWording.test.js', 'copies'],
     ['lib/cardLiveControl.js', 'restart'],
     ['lib/cardElements.js', 'elements'],
     ['lib/cardDisplayName.js', 'elements'],

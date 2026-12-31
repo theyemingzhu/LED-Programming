@@ -13,6 +13,14 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
   const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest'];
+  actions.push('copies');
+  const [copies] = resolveDevelopmentSteps('quick', ['copies']);
+  assert.ok(copies.args.includes('tests/cards-bar.spec.ts'));
+  const selectedCopy = new RegExp(copies.args[copies.args.indexOf('--grep') + 1]);
+  const bar = await readFile(new URL('lightweaver/tests/cards-bar.spec.ts', repoRoot), 'utf8');
+  const matches = bar.split('\n').filter(line => line.startsWith('test(') && selectedCopy.test(line));
+  assert.equal(matches.length, 1);
+  assert.match(matches[0], /a tab returns to the verified reconstruction when the same drawing has older browser, online and layout copies/);
   const [latest] = resolveDevelopmentSteps('quick', ['latest']);
   assert.ok(latest.args.includes('tests/comp-replay-wait.spec.ts'));
   assert.equal(latest.args[latest.args.indexOf('--grep') + 1], 'switching comps during a quiet wiring check');
