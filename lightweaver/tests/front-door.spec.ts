@@ -860,12 +860,15 @@ test('the first Projects frame keeps a worker typing after leaving Find my card'
   await page.evaluate(() => (window as any).__firstVisit.finish());
   await page.clock.runFor(34);
   await expect(email).toBeFocused();
+  // Only the opening frame is controlled. Restore normal frames before
+  // Escape schedules the return to the button that opened Projects.
+  await page.clock.resume();
   await page.keyboard.type('d');
   await expect(email).toHaveValue('example@studio.invalid');
   expect(await page.evaluate(() => (window as any).__firstVisit.opens)).toBe(0);
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.clock.runFor(34);
+  await expect(projects).toHaveCount(0);
   await expect(open).toBeFocused();
   expect(fixture.emailCodeRequests).toEqual([]);
 });

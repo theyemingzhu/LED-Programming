@@ -4,6 +4,8 @@ First check which window can send to the selected card. Then check which pattern
 
 **On firmware 1.9.1 build 3500**, use one computer and one regular browser profile to control an installation. Studio can coordinate its windows when they share browser storage. **This browser only** means another computer, another profile or a Guest window could still send commands. Hand off deliberately. Let saves finish, release control and close the old session before starting the new one. The rules below that require support on the card apply only to firmware that reports that capability.
 
+On build 3500, wait before opening the card’s copy in a different profile, even to look at it. The card gives out one permission for project access at a time. Fetching the layout can replace the permission used by a save in progress. An existing preview can still play. Check the playback and offline layout results before handing the card over.
+
 ## Start here
 
 1. Select the piece in the bottom bar. Check its full card ID, project and connection. The drawing on screen can be a draft.
