@@ -4,8 +4,9 @@
 // this browser's memory), asks lib/cardProjectLink.js, and runs the action the
 // answer offers. Nothing here decides wording.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { getCardWriteLeaseRegistry } from '../lib/cardWriteLease.js';
+import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -103,6 +104,7 @@ export function useCardProjectLink() {
     return !now.includes(recorded);
   }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
   const bootKey = backupSelectionKey(cardLink);
+  const statusOnly = deferPassiveLayoutRead(cardLink);
   // An old result cannot describe the new card, even for the render before
   // the effect runs. Only an actual empty list confirms there is no copy.
   const backupPending = backupRead?.key !== bootKey;
@@ -112,13 +114,17 @@ export function useCardProjectLink() {
     let live = true;
     setBackupRead(null);
     let timer = null;
+    let cancelWait;
     // The card's transport can still be settling right after connect, so a
     // miss is asked again a few times. Silence still proves nothing.
     const current = link => live && isCardLinkConnected(link) && backupSelectionKey(link) === bootKey;
     const retry = tries => { timer = setTimeout(() => attempt(tries), 1500); };
     const attempt = tries => {
+      if (live) cancelWait = whenPickupVisible(() => read(tries));
+    };
+    const read = tries => {
       const link = getCardLinkState();
-      if (!current(link)) return;
+      if (!current(link) || deferPassiveLayoutRead(link)) return;
       // A passive layout check asks for its own permission. Let the writer
       // finish on this card first, without spending any read attempts.
       const writers = getCardWriteLeaseRegistry();
@@ -135,9 +141,9 @@ export function useCardProjectLink() {
         if (tries > 1) retry(tries - 1);
       });
     };
-    if (connected && cardId) attempt(6);
-    return () => { live = false; if (timer) clearTimeout(timer); };
-  }, [connected, cardId, bootKey, installedId, readiness?.projectHead]);
+    if (connected && cardId && !statusOnly) attempt(6);
+    return () => { live = false; cancelWait?.(); if (timer) clearTimeout(timer); };
+  }, [connected, cardId, bootKey, installedId, readiness?.projectHead, statusOnly]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.
   const memory = cardId ? readCardProjectMemory()[cardId] || null : null;

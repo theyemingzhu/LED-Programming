@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { deriveCardSessionView } from './cardSessionView.js';
 import { deriveCardLifecycle } from './cardLifecycle.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
+import { beginEditorSave, manualLayoutIssue, storedByCard } from './editorTrail.js';
+import { clearCardActionTrail, readCardActionTrail, subscribeCardActionTrail } from './cardActionTrail.js';
+import { createProjectLifecycle, currentInstallation, markInstalled } from './projectLifecycle.js';
 const link = {state:'connected-direct',card:{id:'lw-one'},expectedCard:{id:'lw-one'},readiness:{cardId:'lw-one',bootId:'boot1',runtimePhase:'ready',knownGoodProject:true,commandReady:true,outputReady:true,playbackReady:true,projectId:'art',projectRevision:1,projectFingerprint:'aaa'}};
 test('installed authority is independent from a differing draft',()=>{const v=deriveCardSessionView({link,project:{id:'art',revision:2,fingerprint:'bbb'}}); assert.equal(v.summaryCode,'INSTALLED_READY'); assert.equal(v.draft.relationship,'differs'); assert.deepEqual(v.draft.changedDomains,[]); assert.equal(v.capabilities.installedControl,true); assert.equal(v.capabilities.draftEdit,false); assert.equal(v.playback.state,'unknown');});
 test('stale, wrong card, old boot, provisional and safe mode never grant installed controls',()=>{for(const l of [{...link,state:'reconnecting'},{...link,expectedCard:{id:'lw-other'}},{...link,validatedBootId:'old'},{...link,readiness:{...link.readiness,provisionalSetup:true}},{...link,readiness:{...link.readiness,safeMode:true}}]) assert.equal(deriveCardSessionView({link:l}).capabilities.installedControl,false);});
@@ -11,6 +14,67 @@ test('missing fingerprints are unknown and readiness is not playing',()=>{const 
 test('explicit playlist evidence reports playing',()=>assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,playlist:{playing:true,patternId:'sun'}}}}).playback.state,'playing'));
 
 const output = sourceClass => ({ ...link.readiness, currentPatternId: 'fire', lwOutput: { sourceClass } });
+
+test('Setup and Card Home describe only matching playback after a manual layout refusal', t => {
+  clearCardActionTrail();
+  t.after(clearCardActionTrail);
+  const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+  const relationship = Function(setup.slice(setup.indexOf('function installRelationship('), setup.indexOf('// Why a card operation'))
+    + 'return installRelationship;')();
+  const status = { ...link.readiness, projectRevision: 0, projectFingerprint: 'a'.repeat(16) };
+  const connected = { ...link, readiness: status, validatedBootId: status.bootId };
+  const project = { id: 'art', name: 'Tree', revision: 0, fingerprint: status.projectFingerprint };
+  const lifecycle = markInstalled(createProjectLifecycle({ generation: 4 }), { ...status, generation: 4, revision: 0 });
+  const save = () => storedByCard(beginEditorSave(connected, 'card', false), status.cardId, status, status.bootId, 4);
+  const issue = (current = connected, state = lifecycle) => manualLayoutIssue(current, project.id, currentInstallation(state), state.generation);
+  const source = setup.slice(setup.indexOf('  const layoutIssue = useSyncExternalStore('), setup.indexOf('  const lastInstalledSession ='));
+  const view = (copy = project, current = connected, overrides = {}) => {
+    const deps = {
+      cardLink: current, currentProject: copy, projectLifecycle: lifecycle, switchingCard: false,
+      cardState: { status: current.readiness }, identityLifecycle: deriveCardLifecycle({ link: current, project: copy }),
+      isProjectLifecycleMarkerCurrent: marker => marker.generation === 4 && marker.revision === 0,
+      deriveCardSessionView, currentInstallation, manualLayoutIssue, subscribeCardActionTrail,
+      useSyncExternalStore: (subscribe, read) => { assert.equal(subscribe, subscribeCardActionTrail); return read(); },
+      ...overrides,
+    };
+    return Function(...Object.keys(deps), source + 'return session;')(...Object.values(deps));
+  };
+  const install = session => relationship(session, { kind: 'matches-current' }, true, project.id, session.installation.state === 'provisional', true);
+  const ordinary = view();
+  assert.equal(install(ordinary), 'The open project matches the card.');
+  assert.equal(ordinary.differenceCopy, 'Studio and the card match.');
+  let latest;
+  t.after(subscribeCardActionTrail(() => { latest = view(); }));
+  for (const stage of ['chunk', 'readback']) {
+    const writer = save();
+    Object.assign(writer.check, { issue: 'refused', stage });
+    writer.finish({ ok: false, reason: 'failed' });
+    assert.equal(issue(), 'refused');
+    assert.equal(install(latest), 'Playback matches. Keep the original project until the layout is verified.');
+    assert.equal(latest.differenceCopy, install(latest));
+    assert.deepEqual(latest.capabilities, ordinary.capabilities);
+    assert.equal(view(project, connected, { switchingCard: true }).layoutNotice, undefined);
+    assert.equal(view(project, connected, { isProjectLifecycleMarkerCurrent: () => false }).layoutNotice, undefined);
+    assert.equal(view(project, { ...connected, readiness: { ...status, projectHead: 'observed' } }).layoutNotice, latest.layoutNotice);
+    assert.equal(issue(connected, { ...lifecycle, generation: 5 }), '');
+    assert.equal(issue(connected, { ...lifecycle, editedRevision: 1 }), '');
+    assert.equal(view({ ...project, origin: { kind: 'card-partial', cardId: status.cardId } }).differenceCopy,
+      'Playback matches. This copy lacks the original artwork.');
+    assert.equal(view(project, { ...connected, readiness: { ...status, projectName: 'Other' } }).differenceCopy, 'The project names differ.');
+    assert.equal(install(view(project, { ...connected, state: 'reconnecting' })), '');
+    assert.equal(install(view(project, { ...connected, readiness: { ...status, provisionalSetup: true } })), 'This card has a temporary light setup.');
+    for (const change of [
+      { reason: 'found-unpaired' }, { validatedBootId: 'other' }, { expectedCard: { id: 'lw-other' } },
+      { readiness: { ...status, projectId: 'other' } }, { readiness: { ...status, identityValid: false } },
+      { readiness: { ...status, projectFingerprint: 'b'.repeat(16) } }, { readiness: { ...status, projectRevision: 1 } },
+    ]) assert.equal(view(project, { ...connected, ...change }).layoutNotice, undefined);
+  }
+  save().finish({ ok: false, reason: 'too-big' });
+  assert.match(install(latest), /Playback matches.*did not fit/);
+  save().finish({ ok: true, verifiedHead: 'b'.repeat(64) });
+  assert.deepEqual(latest, ordinary);
+  assert.doesNotMatch(JSON.stringify(readCardActionTrail()), /generation/i);
+});
 
 test('matching playback from the card is still missing the original drawing', () => {
   const project = { id: 'art', revision: 1, fingerprint: 'aaa', origin: { kind: 'card-partial', cardId: 'lw-one' },

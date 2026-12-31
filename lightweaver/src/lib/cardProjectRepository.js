@@ -8,10 +8,10 @@ const layoutDeadlines = new WeakMap();
 
 // The layout budget starts before permission and upload. Only the signal
 // issued here has a known deadline. Never guess one for another caller.
-export function layoutBackupSignal() {
+export function layoutBackupSignal(onReadRefused) {
   const budget = 45000;
   const signal = AbortSignal.timeout(budget);
-  layoutDeadlines.set(signal, performance.now() + budget);
+  layoutDeadlines.set(signal, { deadline: performance.now() + budget, onReadRefused });
   return signal;
 }
 
@@ -168,7 +168,8 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         && authority.ownerCapabilityExpectedHead === committed.head;
       // A stalled final GET must not spend the whole upload budget when
       // there is time for two reads. Limit only the direct, abortable GET.
-      const deadline = transport === 'direct-lna' && layoutDeadlines.get(signal);
+      const layout = transport === 'direct-lna' && layoutDeadlines.get(signal);
+      const deadline = layout?.deadline;
       const remaining = () => Math.min(deadline - performance.now(), authority.ownerCapabilityRemainingMs);
       const limit = deadline && sameCommit() && remaining() >= 2 * READ_MS + SETTLE_MS
         ? AbortSignal.timeout(READ_MS) : null;
@@ -184,6 +185,13 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         try {
           result = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal: readSignal });
         } catch (error) {
+          // A refused GET is terminal. Only an exact, still-current commit
+          // can suggest checking status. Never change the readback verdict.
+          if (layout?.onReadRefused && receiptMatches && committed.head !== binding.expectedHead
+            && (error?.status === 401 || error?.status === 403)) {
+            const current = () => !readSignal.aborted && remaining() > 0 && sameCommit();
+            try { if (current()) layout.onReadRefused(current); } catch { /* Keep the original refusal. */ }
+          }
           if (!retry && limit?.aborted && !signal.aborted && !error?.status && !error?.delivery
             && !error?.reason && typeof error?.code !== 'string'
             && (error === limit.reason || error?.name === 'AbortError')) {

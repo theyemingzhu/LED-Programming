@@ -46,6 +46,8 @@ import { readyBannerFirmwareCopy } from '../lib/readyBannerFirmwareCopy.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestLedTotal } from '../lib/ledCountHandoff.js';
 import { currentInstallation, lifecycleLabel, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
+import { manualLayoutIssue } from '../lib/editorTrail.js';
+import { subscribeCardActionTrail } from '../lib/cardActionTrail.js';
 import { projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
 import { guardedResolutionRun, LOOKS_UNREADABLE_MESSAGE, resolvedMatchKey } from '../lib/cardProjectAdoption.js';
 import { importProjectFromPickedFile } from '../lib/projectTransfer.js';
@@ -55,8 +57,9 @@ import { FindCardPanel } from '../components/card/FindCardPanel.jsx';
 import { FoundCard } from '../components/card/FoundCard.jsx';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
-import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
+import { automaticStarterCurrent, guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
+import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -94,7 +97,9 @@ function installRelationship(session, resolution, installationMatch, openProject
   // in this row while the footer said "Needs attention" about the same card.
   // The honest answer for ids-only is the one two lines down: same project,
   // save to card to verify.
-  if (installationMatch || (resolution.kind === 'matches-current' && exactProject)) return 'The open project matches the card.';
+  if (installationMatch || (resolution.kind === 'matches-current' && exactProject)) {
+    return session.layoutNotice || 'The open project matches the card.';
+  }
   if (resolution.kind === 'saved-match') return resolution.resolved?.source === 'cloud'
     ? 'The online copy matches the card.'
     : 'A copy saved in this browser matches the card.';
@@ -1062,7 +1067,13 @@ export function SetupScreen({
   // connectionLabel, not label: `label` is the footer chip's errand text. See
   // CONNECTION_LABELS in cardLifecycle.js.
   const identityLifecycle = cardLifecycle || deriveCardLifecycle({ link: cardLink || {} });
-  const session = deriveCardSessionView({ link: cardLink || {}, lifecycle: identityLifecycle, project: currentProject, status: cardState.status, projectLifecycle });
+  const layoutIssue = useSyncExternalStore(subscribeCardActionTrail, () => {
+    const marker = { generation: projectLifecycle?.generation, revision: projectLifecycle?.editedRevision };
+    if (switchingCard || !isProjectLifecycleMarkerCurrent?.(marker)) return '';
+    return manualLayoutIssue(cardLink, currentProject?.id, currentInstallation(projectLifecycle), marker.generation);
+  });
+  const session = deriveCardSessionView({ link: cardLink || {}, lifecycle: identityLifecycle, project: currentProject,
+    status: cardState.status, projectLifecycle, layoutIssue });
   const lastInstalledSession = useRef(null);
   if (session.capabilities.installedControl) lastInstalledSession.current = session;
   const rememberedInstalled = Boolean(lastInstalledSession.current?.identity.cardId) && !session.capabilities.installedControl && ['DISCONNECTED', 'CHECKING'].includes(session.summaryCode)
@@ -1117,11 +1128,15 @@ export function SetupScreen({
     && !artworkReadOnly && pickupFinished !== autoPickupKey);
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
-    autoPickupKeyRef.current = autoPickupKey;
-    ownerAskedToAdoptRef.current = false;
     const current = automaticPickupCurrent(cardLink);
-    openInstalledProject(current).catch(error => { if (current()) reportAdoptionFailure('', error); }).finally(() => {
-      if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+    const canStart = automaticStarterCurrent(cardLink, readProjectLifecycle, current);
+    return whenPickupVisible(() => {
+      if (!canStart()) { setPickupFinished(autoPickupKey); return; }
+      autoPickupKeyRef.current = autoPickupKey;
+      ownerAskedToAdoptRef.current = false;
+      openInstalledProject(current).catch(error => { if (current()) reportAdoptionFailure('', error); }).finally(() => {
+        if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+      });
     });
   }, [autoPickupKey]);
   const identityStatus = finishingTest ? 'Checking card' : wiringTestActive
@@ -1743,7 +1758,7 @@ export function SetupScreen({
               // original artwork; that caveat is the link's tooltip.
               <div className="lw-status-diff">
                 {rememberedInstalled ? <span>Reconnecting to confirm what’s on the card.</span> : displaySession.differenceCopy && (
-                  <span data-testid="card-draft-difference">
+                  <span data-testid="card-draft-difference" className={displaySession.layoutNotice ? 'is-warn' : undefined}>
                     {displaySession.draft.relationship === 'differs' && displaySession.draft.changedDomains.includes('wiring')
                       ? studioCount && cardCount
                         ? `Light count · ${studioCount} in Studio · ${cardCount} on the card`

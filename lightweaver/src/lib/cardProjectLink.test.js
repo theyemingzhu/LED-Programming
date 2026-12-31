@@ -5,6 +5,9 @@ import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion }
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
+import { deferPassiveLayoutRead } from './cardLink.js';
+import { whenPickupVisible } from './passiveCardPickup.js';
+import { beginCardSwitch } from './cardSwitch.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 
 const FP_A = 'a'.repeat(32);
@@ -14,7 +17,8 @@ const lotusCard = { projectId: 'lotus', projectName: 'Gallery Lotus', projectFin
 
 // Exercise the actual passive hook effect with a controllable clock, not the
 // explicit pickup or save paths. The JSX providers are not loaded by Node.
-function passivePickup(t, { misses = 1, writing = false } = {}) {
+function passivePickup(t, { misses = 1, writing = false, visibility = {} } = {}) {
+  const document = Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' }, visibility);
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
   const registry = tabId => createCardWriteLeaseRegistry({ tabId, storage, BroadcastChannel: null });
@@ -28,9 +32,10 @@ function passivePickup(t, { misses = 1, writing = false } = {}) {
   const requested = [], results = [];
   let selected = cardLink, timer, cleanup;
   const deps = {
+    whenPickupVisible: start => whenPickupVisible(start, document),
     cardLink, readiness, cardId, installedId: readiness.projectId, connected: true, backupRead: null, EMPTY_CARD_BACKUP,
     getCardLinkState: () => selected, isCardLinkConnected: link => Boolean(link?.card), installedProjectIdFromCardStatus,
-    getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
+    deferPassiveLayoutRead, getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
     setTimeout: (fn, ms) => { assert.equal(ms, 1500); timer = fn; return 1; }, clearTimeout: () => { timer = null; },
     setBackupRead: value => { if (value) results.push(value); },
     readCardBackupResult: link => readCardLayoutBackup({
@@ -46,12 +51,62 @@ function passivePickup(t, { misses = 1, writing = false } = {}) {
     source.slice(source.indexOf('function nameForCardStrips('), source.indexOf('export function useCardProjectLink('))
     + source.slice(source.indexOf('  const bootKey ='), source.indexOf('  // Never merge')))(...Object.values(deps));
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  return { requested, results, cardId, flush, cleanup, initialWriter,
+  return { requested, results, cardId, flush, cleanup, initialWriter, document,
+    activate: async () => {
+      Object.assign(document, { hidden: false, visibilityState: 'visible', prerendering: false });
+      for (const event of ['prerenderingchange', 'visibilitychange', 'pageshow']) document.dispatchEvent(new Event(event));
+      await flush();
+    },
     hold: (writer = local, id = cardId) => writer.acquire({ cardId: id, operation: 'install-project' }), other,
     change: patch => { selected = { ...cardLink, ...patch }; },
     tick: async () => { const callback = timer; timer = null; callback?.(); await flush(); },
   };
 }
+
+for (const visibility of [{ hidden: true }, { visibilityState: 'hidden' }, { prerendering: true }]) {
+  test(`a passive layout waits for activation before even requesting permission (${Object.keys(visibility)[0]})`, async t => {
+    const p = passivePickup(t, { misses: 0, visibility });
+    await p.tick();
+    assert.deepEqual(p.requested, []);
+    assert.deepEqual(p.results, []);
+    await p.activate();
+    await p.activate();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+    assert.equal(p.results.length, 1);
+    p.cleanup();
+  });
+}
+
+test('activation during a card switch waits for cancellation and never follows the new selection', async t => {
+  for (const change of ['cancelled', 'switched', 'unmounted']) {
+    const p = passivePickup(t, { misses: 0, visibility: { hidden: true } });
+    const finish = beginCardSwitch('lw-777777778888', 'Other');
+    t.after(finish);
+    await p.activate();
+    assert.equal(p.requested.length, 0);
+    if (change === 'switched') p.change({ operationGeneration: 8 });
+    if (change === 'unmounted') p.cleanup();
+    finish();
+    await p.flush();
+    assert.equal(p.requested.length, change === 'cancelled' ? 1 : 0);
+    p.cleanup();
+  }
+});
+
+test('a passive layout retry pauses while hidden and cannot follow a switch or closed view', async t => {
+  for (const change of ['current', 'closed', 'switched']) {
+    const p = passivePickup(t);
+    await p.flush();
+    p.document.hidden = true;
+    await p.tick();
+    assert.equal(p.requested.length, 1);
+    if (change === 'closed') p.cleanup();
+    if (change === 'switched') p.change({ operationGeneration: 8 });
+    await p.activate();
+    assert.equal(p.requested.length, change === 'current' ? 2 : 1);
+    p.cleanup();
+  }
+});
 
 test('a passive layout retry waits out the same card write, then opens on the first free attempt', async t => {
   for (const remote of [false, true]) {

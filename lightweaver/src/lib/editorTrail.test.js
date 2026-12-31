@@ -341,7 +341,7 @@ test('manual wiring confirmation records only a verified current save, never a t
   const source = read('../components/layout/shared/CardPushControl.jsx');
   const handler = source.slice(source.indexOf('const finishWiringTest = async'), source.indexOf('const pushing = action.status'));
   const cardId = 'lw-111111111111', projectId = 'private-project';
-  const status = { cardId, projectId, projectRevision: 4, bootId: 'new-boot' };
+  const status = { cardId, projectId, projectRevision: 4, bootId: 'new-boot', projectFingerprint: 'a'.repeat(16) };
   const attempt = { projectId, host: 'card.invalid', revision: 3, generation: 2,
     prepared: { cardId, config: { piece: { id: projectId }, projectRevision: 4 } } };
   const noop = () => {};
@@ -400,6 +400,10 @@ test('manual wiring confirmation records only a verified current save, never a t
       assert.equal(layout.step, 'layout');
       assert.equal(layout.layoutResult, 'refused');
       assert.equal(layout.layoutStage, 'readback');
+      const link = { card: { id: cardId }, validatedBootId: status.bootId, readiness: status };
+      const issue = generation => editor.manualLayoutIssue(link, projectId, { ...status, verified: true }, generation);
+      assert.equal(issue(attempt.generation), 'refused');
+      assert.equal(issue(attempt.generation + 1), '');
       for (const key of ['click', 'cardId', 'bootId', 'projectId', 'revision']) assert.equal(layout[key], entries.at(-1)[key]);
     } else {
       const blocked = ['writer busy', 'trial changed'].includes(action);

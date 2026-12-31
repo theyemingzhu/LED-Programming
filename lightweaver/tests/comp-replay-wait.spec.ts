@@ -168,6 +168,15 @@ for (const [refuseRead, name] of [
   // A first read by the writer can finish after Card has yielded to Patterns.
   // Let later ordinary reads succeed without rewriting the original receipt.
   let layoutReads = 0;
+  let refusedAt = -1;
+  const observed: { cardId: string; bootId: string; projectHead: string }[] = [];
+  page.on('response', async response => {
+    if (refusedAt < 0 || response.request().method() !== 'GET' || !response.ok()) return;
+    const url = new URL(response.url());
+    if (url.hostname !== MATRIX_HOST || url.pathname !== '/api/status') return;
+    const report = await response.json().catch(() => null);
+    if (report?.bootId) observed.push(report);
+  });
   await page.route('**/api/projects/read**', async route => {
     const request = route.request();
     if (request.method() !== 'GET' || !card.state.projectStore || !posts('/api/projects/commit').length) return route.fallback();
@@ -177,6 +186,7 @@ for (const [refuseRead, name] of [
     expect(headers['x-lightweaver-boot-id']).toBe(card.state.bootId);
     if (++layoutReads === 1 && refuseRead) {
       await page.waitForURL(/#screen=pattern\b/, { timeout: 10_000 });
+      refusedAt = card.requests.length;
       return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' },
         json: { ok: false, error: 'owner capability rejected' } });
     }
@@ -218,6 +228,12 @@ for (const [refuseRead, name] of [
   if (refuseRead) {
     await expect(warning).toBeVisible({ timeout: 8000 });
     await expect(warning).toContainText('Studio could not verify the offline layout copy.');
+    // Learn the committed head before the next edit. The normal 20-second
+    // update would otherwise restart that edit's quiet timer mid-count.
+    await expect.poll(() => observed.find(r => r.projectHead === card.state.projectStore!.head),
+      { timeout: 5000, message: 'The rejected check still needs an early status on this boot' }).toMatchObject({
+      cardId: MATRIX_CARD_ID, bootId: card.state.bootId, projectHead: card.state.projectStore!.head,
+    });
   } else await expect(warning).toHaveCount(0);
   await page.getByRole('button', { name: 'Card tools', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Recent check' }).click();
@@ -256,6 +272,11 @@ for (const [refuseRead, name] of [
             || layerText.bottom <= box.y || layerText.top >= box.y + box.height));
       }, { message: 'Whole piece must stay separate from the install status and tools at ' + width, timeout: 3000 }).toBe(true);
     }
+    // The status cannot grant permission, re-read the refused copy or
+    // remove the warning. Only the next ordinary pickup can check again.
+    expect(layoutReads).toBe(1);
+    expect(card.requests.slice(refusedAt).filter(r => r.method === 'POST' || r.path.startsWith('/api/projects/'))).toEqual([]);
+    await expect(warning).toBeVisible();
   }
   expect(posts('/api/config')).toHaveLength(1);
   expect(posts('/api/projects/commit')).toHaveLength(1);

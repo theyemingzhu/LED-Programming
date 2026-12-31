@@ -349,6 +349,10 @@ export function createTransportAuthority({
     if (typeof doFetch !== 'function') throw new TypeError('fetch is unavailable');
     const headers = { Accept: 'application/json', ...(init.headers instanceof Headers ? Object.fromEntries(init.headers) : init.headers || {}) };
     let body = init.body;
+    const packedPreview = transport === CARD_TRANSPORTS.DIRECT && typeof newerFrame === 'function'
+      && !Object.hasOwn(init, 'cache') && status?.cardId === immutableSnapshot.cardId && status?.bootId === immutableSnapshot.bootId
+      && body?.cardId === immutableSnapshot.cardId && body?.bootId === immutableSnapshot.bootId
+      && body.start === 0 && body.lwPhysical === 1 && typeof body.rgbBase64 === 'string' && body.rgbBase64.length > 0;
     if (body && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && typeof body !== 'string') {
       headers['Content-Type'] ||= 'application/json';
       body = JSON.stringify(body);
@@ -396,6 +400,11 @@ export function createTransportAuthority({
     let outcome, response, requestError, awaitingFrameReply = false;
     try {
       const exactFrame = exactWrite && path === '/api/stream/frame' && request.init.method === 'POST';
+      // Allow the browser to reuse its CORS preflight for replaceable frames.
+      // Every frame still gets its own POST and the card's no-store reply.
+      if (exactFrame && packedPreview && request.init.credentials === 'omit' && request.init.redirect === 'error') {
+        request.init.cache = 'default';
+      }
       const clearWait = exactFrame && typeof newerFrame === 'function' && waitForFrameHeaders(request.init, newerFrame);
       try {
         const pending = doFetch(request.url, request.init);

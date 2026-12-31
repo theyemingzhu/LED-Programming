@@ -217,6 +217,31 @@ for (const transport of ['direct', 'bridge']) test('quiet config checks the late
   });
 });
 
+test('a direct config 503 stays unconfirmed without rediscovery or a second write at an alias', async t => {
+  const originalWindow = globalThis.window;
+  globalThis.window = browserWithIdentity();
+  t.after(() => { if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow; });
+  const info = { app: 'Lightweaver', cardId: 'lw-aabbccddeeff', bootId: 'boot', buildId: 'build-123',
+    piece: runtimePackage.config.piece, outputs: [{ pin: 16, pixels: 8 }], projectRevision: 7 };
+  // Discovery would find the same card on another route.
+  const probe = t.mock.method(globalThis, 'fetch', async () => response(info));
+  const writes = [];
+  await assert.rejects(pushConfigToCard(runtimePackage, {
+    transport: 'direct', host: 'fixture.invalid',
+    fetchImpl: async (url, init) => {
+      const { host, pathname } = new URL(url);
+      if (init?.method === 'POST') writes.push([host, pathname]);
+      if (pathname === '/api/firmware-info') return response(info);
+      if (pathname === '/api/patterns') return response({});
+      if (pathname === '/api/config') return { ...response({ ok: false }, false), status: 503 };
+      throw new Error('unexpected request');
+    },
+  }), error => error instanceof CardPushError && error.reason === 'http' && error.status === 503
+    && error.delivery === undefined && /could not confirm the save/.test(error.message));
+  assert.deepEqual(writes, [['fixture.invalid', '/api/config']]);
+  assert.equal(probe.mock.callCount(), 0);
+});
+
 test('quiet config never replays an uncertain write against a newer revision found on fallback', async t => {
   const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
   globalThis.window = browserWithIdentity();

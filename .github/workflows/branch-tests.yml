@@ -138,6 +138,16 @@ jobs:
       - name: Run critical-workflow browser smoke
         working-directory: lightweaver
         run: npm run ci:browser-smoke:part -- ${{ matrix.part }}/3
+      - name: Keep a failed smoke attempt after a passing retry
+        if: success() && hashFiles('lightweaver/test-results/**/trace.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-retry-smoke-${{ matrix.part }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            lightweaver/test-results/**/trace.zip
+            lightweaver/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

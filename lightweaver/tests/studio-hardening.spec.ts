@@ -549,8 +549,24 @@ test('a pattern on the starter illustration cannot install preview pixels on the
 
 test('Pattern card write is pending, disables conflicts, and exposes retry after failure', async ({ page }) => {
   await mockConnectedCard(page);
+  // The same card can answer under two names. After its server error let
+  // the other address answer a discovery first. Losing that race must
+  // neither replay the write nor turn the 503 into a wait for a reboot.
+  let answeredHost = '';
+  let writes = 0;
+  await page.route('**/api/status', async route => {
+    if (new URL(route.request().url()).host === answeredHost) {
+      await new Promise(resolve => setTimeout(resolve, 535));
+    }
+    await route.fallback();
+  });
+  let answer!: () => void;
+  const pending = new Promise<void>(resolve => { answer = resolve; });
   await page.route('**/api/config', async route => {
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (route.request().method() !== 'POST') return route.fallback();
+    writes++;
+    await pending;
+    answeredHost = new URL(route.request().url()).host;
     await route.fulfill({ status: 503, json: { ok: false } });
   });
   // A visit alone cannot take control. Make the intended edit before
@@ -562,15 +578,17 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
   const save = page.getByTestId('pattern-install-on-card');
   await expect(save).toBeEnabled();
   await save.click();
-  await expect(save).toBeDisabled();
-  await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();
+  try {
+    await expect.poll(() => writes).toBe(1);
+    await expect(save).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();
+  } finally {
+    answer();
+  }
   await expect(save).toHaveText(/Retry card save/);
-  // "would not take" is the truthful wording when the card ANSWERED and
-  // refused — it used to say "could not reach the card", which was false and
-  // whose suggested remedy (paste the setup on the card page) fails the same
-  // way. What this test is actually about is that a refusal is surfaced and
-  // Retry install is offered, both asserted above.
-  await expect(page.getByRole('alert')).toContainText(/could not|would not take|not on the lights/i);
+  await expect(save).toBeEnabled();
+  await expect(page.getByRole('alert')).toContainText('The card could not confirm the save (code 503).');
+  expect(writes).toBe(1);
 });
 
 test('Pattern confirms the exact draft revision installed on the card', async ({ page }) => {

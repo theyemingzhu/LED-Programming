@@ -583,9 +583,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   }
 
   // Card can return to Patterns before its independent layout read finishes.
-  function ManualLayoutWarning({ link, projectId, installation }) {
+  function ManualLayoutWarning({ link, projectId, installation, generation }) {
     const issue = React.useSyncExternalStore(subscribeCardActionTrail,
-      () => manualLayoutIssue(link, projectId, installation));
+      () => manualLayoutIssue(link, projectId, installation, generation));
     return issue ? (
       <div role="status" data-testid="card-layout-warning">
         <UiCard tone="warning" title={issue === 'full' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE : 'Studio could not verify the offline layout copy.'} />
@@ -5195,7 +5195,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-piece-col">
                 <div className="pl-stage">
                 {active && connected && !switchingCard && <ManualLayoutWarning
-                  link={cardLink} projectId={projectId} installation={currentInstallation(projectLifecycle)} />}
+                  link={cardLink} projectId={projectId} installation={currentInstallation(projectLifecycle)} generation={projectLifecycle.generation} />}
                 {editingSavedLook && (expandedStackId !== activeLookId || libraryTab !== 'stacks')
                   && !stackInstallBlockerIds?.includes(activeLookId) && renderSectionFix(editingSavedLook, { source: 'assignments', showName: true, testId: 'stack-assignment-section-fix', focusAfterUpdate: () => () => previewPaneRef.current?.querySelector('button')?.focus({ preventScroll: true }) })}
                 {sectionFixResult('assignments', activeLookId)}

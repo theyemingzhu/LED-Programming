@@ -833,6 +833,53 @@ function pickerPairing(t, identity) {
   return set;
 }
 
+test('preflight policy applies only to unambiguous exact direct frame POSTs without a caller cache choice', async t => {
+  const id = 'lw-123456789abc';
+  pickerPairing(t, { id, exactWritesRequired: true, pickerSelectionId: 'selection-1' });
+  const status = readyStatus({ cardId: id, capabilities: { exactWrites: { version: 1 } } });
+  const link = linkFor(status);
+  const frame = '/api/stream/frame';
+  const send = async ({ path = frame, transport = CARD_TRANSPORTS.DIRECT, patch = {}, init = {}, newerFrame = () => false, cancel = false } = {}) => {
+    const calls = [];
+    const controller = new AbortController();
+    const authority = createTransportAuthority({
+      transport, host: link.getState().host, status, link,
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        if (cancel) {
+          controller.abort();
+          options.signal.throwIfAborted();
+        }
+        return Response.json({ ok: true, nextSequence: 2, expiresInMs: 6000 });
+      },
+    });
+    const { projectHead: expectedHead, ...binding } = authority.snapshot();
+    const body = { ...binding, capability: 'practice', expectedHead, leaseId: 'lease', sequence: 1,
+      start: 0, lwPhysical: 1, rgbBase64: 'AQID', ...patch };
+    const pending = authority.request(path, { method: 'POST', signal: controller.signal, body, ...init }, newerFrame);
+    if (cancel) await assert.rejects(pending, { name: 'AbortError' });
+    else assert.equal((await pending).nextSequence, 2);
+    assert.equal(calls.length, 1);
+    const [{ url, options }] = calls;
+    assert.ok(url.endsWith('/api/exact/v1' + path.slice(4)));
+    assert.equal(options.headers.get('X-Lightweaver-Card-Id'), id);
+    assert.equal(options.headers.get('X-Lightweaver-Boot-Id'), status.bootId);
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(JSON.parse(options.body), body);
+    return options.cache;
+  };
+  for (const other of [
+    { transport: CARD_TRANSPORTS.LOCAL }, { transport: CARD_TRANSPORTS.BRIDGE },
+    { path: '/api/control' }, { path: '/api/stream/lease' }, { path: '/api/stream/stop' },
+    { newerFrame: null }, { init: { credentials: 'include' } }, { init: { cache: 'no-store' } },
+    { patch: { cardId: '' } }, { patch: { cardId: 'lw-987654321abc' } }, { patch: { bootId: '' } },
+    { patch: { bootId: 'another' } }, { patch: { start: 12 } }, { patch: { lwPhysical: 0 } }, { patch: { rgbBase64: '' } },
+  ]) assert.equal(await send(other), 'no-store');
+  assert.equal(await send({ init: { cache: 'no-cache' } }), 'no-cache');
+  assert.equal(await send(), 'default');
+  assert.equal(await send({ cancel: true }), 'default');
+});
+
 test('only the current exact preview rejection moves the boot check forward, without repeating a frame', async t => {
   const id = 'lw-123456789abc';
   const identity = { id, exactWritesRequired: true, pickerSelectionId: 'selection-1' };

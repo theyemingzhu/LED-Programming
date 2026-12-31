@@ -748,6 +748,86 @@ test('one lost permission reply does not restart a healthy preview before its qu
   expect(writes()).toBe(2);
 });
 
+test('a live stream keeps a fresh reply per picture without a preflight per picture', async ({ page, baseURL }) => {
+  if (!baseURL || !isLoopbackHost(new URL(baseURL).hostname)) throw new Error('Local preview test only');
+  // Intercepting fetch or routing the request can disable Chromium's preflight
+  // cache. Count real OPTIONS and POSTs at an independent loopback origin.
+  const origin = new URL(baseURL).origin;
+  const cardId = 'lw-000000000001', bootId = 'practice-boot';
+  const frames: number[] = [];
+  let checks = 0;
+  const server = createServer((req, res) => {
+    const path = req.url;
+    if (req.headers.origin !== origin) return res.writeHead(403).end();
+    const headers = {
+      'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': 'no-store',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id',
+      'Access-Control-Allow-Private-Network': 'true', 'Content-Type': 'application/json',
+    };
+    const frame = path === '/api/exact/v1/stream/frame';
+    if (req.method === 'OPTIONS') {
+      if (frame) checks++;
+      return res.writeHead(204, { ...headers, Connection: 'close' }).end();
+    }
+    const reply = (result: object) => res.writeHead(200, headers).end(JSON.stringify(result));
+    if (req.method === 'GET' && path === '/api/status') return reply({ cardId, bootId,
+      capabilities: { studioStreamPriority: 1, physicalFrameOrder: { version: 1 } } });
+    if (req.method !== 'POST' || req.headers['x-lightweaver-card-id'] !== cardId
+      || req.headers['x-lightweaver-boot-id'] !== bootId) return res.writeHead(409, headers).end();
+    let data = '';
+    req.setEncoding('utf8').on('data', text => { data += text; }).on('end', () => {
+      let body;
+      try { body = JSON.parse(data); } catch { return res.writeHead(400, headers).end(); }
+      if (path === '/api/exact/v1/owner/capability') return reply({ cardId, bootId, capability: 'practice' });
+      if (path === '/api/exact/v1/stream/lease') return reply({ leaseId: 'local', nextSequence: 1,
+        maxRgbBase64Pixels: 640, expiresInMs: 6000 });
+      if (frame && body.leaseId === 'local' && body.sequence === frames.length + 1
+        && body.lwPhysical === 1 && typeof body.rgbBase64 === 'string'
+        && Buffer.from(body.rgbBase64, 'base64')[2] === body.sequence) {
+        frames.push(body.sequence);
+        return reply({ ok: true, acceptedSequence: body.sequence, nextSequence: frames.length + 1, expiresInMs: 6000 });
+      }
+      res.writeHead(409, headers).end();
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing loopback fixture');
+    await page.goto('/404.html');
+    const sent = await page.evaluate(async ({ cardId, bootId, host }) => {
+      const { createTransportAuthority } = await import('/src/lib/cardTransport.js');
+      const { createHttpFrameTransport } = await import('/src/lib/cardFrameStream.js');
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId, address: host, exactWritesRequired: true }));
+      const authority = createTransportAuthority({ host, transport: 'direct-lna', card: { id: cardId },
+        status: { cardId, bootId, capabilities: { exactWrites: { version: 1 } } },
+        fetchImpl: (url: string, init: RequestInit & { targetAddressSpace?: string }) => {
+          if (new URL(url).origin !== 'http://' + host || init.targetAddressSpace !== 'local') throw new Error('Unexpected target');
+          // A fixture on this machine belongs to the loopback address space.
+          return fetch(url, { ...init, targetAddressSpace: 'loopback' } as RequestInit);
+        } });
+      await authority.issueOwnerCapability({ commissioningProof: 'practice' });
+      const stream = createHttpFrameTransport(host, { authority });
+      const replies = [];
+      for (let i = 1; i <= 12; i++) {
+        const result = await stream.sendFrame(Array(12).fill(i.toString(16).padStart(6, '0')), undefined,
+          { physicalOrder: true, newerFrame: () => false });
+        replies.push(result.acceptedSequence);
+      }
+      stream.close();
+      return replies;
+    }, { cardId, bootId, host: '127.0.0.1:' + address.port });
+    expect(frames).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    expect(sent).toEqual(frames);
+    expect(checks).toBeGreaterThan(0);
+    expect(checks).toBeLessThan(frames.length / 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test('a partial frame receipt in Chromium distinguishes a deadline from Stop without changing the rejection', async ({ page }) => {
   let requests = 0;
   const server = createServer((_req, reply) => {

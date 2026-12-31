@@ -10,7 +10,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
-import { getCardLinkState } from '../lib/cardLink.js';
+import { deferPassiveLayoutRead, getCardLinkState } from '../lib/cardLink.js';
+import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { cardPickupKey, noteOpenedPickerCopy, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
@@ -75,6 +76,16 @@ export function guardStarterPickup(link, readLifecycle, stillHere) {
         active.readiness?.[key] === before?.[key]);
   };
 }
+export function automaticStarterCurrent(selected, readLifecycle, current = automaticPickupCurrent(selected)) {
+  const link = { ...selected, card: { ...selected.card }, readiness: { ...selected.readiness } };
+  return guardStarterPickup(link, readLifecycle, () => {
+    const live = getCardLinkState();
+    return current() && !deferPassiveLayoutRead(live) && live.card?.id === link.card?.id && live.validatedBootId === link.validatedBootId
+      && live.operationGeneration === link.operationGeneration && live.host === link.host && live.transport === link.transport
+      && live.readiness?.projectRevision === link.readiness?.projectRevision;
+  });
+}
+
 export function forgetCardBackupReads() { backupRead = null; }
 
 // The reconnected app and the writer both need the previous owner. Share
@@ -105,7 +116,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false, prior } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false, prior, readLayout = readInstalledBackup } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -267,7 +278,7 @@ export function useOpenCardProject() {
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
       const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck, preferInstalled,
-        readLayout: readInstalledBackup, openLayout: openBackup });
+        readLayout, openLayout: openBackup });
       if (fromLibrary.ok) return { ok: true, source: fromLibrary.source || 'library' };
       if (fromLibrary.replacementCommitted || fromLibrary.reason === 'card-read-timeout'
         || fromLibrary.reason === 'card-project-mismatch') return fromLibrary;
@@ -281,7 +292,7 @@ export function useOpenCardProject() {
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
       const link = getCardLinkState();
       const selected = { ...link, readiness: { ...link.readiness } };
-      const found = await readInstalledBackup(selected, EMPTY_CARD_BACKUP);
+      const found = await readLayout(selected, EMPTY_CARD_BACKUP);
       if (switchCheck && !targetCurrent(selected)) return { ok: false, reason: 'card-project-mismatch' };
       // A failed read on a deliberate switch cannot turn generated strips
       // into a verified replacement for the saved layout. A confirmed empty
@@ -311,10 +322,20 @@ export function CardPickup({ cardLink, active }) {
     // Quiet by design: the owner did nothing, so a failure raises no alert;
     // Card Home still offers "Open installed project".
     let active = true;
-    const current = automaticPickupCurrent(cardLink);
-    const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => active && current());
-    openCardProject({ starterCurrent }).catch(error => console.warn('Lightweaver card pick-up did not complete', error));
-    return () => { active = false; doneRef.current = ''; };
+    const current = automaticStarterCurrent(cardLink, readProjectLifecycle);
+    const starterCurrent = () => active && current();
+    // The page can become hidden while the library lookup is in flight.
+    // Check again before starting a new read, without pausing a shared read.
+    let cancelWait;
+    const readLayout = (link, empty) => new Promise(resolve => {
+      if (!starterCurrent()) { resolve(null); return; }
+      const cancel = whenPickupVisible(() => resolve(starterCurrent() ? readInstalledBackup(link, empty) : null));
+      if (cancel) cancelWait = () => { cancel(); resolve(null); };
+    });
+    cancelWait = whenPickupVisible(() => {
+      if (starterCurrent()) openCardProject({ starterCurrent, readLayout }).catch(error => console.warn('Lightweaver card pick-up did not complete', error));
+    });
+    return () => { active = false; cancelWait?.(); doneRef.current = ''; };
   }, [key]);
   return null;
 }

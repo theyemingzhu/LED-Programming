@@ -8,7 +8,7 @@ import { cardControlBinding } from '../../../lib/cardController.js';
 import { initialCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reduceCardLink } from '../../../lib/cardLink.js';
 import { activateAndWaitForCardWiring } from '../../../lib/cardWiringSafety.js';
 import { saveTrialWiringPoll } from '../../../lib/wiringTrial.js';
-import { beginEditorSave, storedByCard } from '../../../lib/editorTrail.js';
+import { beginEditorSave, manualLayoutIssue, storedByCard } from '../../../lib/editorTrail.js';
 import { cardActionLabel, clearCardActionTrail, noteCardAction, readCardActionTrail } from '../../../lib/cardActionTrail.js';
 import { cardSaveHoldsUpdate, holdUpdateForCardSave } from '../../../lib/keepOnPiece.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
@@ -209,7 +209,8 @@ test('a direct manual install and its read-only Retry keep one exact playback an
   const readEvidence = async () => ({ ...correlateCardDeploymentReadinessEvidence(normalizeCardProjectEvidence(status), status), readiness: status });
   const verification = await waitForCardDeploymentVerification(prepared, { readEvidence, attempts: 1, requireReady: true });
   const noop = () => {};
-  for (const path of ['direct', 'late', 'refused', 'no proof', 'rejected', 'superseded', 'too big']) {
+  for (const path of ['direct', 'late', 'late refused', 'refused', 'no proof', 'rejected', 'superseded', 'too big']) {
+    const late = path === 'late' || path === 'late refused';
     clearCardActionTrail();
     const attempt = { host: 'fixture.invalid', projectId: status.projectId, generation: 2, revision: 3, zoneCount: 1, prepared };
     const latestBackupRef = { current: null };
@@ -225,17 +226,17 @@ test('a direct manual install and its read-only Retry keep one exact playback an
       dispatchAction: noop, markProjectInstalled: noop, markCardLookConfirmed: noop, recordArtworkVersion: noop,
       assertCurrentAttempt: noop, actionLabel: 'Save to card', pushToCard: () => assert.fail('Retry sent another config'),
       waitForReadyDeploymentVerification: async () => {
-        if (path === 'late') throw new Error('offline');
+        if (late) throw new Error('offline');
         return { verification, sample: { verified: true, status } };
       },
       readReadyDeploymentEvidence: readEvidence, waitForCardDeploymentVerification,
-      publishVerifiedReadiness: async () => { if (path === 'late' && !publishes++) throw new Error('refresh interrupted'); },
+      publishVerifiedReadiness: async () => { if (late && !publishes++) throw new Error('refresh interrupted'); },
       saveCardBackupAfterInstall: options => { copies.push(options); return writing; },
     };
     const run = Function(...Object.keys(deps), backupHandler + retry + '\nreturn { install: async () => {' + install
       + '}, retry: retryAfterCardRestart };')(...Object.values(deps));
     await run.install();
-    if (path === 'late') {
+    if (late) {
       assert.equal(readCardActionTrail().recent.some(e => e.code === 'stored'), false);
       await run.retry();
       assert.equal(copies.length, 0);
@@ -255,7 +256,7 @@ test('a direct manual install and its read-only Retry keep one exact playback an
     if (path === 'rejected') fail(new Error('no answer'));
     else if (path === 'too big') complete({ ok: false, reason: 'too-big' });
     else if (path === 'no proof') complete({ ok: true });
-    else if (['refused', 'superseded'].includes(path)) {
+    else if (['refused', 'late refused', 'superseded'].includes(path)) {
       Object.assign(copies[0].layoutCheck, { stage: 'readback', issue: 'refused' });
       complete({ ok: false, reason: 'failed' });
     } else complete({ ok: true, verifiedHead: 'c'.repeat(64) });
@@ -268,9 +269,13 @@ test('a direct manual install and its read-only Retry keep one exact playback an
       assert.equal(receipt.revision, 7);
       for (const field of ['cardId', 'bootId', 'projectId']) assert.equal(receipt[field], cardActionLabel(snapshot, status[field]));
     }
-    const expected = path === 'too big' ? 'full' : ['refused', 'superseded'].includes(path) ? 'refused'
+    const expected = path === 'too big' ? 'full' : ['refused', 'late refused', 'superseded'].includes(path) ? 'refused'
       : ['direct', 'late'].includes(path) ? 'verified' : 'unconfirmed';
     assert.equal(layouts[0].layoutResult, expected, path);
+    const connected = { card: { id: status.cardId }, validatedBootId: status.bootId, readiness: status };
+    const issue = generation => manualLayoutIssue(connected, status.projectId, { ...status, verified: true }, generation);
+    assert.equal(issue(attempt.generation), expected === 'verified' ? '' : expected);
+    assert.equal(issue(attempt.generation + 1), '', 'another document cannot inherit a layout warning');
     if (expected === 'refused') assert.equal(layouts[0].layoutStage, 'readback');
     assert.equal(message, path === 'superseded' ? 'Sending a newer save' : playback, 'the green message covers playback only');
     if (path === 'superseded' || expected === 'verified') assert.equal(warning, undefined);
