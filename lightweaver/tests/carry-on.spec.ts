@@ -10,6 +10,7 @@ import { MAKER, openOwnerPiece } from './harness/ownerPiece';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { mandalaProject, treeProject } from './harness/wallShapes.js';
+import { GROUP_LOOKS as LOOKS, openCarryGroup } from './harness/carryGroup';
 
 test.describe.configure({ timeout: 150000 });
 
@@ -96,37 +97,8 @@ test('the light changes also when the record cannot be saved, and nobody is told
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-const LOOKS = [{ id: 'ember', label: 'Ember' }, { id: 'ocean', label: 'Ocean' }, { id: 'aurora', label: 'Aurora' }];
-
-async function openGroup(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const fixture = new LibraryFixture('customer', 'person@example.test');
-  fixture.addAccount('person', 'customer', { displayName: 'Person', mustChangePassword: false });
-  const place = fixture.seedPlace('Austin wall');
-  const made = [{ name: 'Tree', drawing: treeProject() }, { name: 'Mandala', drawing: mandalaProject() }];
-  const artworks: any[] = [];
-  const cards = made.map(({ name, drawing }, position) => {
-    const cardId = `lw-0123456789b${position}`;
-    const project = fixture.seed(name, { revisions: [drawing] });
-    const artwork = fixture.seedArtwork({ name, placeId: place.id, projectId: project.id, cardId, position, publishedRevision: 1, installedRevision: 1, cardHostname: `${cardId}.local`, cardAddress: `192.168.1.${30 + position}` });
-    fixture.grantArtworks('person', { artworkId: artwork.id });
-    artworks.push(artwork);
-    return createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true, patterns: LOOKS, currentIndex: 0, currentId: 'ember', sharedClock: true } as any, { cardId }).card;
-  });
-  await fixture.install(page);
-  for (const [index, card] of cards.entries()) await card.install(page, [`lw-0123456789b${index}.local`, `192.168.1.${30 + index}`]);
-  const open = async () => {
-    await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-    await page.getByTestId('your-pieces').getByRole('button', { name: 'All together' }).click({ timeout: 60000 });
-    await expect(page.getByTestId('place-chooser')).toBeVisible({ timeout: 30000 });
-    return page.getByTestId('place-panel');
-  };
-
-  return { panel: await open(), cards, fixture, place, artworks, open };
-}
-
 test('a group: what All played is offered again on one press, and opening sends nothing', async ({ page }) => {
-  const { panel, cards, fixture, place, artworks, open } = await openGroup(page);
+  const { panel, cards, fixture, place, artworks, open } = await openCarryGroup(page);
   await expect(page.getByTestId('place-put-back')).toHaveCount(0);
   await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
   await expect(page.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
@@ -156,46 +128,6 @@ test('a group: what All played is offered again on one press, and opening sends 
   await expect(back).toHaveCount(0);
   await expect(page.getByTestId('place-playing')).toHaveText('Playing Ocean on every piece');
 });
-
-for (const fault of ['lost reply', 'new boot', 'different look'] as const) {
-  test(`a group keeps its verified memory after a delayed read with a ${fault}`, async ({ page }) => {
-    const { panel, cards, fixture, place, artworks } = await openGroup(page);
-    const looks = panel.getByTestId('wall-looks');
-    const record = (index: number) => fixture.ownerSets.get(artworks[index].id);
-    await looks.getByRole('button', { name: 'Aurora' }).click();
-    for (const i of [0, 1]) await expect.poll(() => record(i)?.set.resume?.look).toBe('aurora');
-    const trusted = structuredClone(fixture.placePlaying.get(place.id));
-    expect(trusted.all.look).toBe('Aurora');
-    const right = structuredClone(record(1));
-
-    const other = cards[1];
-    let reads = 0;
-    await page.route('**/api/zones', route => {
-      const host = new URL(route.request().url()).hostname;
-      if (host === 'lw-0123456789b1.local' || host === '192.168.1.31') {
-        reads++;
-        if (fault === 'lost reply') return route.abort();
-      }
-      return route.fallback();
-    });
-    // Both cards accept the command. Only the later read for the library
-    // is affected. It must not replace an earlier verified restore point.
-    await looks.getByRole('button', { name: 'Ocean' }).click();
-    await expect(looks.getByRole('button', { name: 'Ocean' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
-    expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
-    expect(reads).toBe(0);
-    if (fault === 'new boot') other.state.bootId += '-again';
-    if (fault === 'different look') Object.assign(other.state, { currentId: 'ember', currentIndex: 0 });
-    // The verified partner is saved after the group's memory decision.
-    await expect.poll(() => record(0)?.set.resume?.look, { timeout: 15000 }).toBe('ocean');
-    expect(reads).toBeGreaterThan(0);
-    expect(fixture.placePlaying.get(place.id)).toEqual(trusted);
-    expect(record(1)).toEqual(right);
-    for (const card of cards) expect(brightness(card)).toEqual([]);
-    expect(fixture.linkSaves).toEqual([]);
-  });
-}
 
 test('the wall view offers the same, for the pieces as they were', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -109,6 +109,18 @@ test('first reading and release update each select a separate check without disp
   assert.equal(chooseCheck([record('refresh', 1, 'failed')], [samples]), 'refresh');
 });
 
+test('restoring a group and saving a mood pick their own checks ahead of generic place checks', () => {
+  const memory = 'lightweaver/src/components/projects/usePlaceResume.js';
+  const mood = 'lightweaver/src/lib/placeLivePatterns.js';
+  for (const file of [memory, 'lightweaver/src/lib/placeResume.test.js', 'lightweaver/src/lib/placeResume.js']) {
+    assert.equal(chooseCheck([], [file]), 'memory');
+  }
+  assert.equal(chooseCheck([], [mood]), 'mood');
+  assert.equal(chooseCheck([], ['lightweaver/src/components/projects/usePlaceSession.js']), 'handoff');
+  assert.equal(chooseCheck([], [memory, mood]), 'parallel');
+  assert.equal(chooseCheck([record('memory', 1, 'failed')], [mood]), 'memory');
+});
+
 test('Undo history stays distinct in the report and unresolved attempts still take priority', () => {
   const rows = [record('history', 1, 'failed'), record('history', 2)];
   const changed = ['lightweaver/src/lib/previewRequestTiming.js'];

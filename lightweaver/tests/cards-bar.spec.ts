@@ -10,6 +10,7 @@ import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjec
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { openCarryGroup } from './harness/carryGroup';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
 import { isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
@@ -1534,6 +1535,48 @@ test('All can play a verified built-in pattern with no common saved look', async
   }
   await page.screenshot({ path: info.outputPath('live-built-in.png') });
 });
+
+for (const fault of ['lost reply', 'new boot', 'different look'] as const) {
+  test(`a group keeps its verified memory after a delayed read with a ${fault}`, async ({ page }) => {
+    if (physicalCardAllowed) throw Error('Practice cards only');
+    const { panel, cards, fixture, place, artworks } = await openCarryGroup(page);
+    const looks = panel.getByTestId('wall-looks');
+    const record = (index: number) => fixture.ownerSets.get(artworks[index].id);
+    await looks.getByRole('button', { name: 'Aurora' }).click();
+    for (const i of [0, 1]) await expect.poll(() => record(i)?.set.resume?.look).toBe('aurora');
+    const trusted = structuredClone(fixture.placePlaying.get(place.id));
+    expect(trusted.all.look).toBe('Aurora');
+    const right = structuredClone(record(1));
+
+    const other = cards[1];
+    let reads = 0;
+    await page.route('**/api/zones', route => {
+      const host = new URL(route.request().url()).hostname;
+      if (host === 'lw-0123456789b1.local' || host === '192.168.1.31') {
+        reads++;
+        if (fault === 'lost reply') return route.abort();
+      }
+      return route.fallback();
+    });
+    // Both cards accept the command. Only the later read for the library
+    // is affected. It must not replace an earlier verified restore point.
+    await looks.getByRole('button', { name: 'Ocean' }).click();
+    await expect(looks.getByRole('button', { name: 'Ocean' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+    expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
+    expect(reads).toBe(0);
+    if (fault === 'new boot') other.state.bootId += '-again';
+    if (fault === 'different look') Object.assign(other.state, { currentId: 'ember', currentIndex: 0 });
+    // The verified partner is saved after the group's memory decision.
+    await expect.poll(() => record(0)?.set.resume?.look, { timeout: 15000 }).toBe('ocean');
+    expect(reads).toBeGreaterThan(0);
+    expect(fixture.placePlaying.get(place.id)).toEqual(trusted);
+    expect(record(1)).toEqual(right);
+    for (const card of cards) expect(card.requests.filter(r => r.method === 'POST'
+      && r.path === '/api/control' && (r.body as any)?.brightness !== undefined)).toEqual([]);
+    expect(fixture.linkSaves).toEqual([]);
+  });
+}
 
 test('All refuses a live-only mood after Look again when the cards share a saved look', async ({ page, baseURL }) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
