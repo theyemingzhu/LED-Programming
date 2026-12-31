@@ -309,6 +309,26 @@ for (const applied of [false, true]) {
   });
 }
 
+for (const late of [1, 15, 25, 26]) {
+  test('the last moving-picture check tolerates timer jitter only through 1250 ms, late by ' + late, async t => {
+    useFrameDeadlines(t);
+    const { tick, waiting, resumeMotion, frames } = await preview(t, { moving: false });
+    await tick(1160);
+    resumeMotion();
+    await tick(60);
+    assert.equal(waiting.signal.aborted, false);
+    // Let the event loop wake up late for the final check at 1225 ms.
+    t.mock.timers.tick(5 + late);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(Date.now() - frames[8].time, 1225 + late);
+    // A timer scheduled at the cutoff would instead run at 1250 + late.
+    t.mock.timers.tick(25);
+    assert.equal(waiting.signal.aborted, late <= 25);
+    await tick(150);
+    assert.equal(waiting.signal.aborted, late <= 25, 'no late catch-up');
+  });
+}
+
 for (const [condition, reason, options] of [
   ['unchanged', 'same-picture'], ['changed too late', 'same-picture'],
   ['no further samples', 'not-queued', { pauseAfter: 9 }],

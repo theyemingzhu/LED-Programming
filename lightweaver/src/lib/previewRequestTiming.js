@@ -44,9 +44,13 @@ export function waitForFrameHeaders(init, newerFrame) {
     });
     if (!advance) {
       waitReasons.set(init.signal, reason);
-      if (at < 1250 && (reason === 'same-picture' || reason === 'not-queued')) {
-        at += 125;
-        timer = setTimeout(check, Math.max(0, at - elapsed));
+      // Skip missed checks and leave the final timer 25 ms of scheduling
+      // slack. The hard cutoff above still applies if it runs too late.
+      const observed = Math.max(at, elapsed);
+      const next = observed < 1125 ? 1125 : 1225;
+      if (observed < next && (reason === 'same-picture' || reason === 'not-queued')) {
+        at = next;
+        timer = setTimeout(check, at - elapsed);
       }
       return;
     }
