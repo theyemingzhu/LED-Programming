@@ -12,8 +12,7 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest'];
-  actions.push('copies');
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest', 'copies'];
   const [copies] = resolveDevelopmentSteps('quick', ['copies']);
   assert.ok(copies.args.includes('tests/cards-bar.spec.ts'));
   const selectedCopy = new RegExp(copies.args[copies.args.indexOf('--grep') + 1]);
