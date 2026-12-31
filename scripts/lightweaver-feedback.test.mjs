@@ -94,17 +94,27 @@ test('remembered cable and current boot suggestions stay separate from existing 
   assert.equal(chooseCheck([record('boot', 4, 'failed')], [cable]), 'boot');
 });
 
+test('the docked pattern preview has its own check separate from cold startup', () => {
+  for (const path of ['lightweaver/src/v3/pane-dock.css', 'lightweaver/src/v3/PaneDock.jsx',
+    'lightweaver/tests/patterns-panes.spec.ts']) assert.equal(chooseCheck([], [path]), 'panes', path);
+  assert.equal(chooseCheck([], ['lightweaver/src/v3/pane-dock.css', 'lightweaver/src/lib/previewRecovery.js']), 'parallel');
+});
+
 test('first reading and release update each select a separate check without displacing related checks', () => {
   const samples = 'lightweaver/src/lib/cardStatusSamples.js';
   const update = 'lightweaver/tests/harness/studioUpdate.ts';
+  const reload = 'lightweaver/src/lib/studioFreshness.js';
   for (const [path, key] of [
     [samples, 'misses'], ['lightweaver/src/lib/cardStatusSamples.test.js', 'misses'],
     ['lightweaver/src/components/card/ControllerRows.jsx', 'misses'],
     [update, 'refresh'], ['lightweaver/tests/one-studio.spec.ts', 'refresh'],
+    [reload, 'reload'], ['lightweaver/src/lib/studioFreshness.test.js', 'reload'],
     ['lightweaver/src/lib/cardFind.js', 'lookup'], ['lightweaver/src/lib/keepOnPiece.js', 'revision'],
     ['lightweaver/src/components/card/ControllerMenu.jsx', 'history'],
   ]) assert.equal(chooseCheck([], [path]), key, path);
   assert.equal(chooseCheck([], [samples, update]), 'parallel');
+  assert.equal(chooseCheck([], [reload, update]), 'parallel');
+  assert.equal(chooseCheck([record('reload', 1, 'failed')], [update]), 'reload');
   assert.equal(chooseCheck([record('misses', 1, 'failed')], [update]), 'misses');
   assert.equal(chooseCheck([record('refresh', 1, 'failed')], [samples]), 'refresh');
 });

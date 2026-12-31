@@ -959,6 +959,48 @@ test('Layout Undo keeps the elapsed quiet time across a brief frame gap and expl
   expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
 });
 
+test('Recent check separates two unconfirmed preview attempts without a timeout', async ({ page }) => {
+  test.setTimeout(defaultTimingName() === 'real' ? 160_000 : 90_000);
+  const { card, pick, follows } = await tree(page, undefined, { firstSave: true, wholePlasma: true, packedHttpFrames: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  const boot = card.state.bootId;
+  expect(writes()).toHaveLength(1);
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 8000; });
+  await pick('Aurora');
+  await follows();
+  const start = card.frames.length;
+  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(start + 8);
+  const attempts: Array<{ sequence: number; leaseId: string }> = [];
+  await page.route('**/stream/frame', route => {
+    if (route.request().method() !== 'POST' || attempts.length >= 4) return route.fallback();
+    attempts.push(route.request().postDataJSON());
+    // Neither request reaches the practice card. The first has no HTTP
+    // response and the second returns HTTP 200 with incomplete JSON.
+    if (attempts.length === 1) return route.abort('connectionreset');
+    if (attempts.length === 3) return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' },
+      contentType: 'application/json', body: '{"ok":' });
+    return route.fallback();
+  });
+  await expect.poll(() => attempts.length).toBe(4);
+  const seq = attempts[0].sequence;
+  expect(attempts.map(frame => frame.sequence)).toEqual([seq, seq, seq + 1, seq + 1]);
+  expect(new Set(attempts.map(a => a.leaseId)).size).toBe(1);
+  await expect.poll(() => writes().length, { timeout: 20_000 }).toBe(2);
+  expect(writes()[1].exact).toEqual({ cardId: TREE_ID, bootId: boot });
+  expect(JSON.stringify(writes()[1].body)).toContain('aurora');
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
+  await page.getByRole('button', { name: 'Card tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click();
+  const timing = page.getByTestId('save-timing');
+  await expect(timing).toContainText('2 unconfirmed · 0 timed out · 0 HTTP errors');
+  await expect(timing).toContainText('0 long gaps');
+  for (const detail of ['1 before a reply', '1 unreadable reply']) {
+    await expect(timing).toContainText(detail);
+    await expect(page.getByTestId('card-action-text')).toHaveValue(new RegExp(detail));
+  }
+  expect(writes()).toHaveLength(2);
+});
+
 for (const [secondLoss, title] of [
   [0, 'Recent check keeps an unanswered packed preview visible after a newer picture and one quiet save'],
   [3, 'Recent check distinguishes a lost reply while the same preview is warming up again'],

@@ -4,6 +4,7 @@ import { createCardSimulator, type CardSimulator } from './harness/cardSimulator
 import { LibraryFixture } from './harness/libraryFixture';
 import { cardState } from './harness/cardStates';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { currentStudioMarker } from './harness/studioUpdate';
 import { testBaseURL } from './testPort.mjs';
 
 const cardId = 'lw-112233aabbcc';
@@ -130,11 +131,28 @@ for (const [fault, entry] of [
   });
 }
 
-async function delayedWifiReturn(page: Page, native: boolean, accountOnly = false) {
+// Model the previous document without running Studio's startup twice. The
+// new document must see an actual browser reload and the same tab's storage.
+async function reloadIntoStudio(page: Page, url: string, update: boolean) {
+  await page.route(STUDIO_ORIGIN + '/', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>Previous document</title>',
+  }), { times: 1 });
+  await page.goto(url);
+  await expect(page).toHaveTitle('Previous document');
+  if (update) {
+    const to = currentStudioMarker().sourceRevision;
+    const from = (to[0] === '0' ? '1' : '0') + to.slice(1);
+    await page.evaluate(attempt => sessionStorage.setItem('lw_studio_refresh_attempt_v1', JSON.stringify(attempt)), { from, to });
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload');
+}
+
+async function delayedWifiReturn(page: Page, native: boolean, otherSource: 'local' | 'account' | 'update' = 'local') {
   // Opening even a read-only USB port may restart its board. Counting writes
   // alone misses this. The browser has one grant, for the *other* artwork.
   await installHttpsStudio(page, testBaseURL);
-  if (accountOnly) {
+  if (otherSource === 'account') {
     const library = new LibraryFixture('owner');
     library.accountCards = [{
       cardId, address: host, hostname: 'lightweaver-bbcc.local', name: 'South', firmwareVersion: '1.9.1',
@@ -151,25 +169,29 @@ async function delayedWifiReturn(page: Page, native: boolean, accountOnly = fals
     projectId: 'lwproj-wifi-return', projectName: 'North',
   }, { cardId: id });
   await wifi.install(page, [address]);
-  await page.addInitScript(({ id, address, other, host, accountOnly }) => {
+  await page.addInitScript(({ id, address, other, host, otherSource }) => {
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
       version: 1, id, address, exactWritesRequired: true, acknowledgedAt: new Date(Date.now() - 600_000).toISOString(),
     }));
     localStorage.setItem('lw_chip_card_host', address);
-    if (!accountOnly) localStorage.setItem('lw_card_picker_card_v1:' + other, JSON.stringify({
+    if (otherSource === 'local') localStorage.setItem('lw_card_picker_card_v1:' + other, JSON.stringify({
       id: other, host, address: host, exactWrites: true, cardName: 'South',
     }));
-  }, { id, address, other: cardId, host, accountOnly });
+  }, { id, address, other: cardId, host, otherSource });
   // Use the card's own delay so drainReplies also waits for the late polls.
-  wifi.answerAfter('/api/status', 680, 10);
-  await page.goto(STUDIO_ORIGIN + (native ? '/#screen=layout' : '/'), { waitUntil: 'domcontentloaded' });
+  // On update allow both the ordinary cable head start and the wait for
+  // account discovery to elapse before the saved Wi-Fi address replies.
+  wifi.answerAfter('/api/status', otherSource === 'update' ? 1100 : 680, 10);
+  const url = STUDIO_ORIGIN + (native ? '/#screen=layout' : '/');
+  if (otherSource === 'update') await reloadIntoStudio(page, url, true);
+  else await page.goto(url, { waitUntil: 'domcontentloaded' });
   if (native) {
     await expect(page.locator('.ct-tab[data-card="' + id + '"]')).toHaveAttribute('data-dot', 'on', { timeout: 12_000 });
   } else {
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
   }
   await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
-  if (accountOnly) {
+  if (otherSource === 'account') {
     await expect(page.locator('.ct-tab[data-card="' + cardId + '"]')).toBeVisible();
     expect(await page.evaluate(key => localStorage.getItem(key), 'lw_card_picker_card_v1:' + cardId)).toBeNull();
   }
@@ -198,7 +220,11 @@ test('reopening Layout on slow Wi-Fi leaves the second card’s native USB seria
 });
 
 test('a card remembered only by the account also prevents a silent USB open on Wi-Fi return', async ({ page }) => {
-  await delayedWifiReturn(page, true, true);
+  await delayedWifiReturn(page, true, 'account');
+});
+
+test('an unattended Studio update does not open an authorized USB cable absent from the card list', async ({ page }) => {
+  await delayedWifiReturn(page, true, 'update');
 });
 
 test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
@@ -279,8 +305,10 @@ for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
   }
 }
 
-for (const sameBoot of [true, false]) {
-  test('the website checks a paired cable after an address change ' + (sameBoot ? 'and remembers the new address' : 'but refuses another boot'), async ({ page }) => {
+for (const start of ['normal', 'wrong boot', 'manual reload']) {
+  const sameBoot = start !== 'wrong boot';
+  test('the website checks a paired cable after an address change ' + (sameBoot ? 'and remembers the new address' : 'but refuses another boot')
+    + (start === 'manual reload' ? ' on a manual reload' : ''), async ({ page }) => {
     const old = '192.168.18.68';
     const card = await installCable(page, true, sameBoot ? 'boot-matrix-1' : 'previous-boot');
     await installHttpsStudio(page, testBaseURL);
@@ -292,7 +320,8 @@ for (const sameBoot of [true, false]) {
       }));
       localStorage.setItem('lw_chip_card_host', old);
     }, { cardId, old });
-    await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+    if (start === 'manual reload') await reloadIntoStudio(page, STUDIO_ORIGIN + '/', false);
+    else await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     const audit = () => page.evaluate(() => (window as any).__firstUsb);
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
     await expect.poll(() => card.requests.some(r => r.path === '/api/status')).toBe(true);

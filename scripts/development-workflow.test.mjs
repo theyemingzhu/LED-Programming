@@ -72,6 +72,8 @@ for (const [name, file, title] of [
   ['replies', 'comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again'],
   ['history', 'comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit'],
   ['cable', 'first-card-usb', 'a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed'],
+  ['reload', 'first-card-usb', 'an unattended Studio update does not open an authorized USB cable absent from the card list'],
+  ['panes', 'patterns-panes', 'the wood preview stays painted after the dock loses one scrollbar of height'],
   ['boot', 'card-home-crash', 'Recent check separates this boot from an older crash without taking control'],
   ['misses', 'cards-bar', 'Control remembers failed inactive tab lookups before the first reading without granting control'],
   ['mood', 'cards-bar', 'All refuses a live-only mood after Look again when the cards share a saved look'],

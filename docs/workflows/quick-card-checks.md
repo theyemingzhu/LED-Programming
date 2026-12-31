@@ -50,6 +50,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `library` | The previous look returns on the second visit to a project | Save Ocean, leave, return and save Plasma. The online default, playlist and five sections agree with the verified installation even if both visits use edit number 1. Reopen the saved project. |
 | `usb` | A slow Wi-Fi reply arrives after the cable closes | The selected card and its new boot are verified without writing again. |
 | `cable` | A slow Wi-Fi return opens another remembered card’s USB port | Delay the selected practice card’s reply. Confirm its ID, zero USB opens on the other card and zero frames on either card. |
+| `reload` | Studio refreshes while an unlisted card is on an authorized cable | Restore the selected card on slow Wi-Fi without opening the cable during the automatic update. |
 | `boot` | Recent check confuses the current boot with a past crash | Simulate a new boot of the same card. Check the current reset reason and uptime separately from the older crash. Expect no control requests, writes or frames. |
 | `revision` | Another writer changes the installed revision while the design still looks identical | Returning to the draft must not cause an automatic save or restart. The release suite also checks a verified return and a missing fingerprint. |
 | `latest` | I changed comps during a save and the earlier pattern came back | Hold the wiring reply while changing Aurora to Ocean. Require one Ocean write after a new quiet interval and verify the stored startup pattern. |
@@ -67,6 +68,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `memory` | The group remembers a choice without confirming both pieces | Lose one reply after both accept Ocean. Keep the earlier group choice and let the verified partner remember Ocean. The full suite also changes one boot or look. |
 | `mood` | A temporary pattern is saved as a mood | Keep an installed look with a built-in ID. After Look again, reject a temporary look missing from the installed list. |
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
+| `panes` | The picture goes blank after returning to Patterns | Shrink the desktop window once. The panels settle and the wood picture stays visible without a click. |
 | `opening` | Layout loads in a hidden tab and asks for Retry | Keep the tab hidden past the startup deadline. The renderer starts once when the tab becomes visible and draws all 553 lights without Retry. |
 | `replies` | A second preview reply times out after one gets through | Drop two replies with one confirmation between them. Recent check and its copied text must say a frame was confirmed between the timeouts. Expect one early timeout, one full wait and one Aurora save. |
 | `history` | Ctrl+Z stops working after Check colors and closing Control | Leave focus on the Control button for two seconds. Expect no frames or saves. Undo should resume Ocean and save once on the same card without changing wiring. |
