@@ -208,7 +208,7 @@ export function CardPushControl({
   children,
 }) {
   const openCardProject = useOpenCardProject();
-  const { projectLifecycle, readProjectLifecycle, markProjectInstalled, markCardLookConfirmed,
+  const { projectLifecycle, readProjectLifecycle, markProjectInstalled, markCardLookConfirmed, standaloneController: editorController,
     wiring, layoutLayerGroups, sectionFamilies, palette, hidden, bpm,
     gammaEnabled, gammaValue, symSettings, sidesMirrored, sectionTargets, setStandaloneController, layoutGroupings, serializeProject, commitProjectStateWithoutEdit } = useProject();
   const cloudSession = useOptionalCloudLibrary()?.session;
@@ -707,6 +707,7 @@ export function CardPushControl({
                 checkWiringTarget: checkCountingTarget,
                 allowLayoutChange: true, allowProjectChange: attempt.replaceProjectIntent === true,
                 allowLookRemoval: allowLookRemovalRef.current === true,
+                lookEdit: { playlist: editorController?.playlist, projectId: attempt.projectId, generation: attempt.generation, revision: attempt.revision },
                 mediaVerified: Boolean(attempt.pkg?.mediaAssets?.length) });
             },
           },

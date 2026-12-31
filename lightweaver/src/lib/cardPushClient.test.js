@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { noteLooksRemovedByOwner } from './lookLossGuard.js';
 import { webcrypto } from 'node:crypto';
 import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
 import { stillHoldsDesign } from './keepOnPiece.js';
@@ -19,6 +20,28 @@ import {
   readCardStatusEnvelope,
   shouldDirectApplyLedCountChange,
 } from './cardPushClient.js';
+
+test('a count inherited from another project never permits dropping a protected card look', async t => {
+  const session = globalThis.sessionStorage;
+  globalThis.sessionStorage = { getItem: key => key === 'lw_looks_removed_by_owner_v1' ? '1' : null };
+  t.after(() => { if (session === undefined) delete globalThis.sessionStorage; else globalThis.sessionStorage = session; });
+  const calls = [];
+  const result = pushConfigToCard(runtimePackage, {
+    transport: 'bridge', host: 'fixture.invalid', initialConfigAuthorityImpl: () => false,
+    bridgeRequestImpl: async type => {
+      calls.push(type);
+      if (type === 'firmware-info') return {
+        cardId: 'lw-aabbccddeeff', bootId: 'first', piece: runtimePackage.config.piece,
+        projectRevision: 7, projectFingerprint: 'aa'.repeat(16), outputs: [{ pin: 16, pixels: 8 }],
+      };
+      if (type === 'patterns') return { patterns: [{ id: 'combo-unrelated', mode: 'combo' }] };
+      if (type === 'config') return { ok: true, saved: true };
+      throw new Error('unexpected request ' + type);
+    },
+  });
+  await assert.rejects(result, error => error.reason === 'looks-would-drop' && error.delivery === 'not-sent');
+  assert.deepEqual(calls, ['firmware-info', 'patterns']);
+});
 
 test('firmware-info envelope preserves live controls and color fields for count proof', async () => {
   const result = await readCardFirmwareInfoEnvelope({
@@ -163,6 +186,59 @@ function response(body, ok = true) {
     text: async () => JSON.stringify(body),
   };
 }
+
+for (const transport of ['direct', 'bridge']) test('the accepted playlist edit only covers its exact card look on ' + transport, async t => {
+  const original = globalThis.window;
+  globalThis.window = browserWithIdentity();
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  const info = {
+    app: 'Lightweaver', cardId: 'lw-aabbccddeeff', bootId: 'boot', buildId: 'build-123', buildNumber: 3500,
+    firmwareVersion: '1.9.1', piece: runtimePackage.config.piece, outputs: [{ pin: 16, pixels: 8 }],
+    projectRevision: 7, projectFingerprint: 'aa'.repeat(16),
+  };
+  const projectId = info.piece.id;
+  const before = ['fire', 'combo-a', 'combo-b', 'combo-c', 'combo-d', 'combo-e'].map(id => ({ id }));
+  const after = before.slice(0, -1);
+  const host = 'fixture.invalid';
+  const scenarios = ['same', 'other ID', 'other card', 'new revision', 'edit during read', 'explicit', 'unreadable'];
+  if (transport === 'direct') scenarios.push('changed during preflight');
+  for (const scenario of scenarios) {
+    const lifecycle = { editedRevision: 3, generation: 1, installation: { ...info, verified: true } };
+    const link = { host, transport, state: 'connected-' + transport, card: { id: info.cardId }, validatedBootId: info.bootId,
+      readiness: { ...info, projectId }, operationGeneration: 1, disconnectGeneration: 0 };
+    noteLooksRemovedByOwner({ before, after, removedIds: ['combo-e'], projectId, lifecycle,
+      readLifecycle: () => lifecycle, readLink: () => link });
+    const lookEdit = { playlist: after, projectId, generation: 1, revision: ++lifecycle.editedRevision };
+    const calls = [];
+    const answer = type => {
+      calls.push(type);
+      if (type === 'firmware-info') return scenario === 'new revision' || (scenario === 'changed during preflight' && calls.length === 1)
+        ? { ...info, projectRevision: 8 } : info;
+      if (type === 'patterns') {
+        if (scenario === 'unreadable') throw new Error('read interrupted');
+        if (scenario === 'edit during read') lifecycle.editedRevision++;
+        return { cardId: scenario === 'other card' ? 'lw-112233445566' : info.cardId,
+          patterns: scenario === 'other ID' ? [...after, { id: 'combo-other' }] : before };
+      }
+      if (type === 'config') return { ok: true, saved: true };
+      throw new Error('unexpected request ' + type);
+    };
+    const send = () => pushConfigToCard({ ...runtimePackage, config: { ...runtimePackage.config, looks: after } }, {
+      host, transport, lookEdit, autoDiscover: false, initialConfigAuthorityImpl: () => false,
+      allowLookRemoval: scenario === 'explicit', bridgeRequestImpl: async type => answer(type),
+      fetchImpl: async url => response(answer(new URL(url).pathname.split('/').pop())),
+    });
+    if (['same', 'explicit', 'unreadable'].includes(scenario)) {
+      assert.equal((await send()).saved, true, scenario);
+      assert.equal(calls.includes('patterns'), scenario !== 'explicit');
+      if (scenario === 'same') await assert.rejects(send(), { reason: 'looks-would-drop', delivery: 'not-sent' });
+      assert.equal(calls.filter(type => type === 'config').length, 1);
+    } else {
+      await assert.rejects(send(), { reason: 'looks-would-drop', delivery: 'not-sent' }, scenario);
+      assert.equal(calls.includes('config'), false, scenario);
+    }
+  }
+});
 
 // Firmware 3500 names the project as piece.id here and projectId on status.
 // Keep the link at revision 7 so only the sender's own reads expose a change.

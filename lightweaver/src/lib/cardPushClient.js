@@ -8,7 +8,7 @@ import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from '.
 // be blocked by the browser. The client surfaces that as a typed error the
 // UI handles by showing a copy-paste fallback.
 
-import { looksDroppedBySave, lookLossMessage, looksRemovedByOwner, saveWouldLoseLooks } from './lookLossGuard.js';
+import { looksDroppedBySave, lookLossMessage, takeLookRemoval, saveWouldLoseLooks } from './lookLossGuard.js';
 import {
   canPushDirectlyToCard,
   cardHostToUrl,
@@ -796,6 +796,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
   const host = options.host || getCardHostname();
   options = { ...options, writeBinding: captureCardMutation(host, options.expectedCardId) };
   const transport = selectedTransport(options);
+  let removal = takeLookRemoval(options.lookEdit, { host, transport, projectId: preparedPayload.config.piece?.id });
   const useBridge = transport === 'bridge';
   const initialConfigAuthorityImpl = options.initialConfigAuthorityImpl || hasCardBridgeInitialConfigAuthority;
   const initialBridgeConfig = useBridge && initialConfigAuthorityImpl({
@@ -834,7 +835,10 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       exactIdentity = await withCardReadRetry(() => guardDirectCardMutation(host, {
         fetchImpl: options.fetchImpl,
         timeoutMs: Math.min(options.timeoutMs || 6000, saveReadMs(options)),
-        onVerified: evidence => requireSaveInstallation(options, evidence),
+        onVerified: evidence => {
+          requireSaveInstallation(options, evidence);
+          if (removal && !removal(evidence)) removal = null;
+        },
       }), {
         tries: options.readTries ?? CARD_READ_RETRY.tries,
         intervalMs: options.readRetryMs ?? CARD_READ_RETRY.intervalMs,
@@ -930,11 +934,19 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     const cardPatterns = await readCardLooksForGuard(host, { useBridge, options }).catch(() => null);
     if (cardPatterns) {
       const dropped = looksDroppedBySave(cardPatterns, preparedPayload);
-      if (saveWouldLoseLooks(dropped, { removedByOwner: looksRemovedByOwner() })) {
+      const removedByOwner = !rebootPlan.layoutChanged && removal?.(rebootPlan.current, cardPatterns);
+      if (saveWouldLoseLooks(dropped, { removedByOwner })) {
         const error = new CardPushError('looks-would-drop', lookLossMessage(dropped));
         error.delivery = 'not-sent';
         error.droppedLooks = dropped;
         throw error;
+      }
+      if (dropped.missing.length) {
+        // Keep the same edit and target through the final dispatch and any
+        // busy retry. A different host needs its own look comparison.
+        const { canApply } = options;
+        options.canApply = evidence => Boolean(removal(evidence) && (!canApply || canApply(evidence)));
+        options.autoDiscover = false;
       }
     }
   }
