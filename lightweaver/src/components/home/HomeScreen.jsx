@@ -163,6 +163,9 @@ export function HomeScreen({
   useEffect(() => {
     const previousFocus = document.activeElement;
     const frame = window.requestAnimationFrame(() => {
+      // A field or a separate modal may already have focus before first paint.
+      const active = document.activeElement;
+      if (rootRef.current?.contains(active) || active?.closest('[aria-modal="true"], dialog[open]')) return;
       (searchRef.current || backRef.current)?.focus();
     });
     return () => {
