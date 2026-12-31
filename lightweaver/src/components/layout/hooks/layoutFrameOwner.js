@@ -52,10 +52,13 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
   function ready() {
     if (waiting) { waiting = false; onWaiting?.(false); }
   }
-  function reset() {
+  function cancel() {
     generation += 1;
     service?.dispose(); service = null;
     running = false; stopped = false; queued = false;
+  }
+  function reset() {
+    cancel();
     ready();
     onError(null);
   }
@@ -63,7 +66,7 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     if (disposed || running || stopped || !queued) return;
     queued = false;
     const currentGeneration = generation, input = latest;
-    const openingStill = identity?.openingStill === true && isPreviewCurrent?.(identity, input) === true;
+    const openingStill = identity?.openingStill === true;
     const owner = identity?.animated || openingStill ? identity : null;
     const visible = () => !owner || isPreviewCurrent?.(owner, input) === true;
     if (!visible()) return;
@@ -110,6 +113,11 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     }, fail);
   }
   return {
+    deferOpening(target) {
+      if (disposed || !running || identity !== target || !identity?.openingStill || !service?.canDeferOpening?.()) return false;
+      cancel();
+      return true;
+    },
     request(input, nextIdentity) {
       if (disposed) return;
       latest = input;

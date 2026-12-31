@@ -92,12 +92,11 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
   identityRef.current = identity;
   const visibility = useRef(0);
   const timeRef = useRef(0);
+  const requestRef = useRef(null);
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => {
-    const changed = () => { visibility.current++; opening.current = false; };
     setWaiting(false);
-    document.addEventListener('visibilitychange', changed);
     const owner = createLayoutFrameOwner({
       createService: createPatternFrameService,
       isPreviewCurrent: (target, input) => target === identityRef.current && !document.hidden
@@ -110,9 +109,25 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
       onError: setError, onWaiting: setWaiting,
     });
     ownerRef.current = owner;
+    const changed = () => {
+      visibility.current++;
+      const current = identityRef.current;
+      if (!current.inputs) return;
+      if (document.hidden) {
+        // Retire at most one unfinished, verified opening. Remember its
+        // identity so an edit, different source or load cannot inherit it.
+        if (opening.current === true && owner.deferOpening(current)) {
+          opening.current = current;
+          opening.pending = current;
+        } else opening.current = false;
+      } else if (opening.pending === current) {
+        opening.pending = null;
+        requestRef.current();
+      }
+    };
+    document.addEventListener('visibilitychange', changed);
     return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
   }, [store, opening]);
-  const requestRef = useRef(null);
   // The provider's placeholder is never a picture of the restored project.
   requestRef.current = () => inputs && ownerRef.current?.request(
     { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current, visibility: visibility.current }, identity,
@@ -120,8 +135,15 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
   useEffect(() => {
     // Also when play stops: the picture that stays is the one at the paused time.
     if (!identity.openingStill) opening.current = false;
+    // Chrome can prepare the page before navigation commits. Start the
+    // first isolated job, with its own full deadline, only on activation.
+    if (!playing && !lit && document.hidden && (identity.openingStill || opening.pending)) {
+      opening.pending = identity;
+      return;
+    }
+    opening.pending = null;
     requestRef.current();
-  }, [identity]);
+  }, [identity, opening, playing, lit]);
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;

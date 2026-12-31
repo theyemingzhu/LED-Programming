@@ -4,6 +4,7 @@ import mapperRuntimeSource from '../../../led-art-mapper/app/src/mapper-runtime.
 import bootstrapSource from './pattern-isolation/bootstrap.js?raw';
 import { packPatternFrameJob, unpackPatternSample } from './patternFrameProtocol.js';
 import { frameBudget, startFrameDeadline } from './previewRecovery.js';
+import { fixedPreviewFor } from './fixedPreviewPixels.js';
 
 // Share the existing compiler/evaluator verbatim, including its restrictions,
 // helpers and RGB conversion. They are compatibility checks, NOT isolation.
@@ -62,7 +63,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
   const workerSource = workerSourceFor(dialect);
   let frame = null, port = null, ready = null, pending = null;
   let disposed = false, serial = 0, sourcesKey = null, cancelStartup = null;
-  let lastReplyShipped = false;
+  let lastReplyShipped = false, openingSources = null;
 
   function teardown() {
     port?.postMessage({ type: 'stop' });
@@ -78,6 +79,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
   }
   function initialize(budget) {
     if (ready) return ready;
+    openingSources = openingStill && layoutPreview && !animatedPreview && startupMs === 3000 ? budget.sourceIds : null;
     ready = new Promise((resolve, reject) => {
       const channel = new MessageChannel(); port = channel.port1;
       const stopStartup = startFrameDeadline({ ...budget, startupMs }, fail, null,
@@ -134,6 +136,11 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
         port.postMessage({ type: 'render', job: { id, ...packet, samples: { length: packet.sampleCount } } },
           [packet.numbers.buffer, packet.tags.buffer, packet.sourceIndices.buffer]);
       });
+    },
+    canDeferOpening() {
+      // Only an attached, unfinished request whose original bytes qualified
+      // and still match the closed stock kernels can be interrupted safely.
+      return Boolean(openingSources && (cancelStartup || pending) && frame?.isConnected && fixedPreviewFor(openingSources));
     },
     retirePreview() {
       if (!animatedPreview || disposed || pending || cancelStartup || !lastReplyShipped || !frame?.isConnected) return false;
