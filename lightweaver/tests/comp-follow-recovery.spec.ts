@@ -12,6 +12,7 @@ import { createPracticeCard, defaultTimingName } from './harness/practiceTiming'
 import { openCardFromBar } from './harness/cardTab';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { answerFirstInstallCheck } from './ux/drivers';
+import { bumpMarker, currentStudioMarker, installReleaseRoutes } from './harness/studioUpdate';
 
 test.describe.configure({ timeout: 90_000 });
 const TREE_ID = 'lw-012345667788';
@@ -1019,6 +1020,92 @@ for (const secondLoss of [false, true]) test(secondLoss
   await expect(timing).toContainText('Aurora');
   expect(writes()).toHaveLength(2);
   await page.screenshot({ path: info.outputPath('unanswered-picture.png') });
+});
+
+for (const screen of ['Patterns', 'Layout']) test(screen + ' defers a Studio update through the quiet save and its editable readback', async ({ page }) => {
+  const realTiming = defaultTimingName() === 'real';
+  test.setTimeout(realTiming ? 240_000 : 90_000);
+  const release = currentStudioMarker();
+  await installReleaseRoutes(page, release);
+  const { card, pick, follows } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const boot = card.state.bootId;
+  const baseline = card.requests.length;
+  const posts = (path: string) => card.requests.slice(baseline).filter(r => r.method === 'POST' && r.path === path);
+  const layout = screen === 'Layout';
+  if (layout) {
+    await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    const unfold = page.getByRole('button', { name: 'Unfold the Comps sheet' });
+    if (await unfold.isVisible()) await unfold.click();
+    await follows();
+  }
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  await whole.click();
+  const freshness = page.getByTestId('studio-freshness');
+  await expect(freshness).toHaveClass(/is-current/);
+  // An automatic refresh loses the window's authority for this specific edit.
+  // Count the actual reload calls without tearing down the failing document.
+  await page.evaluate(shortClock => {
+    const tab = window as any;
+    if (shortClock) tab.__LW_KEEP_QUIET_MS_FOR_TEST__ = 13_000;
+    tab.reloads = 0;
+    tab.__LW_STUDIO_RELOAD_FOR_TEST__ = () => { tab.reloads++; };
+  }, !realTiming);
+  const reloads = () => page.evaluate(() => (window as any).reloads);
+  if (layout) await page.getByTestId('pattern-swatch-fire').click();
+  else await pick('Fire');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'fire');
+  await follows();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_v1') || '[]'))).toContain(card.state.projectId);
+  // Hold only the independent read after the new commit, not the earlier
+  // check of the old copy. Its reply is the last step of the save.
+  let reading = false;
+  let unblock!: () => void;
+  const gate = new Promise<void>(resolve => { unblock = resolve; });
+  await page.route('**/api/projects/read?**', async route => {
+    if (posts('/api/projects/commit').length) {
+      reading = true;
+      await gate;
+    }
+    await route.fallback();
+  });
+  try {
+    bumpMarker(release);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(freshness).toHaveClass(/is-update-ready/);
+    // Past the ordinary 5s edit idle window and its 2s recheck.
+    await page.waitForTimeout(realTiming ? 110_000 : 7_500);
+    expect(posts('/api/config')).toHaveLength(0);
+    expect(await reloads(), 'the automatic save is still counting down').toBe(0);
+    await expect.poll(() => reading, { timeout: realTiming ? 70_000 : 40_000 }).toBe(true);
+    expect(posts('/api/projects/commit')).toHaveLength(1);
+    expect(posts('/api/config')).toHaveLength(1);
+    expect(posts('/api/config')[0].exact).toEqual({ cardId: TREE_ID, bootId: boot });
+    expect((posts('/api/config')[0].body as any).zones).toContainEqual(expect.objectContaining({ patternId: 'fire' }));
+    expect(card.state.bootId).not.toBe(boot);
+    expect(posts('/api/projects/commit')[0].exact).toEqual({ cardId: TREE_ID, bootId: card.state.bootId });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(2_200);
+    expect(await reloads(), 'the editable copy has not been verified yet').toBe(0);
+    const reply = page.waitForResponse(res => res.request().method() === 'GET'
+      && new URL(res.url()).pathname === '/api/projects/read');
+    unblock();
+    const response = await reply;
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toEqual(JSON.parse(card.state.projectStore!.text));
+  } finally {
+    unblock();
+  }
+  await expect.poll(reloads, { timeout: 16_000 }).toBe(1);
+  const { project } = JSON.parse(card.state.projectStore!.text);
+  const { groupings } = project.layout;
+  const group = groupings.groupings.find((item: { id: string }) => item.id === groupings.activeId);
+  const view = columnView(groupings, group.id, activeColumnId(group));
+  expect([project.id, project.backup.kind, view.columnName, view.whole?.look?.swatchId])
+    .toEqual([card.state.projectId, 'layout-only', 'TEST', 'fire']);
+  expect(posts('/api/config')).toHaveLength(1);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
+  expect(posts('/api/wiring/activate')).toHaveLength(0);
 });
 
 test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {

@@ -12,57 +12,10 @@
 // build), not shipped here.
 import { expect, test } from '@playwright/test';
 import { openCardFromBar } from './harness/cardTab';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { studioBuild, currentStudioMarker, installReleaseRoutes, bumpMarker } from './harness/studioUpdate';
 import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
-
-// Mirrors tests/footer-build-status.spec.ts's marker/graph helpers — kept
-// local rather than imported, per this ticket's file boundary (one new spec,
-// nothing shared extracted).
-const studioRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const studioBuild = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim());
-
-function currentStudioMarker() {
-  return {
-    schemaVersion: 1,
-    sourceRevision: studioRevision,
-    buildId: studioRevision.slice(0, 12),
-    buildNumber: studioBuild,
-  };
-}
-
-function studioBuildGraph(marker: ReturnType<typeof currentStudioMarker>) {
-  const markerText = `${JSON.stringify(marker)}\n`;
-  return {
-    schemaVersion: 1,
-    files: [
-      { path: 'assets/one-studio-ready.js', bytes: 1, sha256: '1'.repeat(64) },
-      { path: 'index.html', bytes: 1, sha256: '2'.repeat(64) },
-      { path: 'studio-release.json', bytes: Buffer.byteLength(markerText), sha256: createHash('sha256').update(markerText).digest('hex') },
-    ],
-  };
-}
-
-async function installReleaseRoutes(page: Page, marker: ReturnType<typeof currentStudioMarker>) {
-  // The route handler reads `marker` at fulfill time, not at route-install
-  // time — mutating the object after load is how a test bumps the "live"
-  // release out from under an already-open tab.
-  await page.route('**/studio-release.json', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'cache-control': 'no-store' },
-    body: `${JSON.stringify(marker)}\n`,
-  }));
-  await page.route('**/studio-build-graph.json', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'cache-control': 'no-store' },
-    body: `${JSON.stringify(studioBuildGraph(marker))}\n`,
-  }));
-  await page.route('**/assets/one-studio-ready.js', route => route.fulfill({ status: 200, body: 'x' }));
-}
 
 const CONNECTED = /^connected-(direct|bridge)$/;
 
@@ -105,19 +58,6 @@ async function markWindow(page: Page) {
 
 async function windowMarkerGone(page: Page) {
   return !(await page.evaluate(() => (window as any).__f39Present === true));
-}
-
-function bumpMarker(marker: ReturnType<typeof currentStudioMarker>) {
-  // Must stay exactly 40 lowercase hex characters — see studioRelease.js's
-  // SOURCE_REVISION validation. A mismatched length parses as 'invalid' and
-  // the monitor never reaches 'update-ready', which reads as "no reload"
-  // for an unrelated reason.
-  const nextRevision = studioRevision.slice(0, 33) + 'f39beef';
-  Object.assign(marker, {
-    sourceRevision: nextRevision,
-    buildId: nextRevision.slice(0, 12),
-    buildNumber: studioBuild + 1,
-  });
 }
 
 // The dev server this suite runs against never actually rebuilds — a real

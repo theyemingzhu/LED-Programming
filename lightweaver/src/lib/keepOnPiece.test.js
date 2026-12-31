@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as keep from './keepOnPiece.js';
-import { KEEP_TRIES, cardHoldsDesign, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
+import { KEEP_TRIES, cardHoldsDesign, cardSaveHoldsUpdate, holdUpdateForCardSave, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
 import { followOf, followRetryDelay } from './followState.js';
 
 const due = { pending: true, owed: ['a'], projectId: 'a', held: false, saving: false, tries: 0 };
@@ -72,6 +72,30 @@ test('a quiet marker persists across a reload as a reminder and never as a contr
   assert.deepEqual(JSON.parse(storage.getItem('lw_keep_on_piece_v1')), ['a']);
   for (let i = 0; i < 24; ++i) await setKeepOwed('a', true, storage, { cardId: 'other-' + i, token: 'edit-' + i });
   assert.equal(JSON.parse(storage.getItem('lw_keep_on_piece_edits_v1')).length, 20);
+});
+
+test('a completed save cannot release an update over another pending card edit', async () => {
+  const storage = quietStorage();
+  const first = { cardId: 'one', token: 'first' };
+  const next = { cardId: 'two', token: 'second' };
+  await setKeepOwed('a', true, storage, first);
+  assert.equal(cardSaveHoldsUpdate(), false, 'a remembered draft alone is not a countdown');
+  const complete = holdUpdateForCardSave();
+  await setKeepOwed('a', true, storage, next);
+  const cancel = holdUpdateForCardSave();
+  try {
+    await setKeepOwed('a', false, storage, first);
+    complete();
+    complete();
+    assert.equal(cardSaveHoldsUpdate(), true);
+    assert.deepEqual(readKeepOwed(storage), ['a']);
+  } finally {
+    complete();
+    cancel();
+  }
+  assert.equal(cardSaveHoldsUpdate(), false, 'a failed or abandoned edit can return to browser recovery');
+  assert.deepEqual(readKeepOwed(storage), ['a']);
+  assert.equal(keepIsDue({ ...due, generation: 2, owed: readKeepOwed(storage) }), false, 'no grant after reload');
 });
 
 test('a quiet marker remains when either of two cards with the same project saves first', async () => {

@@ -232,7 +232,7 @@ import { claimEditor, currentPatternPress, editorHistoryAction, editorLeads, edi
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
 import { patternStorageTarget } from '../lib/viewerSave.js';
-import { stillHoldsDesign } from '../lib/keepOnPiece.js';
+import { holdUpdateForCardSave, stillHoldsDesign } from '../lib/keepOnPiece.js';
 
 const SAVE_RESTART_NOTICE = 'Restarting the card…';
 
@@ -3349,6 +3349,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setInstallPreparing(true);
       // While the save checks a slow card, the footer does not call it gone.
       noteCardCheckHold();
+      // The countdown ends before this preflight. Keep the update deferred
+      // through the independent layout readback, even if the editor closes.
+      const releaseUpdate = holdUpdateForCardSave();
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         const stillOurs = await prepareEditorSave(cardLink, byItself);
@@ -3364,6 +3367,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setStatusKind('err');
         setStatus(error.message);
       } finally {
+        releaseUpdate();
         // An early preflight return has no receipt. Finished attempts are ignored.
         finishCardAction(saveAction, 'blocked', { code: 'not-ready' });
         noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false;

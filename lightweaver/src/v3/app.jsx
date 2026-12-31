@@ -35,7 +35,7 @@ import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
 import { finishCardAction, noteCardAction } from '../lib/cardActionTrail.js';
 import { beginEditorSave, storedByCard } from '../lib/editorTrail.js';
 import { noteEditorRename, prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
-import { cardHoldsDesign, stillHoldsDesign } from '../lib/keepOnPiece.js';
+import { cardHoldsDesign, cardSaveHoldsUpdate, stillHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -1316,7 +1316,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   projectNameRef.current = projectName;
   useEffect(() => {
     offlineUpdateController?.setGuards?.({
-      hasActiveMutation: () => installActiveRef.current || hardwareOperationActiveRef.current || commissioningActiveRef.current,
+      hasActiveMutation: () => installActiveRef.current || hardwareOperationActiveRef.current || commissioningActiveRef.current
+        || cardSaveRef.current || cardSaveHoldsUpdate(),
       hasUnsavedTransition: () => {
         const pendingName = projectNameInputRef.current?.value.trim();
         return projectUnsavedRef.current || Boolean(pendingName && pendingName !== projectNameRef.current);
@@ -1523,7 +1524,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         lastProjectEditAtRef.current = at;
         return false;
       }
-      return (at - lastProjectEditAtRef.current) >= STUDIO_FRESHNESS_EDIT_IDLE_MS;
+      return !cardSaveRef.current && !cardSaveHoldsUpdate()
+        && (at - lastProjectEditAtRef.current) >= STUDIO_FRESHNESS_EDIT_IDLE_MS;
     };
     const monitor = createStudioFreshnessMonitor({
       release: runningStudioReleaseRef.current,
