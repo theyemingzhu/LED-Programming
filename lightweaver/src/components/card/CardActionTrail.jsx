@@ -3,6 +3,7 @@ import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
   frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
 } from '../../lib/cardActionTrail.js';
+import { currentBootReport } from '../../lib/cardCrashReport.js';
 import './card-action-trail.css';
 
 const titles = {
@@ -63,12 +64,18 @@ function ActiveCard({ link, trail }) {
   if (!id || !link.validatedBootId || status?.bootId !== link.validatedBootId || status.cardId !== id ||
     (link.expectedCard?.id && link.expectedCard.id !== id)) return <p>No current card verified.</p>;
   const pattern = status.currentPatternId;
+  const boot = currentBootReport(link);
   return <p className="check-current" data-testid="check-current">
     <strong>Selected card</strong> {id} · log label {cardActionLabel(trail, id)}
     {status.buildNumber > 0 && <> · firmware build {status.buildNumber}</>}
     {status.projectRevision != null && <> · revision {status.projectRevision}</>}
     {status.projectName && <><br />Installed project · {status.projectName}</>}
     {pattern && <><br />Last reported pattern · {pattern}</>}
+    {boot && <span data-testid="check-current-boot">
+      <br />Current boot · <strong>{boot.bootLabel}</strong>
+      <br />Reported reset · {boot.reset}
+      <br />Uptime at last reply · {boot.uptime}
+    </span>}
   </p>;
 }
 
