@@ -69,24 +69,33 @@ async function carry(page: Page, handle: string, to: { x: number; y: number }) {
   await page.mouse.move(to.x, to.y, { steps: 6 });
 }
 
-test('carrying What plays to the top right keeps its label inside the dock', async ({ page }) => {
+test('carrying What plays to any corner keeps its label inside the dock', async ({ page }) => {
   await open(page);
   const dock = page.getByTestId('pane-dock');
   const label = dock.locator('.pdk-ghost');
   const rect = (await dock.boundingBox())!;
-  await carry(page, '[data-testid="comps-grid-bar"]', { x: rect.x + rect.width - 3, y: rect.y + 4 });
+  const left = rect.x + 3, right = rect.x + rect.width - 3;
+  const top = rect.y + 4, bottom = rect.y + rect.height - 4;
+  const before = await box(page, 'plays');
+  await carry(page, '[data-testid="comps-grid-bar"]', { x: right, y: top });
   try {
     await expect(page.getByTestId('pane-drop')).toBeVisible();
     await expect(label).toContainText(/What plays/i);
-    await expect(label).toBeInViewport({ ratio: 0.99, timeout: 2000 });
-    const at = (await label.boundingBox())!;
-    expect(at.x + at.width).toBeLessThanOrEqual(rect.x + rect.width);
-    expect(at.y).toBeGreaterThanOrEqual(rect.y);
+    for (const [x, y] of [[right, top], [right, bottom], [left, bottom], [left, top]]) {
+      await page.mouse.move(x, y, { steps: 3 });
+      await expect(label).toBeInViewport({ ratio: 0.99, timeout: 2000 });
+      const at = (await label.boundingBox())!;
+      expect(at.x + at.width).toBeLessThanOrEqual(rect.x + rect.width);
+      expect(at.y + at.height).toBeLessThanOrEqual(rect.y + rect.height);
+      expect(at.x).toBeGreaterThanOrEqual(rect.x);
+      expect(at.y).toBeGreaterThanOrEqual(rect.y);
+    }
   } finally {
     await page.keyboard.press('Escape');
     await page.mouse.up();
   }
   await expect(label).toHaveCount(0);
+  expect(await box(page, 'plays')).toEqual(before);
 });
 
 test('What plays goes all the way across the bottom, the others sit above it, and it stays so', async ({ page }) => {

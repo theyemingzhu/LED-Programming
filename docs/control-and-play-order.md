@@ -109,6 +109,10 @@ Open **Control → Recent check** on Card or Layout. In Patterns use **Card tool
 
 In a group, read each piece separately. A first failed Wi-Fi lookup can be followed by fresh replies. **Before first reading** records those earlier attempts when available. A green status now cannot prove that the first try succeeded.
 
+If **Last reply is out of date** appears, wait for a fresh reading before comparing boots. **Action history** can contain a save from before a project swap. **Earlier save** flags a known difference between the final save receipt and a newer reading. A missing flag alone cannot prove they match.
+
+An unconfirmed picture leaves delivery uncertain. **Before a reply** means Studio received no response headers. **Unreadable reply** means a response arrived but its contents could not be read as JSON. Older records may have only the count. Keep gaps between status readings separate from missed requests and from a stop in the lights.
+
 ## Save and recovery boundaries
 
 A local draft, an online revision, a downloaded file, an accepted live picture and a stored card project are distinct. Automatic storage still waits for two quiet minutes and the normal eligibility checks. A manual save can change the card’s installed design and Timeline. A missing acknowledgement, blocked test, draft-only decision, controller change or preview failure must never become proof of a completed save.
