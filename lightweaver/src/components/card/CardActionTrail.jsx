@@ -58,13 +58,12 @@ function SaveTiming({ timing }) {
 
 // This line is only shown in Studio. Never include it in the stored trail
 // or clipboard text. Match the current boot before labeling the selection.
-function ActiveCard({ link, trail }) {
+function ActiveCard({ link, trail, boot }) {
   const status = link?.readiness;
   const id = link?.card?.id;
   if (!id || !link.validatedBootId || status?.bootId !== link.validatedBootId || status.cardId !== id ||
     (link.expectedCard?.id && link.expectedCard.id !== id)) return <p>No current card verified.</p>;
   const pattern = status.currentPatternId;
-  const boot = currentBootReport(link);
   return <p className="check-current" data-testid="check-current">
     <strong>Selected card</strong> {id} · log label {cardActionLabel(trail, id)}
     {status.buildNumber > 0 && <> · firmware build {status.buildNumber}</>}
@@ -79,6 +78,26 @@ function ActiveCard({ link, trail }) {
   </p>;
 }
 
+// A successful save can itself restart the card. Compare only the final
+// stored receipt with a later reading. Short labels can disprove a match,
+// never establish one.
+function earlierSaveReason(trail, latest, link) {
+  if (latest?.kind !== 'save' || !['ok', 'layout'].includes(latest.step)) return '';
+  const stored = trail.recent.findLast(event => event.click === latest.click && event.kind === 'save'
+    && event.step === 'ok' && event.code === 'stored');
+  if (!stored || Date.parse(link.acknowledgedAt) < stored.at) return '';
+  const status = link.readiness;
+  const differs = key => {
+    const label = cardActionLabel(trail, status[key]);
+    return label && stored[key] && label !== stored[key];
+  };
+  if (differs('cardId')) return 'Different card';
+  if (differs('projectId')) return 'Different project';
+  if (stored.revision != null && Number.isSafeInteger(status.projectRevision) && status.projectRevision >= 0
+    && stored.revision !== status.projectRevision) return 'Different revision';
+  return differs('bootId') ? 'Different boot' : '';
+}
+
 export function CardActionTrail({ onClose, link }) {
   const [trail, setTrail] = useState(readCardActionTrail);
   const [message, setMessage] = useState('');
@@ -89,6 +108,8 @@ export function CardActionTrail({ onClose, link }) {
     return unsubscribe;
   }, []);
   const latest = trail.recent.at(-1);
+  const boot = onClose && currentBootReport(link);
+  const earlier = boot && earlierSaveReason(trail, latest, link);
   const issue = trail.frozen.at(-1);
   const timing = recentSaveTiming(trail);
   const text = latest ? formatCardActionTrail(trail) : '';
@@ -106,7 +127,9 @@ export function CardActionTrail({ onClose, link }) {
         <h2>Recent check</h2>
         {onClose && <button type="button" className="btn" onClick={onClose}>Close</button>}
       </div>
-      {onClose && <ActiveCard link={link} trail={trail} />}
+      {onClose && <ActiveCard link={link} trail={trail} boot={boot} />}
+      {latest && <h3>Action history</h3>}
+      {earlier && <p><strong>Earlier save</strong> · {earlier}</p>}
       <p data-testid="card-action-summary">{latest ? summary(latest) : 'No card actions recorded in this tab yet.'}</p>
       {timing && <SaveTiming timing={timing} />}
       {trail.firstIssue && trail.firstIssue.click !== issue?.click && <p>First issue in this tab · {summary(trail.firstIssue)}</p>}
