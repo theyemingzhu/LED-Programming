@@ -987,6 +987,9 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     return await postConfigToHost(host, runtimePackage, pushOptions, rebootPlan.current);
   } catch (err) {
     if (err?.delivery === 'rejected' || err?.reason === 'project-changed') throw err;
+    // A server error leaves the save unconfirmed. Preserve that reply without
+    // replaying a possibly stored config through another address.
+    if (err instanceof CardPushError && err.reason === 'http' && err.status >= 500 && err.status < 600) throw err;
     if (options.autoDiscover !== false) {
       const found = await discoverCardStatus({
         preferredHost: host,
