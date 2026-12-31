@@ -8,6 +8,9 @@ import { cardControlBinding } from '../../../lib/cardController.js';
 import { initialCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reduceCardLink } from '../../../lib/cardLink.js';
 import { activateAndWaitForCardWiring } from '../../../lib/cardWiringSafety.js';
 import { saveTrialWiringPoll } from '../../../lib/wiringTrial.js';
+import { beginEditorSave, storedByCard } from '../../../lib/editorTrail.js';
+import { cardActionLabel, clearCardActionTrail, noteCardAction, readCardActionTrail } from '../../../lib/cardActionTrail.js';
+import { cardSaveHoldsUpdate, holdUpdateForCardSave } from '../../../lib/keepOnPiece.js';
 
 const source = await readFile(new URL('./CardPushControl.jsx', import.meta.url), 'utf8');
 
@@ -182,6 +185,94 @@ test('a slow wiring activation keeps the station route through both new boot rea
   }
 });
 
+const backupHandler = source.slice(source.indexOf('  const writeOfflineBackup = async'), source.indexOf('  // "Check the wall"'));
+
+test('the shared install backup defers Studio updates even after leaving the wiring screen', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const deps = { latestBackupRef: {}, cloudSession: null, holdUpdateForCardSave, saveCardBackupAfterInstall: () => promise };
+  const write = Function(...Object.keys(deps), backupHandler + '\nreturn writeOfflineBackup;')(...Object.values(deps));
+  const done = write({});
+  try { assert.equal(cardSaveHoldsUpdate(), true); }
+  finally { resolve({ ok: true, verifiedHead: 'd'.repeat(64) }); await done; }
+  assert.equal(cardSaveHoldsUpdate(), false);
+});
+
+test('a direct manual install and its read-only Retry keep one exact playback and offline layout receipt', async t => {
+  t.after(clearCardActionTrail);
+  const installStart = source.indexOf('      let verification;');
+  const install = source.slice(installStart, source.indexOf('\n    } catch (err) {', installStart));
+  const retry = source.slice(source.indexOf('  const retryAfterCardRestart = async'), source.indexOf('  const startWiringTest = async'));
+  const status = { ...installedCard, projectId: 'fixture-project', projectRevision: 7 };
+  const config = { piece: { id: status.projectId }, projectRevision: 7, projectFingerprint: status.projectFingerprint };
+  const prepared = { cardId: status.cardId, config };
+  const readEvidence = async () => ({ ...correlateCardDeploymentReadinessEvidence(normalizeCardProjectEvidence(status), status), readiness: status });
+  const verification = await waitForCardDeploymentVerification(prepared, { readEvidence, attempts: 1, requireReady: true });
+  const noop = () => {};
+  for (const path of ['direct', 'late', 'refused', 'no proof', 'rejected', 'superseded']) {
+    clearCardActionTrail();
+    const attempt = { host: 'fixture.invalid', revision: 3, zoneCount: 1, prepared };
+    const latestBackupRef = { current: null };
+    const copies = [];
+    let message, complete, fail, publishes = 0;
+    const writing = new Promise((resolve, reject) => { complete = resolve; fail = reject; });
+    const deps = {
+      beginEditorSave, storedByCard, noteCardAction, holdUpdateForCardSave, latestBackupRef, attempt, cleanHost: attempt.host,
+      cardIsRestarting: true, bootBeforeSave: 'earlier-boot', restartPlanned: true, noteCardRestartSettled: noop,
+      failedAttemptRef: {}, standaloneController: {}, onInstalled: noop, setInstallRestarting: noop, cloudSession: null,
+      setPushStatus: value => { message = typeof value === 'function' ? value(message) : value; },
+      dispatchAction: noop, markProjectInstalled: noop, markCardLookConfirmed: noop, recordArtworkVersion: noop,
+      assertCurrentAttempt: noop, actionLabel: 'Save to card', pushToCard: () => assert.fail('Retry sent another config'),
+      waitForReadyDeploymentVerification: async () => {
+        if (path === 'late') throw new Error('offline');
+        return { verification, sample: { verified: true, status } };
+      },
+      readReadyDeploymentEvidence: readEvidence, waitForCardDeploymentVerification,
+      publishVerifiedReadiness: async () => { if (path === 'late' && !publishes++) throw new Error('refresh interrupted'); },
+      saveCardBackupAfterInstall: options => { copies.push(options); return writing; },
+    };
+    const run = Function(...Object.keys(deps), backupHandler + retry + '\nreturn { install: async () => {' + install
+      + '}, retry: retryAfterCardRestart };')(...Object.values(deps));
+    await run.install();
+    if (path === 'late') {
+      assert.equal(readCardActionTrail().recent.some(e => e.code === 'stored'), false);
+      await run.retry();
+      assert.equal(copies.length, 0);
+      await run.retry();
+    }
+    const snapshot = readCardActionTrail();
+    assert.equal(snapshot.recent.filter(e => e.code === 'manual-save').length, 1, path);
+    assert.equal(snapshot.recent.filter(e => e.step === 'verified').length, 1, path);
+    const stored = snapshot.recent.filter(e => e.code === 'stored');
+    assert.equal(stored.length, 1, path);
+    assert.equal(copies.length, 1, path);
+    assert.equal(cardSaveHoldsUpdate(), true);
+    assert.equal(snapshot.recent.some(e => e.step === 'layout'), false);
+    assert.match(message, /Installed revision 3 on card/);
+    if (path === 'superseded') { latestBackupRef.current = null; message = 'Sending a newer save'; }
+    if (path === 'rejected') fail(new Error('no answer'));
+    else if (path === 'no proof') complete({ ok: true });
+    else if (['refused', 'superseded'].includes(path)) {
+      Object.assign(copies[0].layoutCheck, { stage: 'readback', issue: 'refused' });
+      complete({ ok: false, reason: 'failed' });
+    } else complete({ ok: true, verifiedHead: 'c'.repeat(64) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(cardSaveHoldsUpdate(), false);
+    const layouts = readCardActionTrail().recent.filter(e => e.step === 'layout');
+    assert.equal(layouts.length, 1, path);
+    for (const receipt of [stored[0], layouts[0]]) {
+      assert.equal(receipt.click, snapshot.recent[0].click);
+      assert.equal(receipt.revision, 7);
+      for (const field of ['cardId', 'bootId', 'projectId']) assert.equal(receipt[field], cardActionLabel(snapshot, status[field]));
+    }
+    const expected = ['refused', 'superseded'].includes(path) ? 'refused'
+      : ['direct', 'late'].includes(path) ? 'verified' : 'unconfirmed';
+    assert.equal(layouts[0].layoutResult, expected, path);
+    if (expected === 'refused') assert.equal(layouts[0].layoutStage, 'readback');
+    if (path === 'superseded') assert.equal(message, 'Sending a newer save');
+    else assert.equal(message.includes('Studio could not verify the offline layout copy.'), expected !== 'verified', path);
+  }
+});
+
 test('verified reboot readback remains installed when Studio changes, and Retry never resends an inconclusive write', async () => {
   const project = normalizeCardProjectEvidence(installedCard);
   const status = { ...installedCard };
@@ -209,13 +300,14 @@ test('verified reboot readback remains installed when Studio changes, and Retry 
   const attempt = { host: 'lightweaver.local', revision: 1, generation: 3, zoneCount: 1, prepared };
   const changedError = Object.assign(new Error('Studio project changed'), { reason: 'project-changed' });
   const deps = {
+    beginEditorSave, storedByCard, noteCardAction,
     attempt, response: { requiresReboot: true }, cleanHost: attempt.host,
     cardIsRestarting: true, bootBeforeSave: 'boot-before-save', restartPlanned: true, noteCardRestartSettled: () => {},
     failedAttemptRef, standaloneController: {}, onInstalled: () => {},
     setPushStatus: value => statuses.push(value), setInstallRestarting: () => {},
     dispatchAction: value => actions.push(value), markProjectInstalled: () => assert.fail('stale local project was marked installed'),
     markCardLookConfirmed: () => assert.fail('stale local project was confirmed'),
-    waitForReadyDeploymentVerification: async () => ({ verification: verified }),
+    waitForReadyDeploymentVerification: async () => ({ verification: verified, sample: { verified: true, status } }),
     publishVerifiedReadiness: async () => { localGeneration += 1; },
     assertCurrentAttempt: () => { if (localGeneration !== attempt.generation) throw changedError; },
   };

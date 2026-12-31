@@ -8,6 +8,7 @@ import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
 import { finishCardAction, noteCardAction } from '../../../lib/cardActionTrail.js';
 import { beginEditorSave, storedByCard } from '../../../lib/editorTrail.js';
+import { holdUpdateForCardSave } from '../../../lib/keepOnPiece.js';
 import {
   getCardHostname,
   setCardHostname,
@@ -214,14 +215,27 @@ export function CardPushControl({
   const recordArtworkVersion = useArtworkSend();
   // The quiet second stage of a verified save: a small layout-only copy (no
   // artwork) goes into the card's own project store so the layout can be
-  // reopened with no internet. Nothing here can fail the save; the only thing
-  // it may add is one line when the copy was too big.
-  const writeOfflineBackup = async attempt => {
-    const result = await saveCardBackupAfterInstall({
-      host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
-      previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
-    });
-    if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+  // reopened with no internet. Its readback can outlive this screen.
+  const latestBackupRef = useRef(null);
+  const writeOfflineBackup = async (attempt, layoutReport) => {
+    const releaseUpdate = holdUpdateForCardSave();
+    const token = Symbol();
+    latestBackupRef.current = token;
+    try {
+      const result = await saveCardBackupAfterInstall({
+        host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
+        previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
+        layoutCheck: layoutReport?.check,
+      }).catch(() => ({ ok: false, reason: 'failed' }));
+      layoutReport?.finish(result);
+      if (latestBackupRef.current !== token) return;
+      if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+      else if (layoutReport && (!result.ok || !result.verifiedHead)) {
+        setPushStatus(current => current + ' Studio could not verify the offline layout copy.');
+      }
+    } finally {
+      releaseUpdate();
+    }
   };
   // "Check the wall": read what the card's lights hold and compare it with the
   // config this project builds for that card (lib/wallCheck.js). Read-only.
@@ -427,6 +441,7 @@ export function CardPushControl({
     setStaleLookIds([]);
     const cleanHost = retryAttempt?.host || pushHost.trim().toLowerCase() || 'lightweaver.local';
     installInFlightRef.current = true;
+    latestBackupRef.current = null;
     setStorageFull(false);
     setPushStatus(current => current || 'Checking card…');
     // While the install checks a slow card, the footer does not call it gone.
@@ -814,8 +829,16 @@ export function CardPushControl({
         restartPlanned = true;
       }
       let verification;
+      let sample;
+      // Only the direct write reaches here. A staged install has its own
+      // confirmation, and a read-only Retry belongs to this same save.
+      const { cardId, config } = attempt.prepared;
+      const saveAction = beginEditorSave({
+        cardId, projectId: config.piece?.id || attempt.projectId, projectRevision: config.projectRevision,
+      }, 'card', false);
+      noteCardAction(saveAction, 'checking');
       try {
-        ({ verification } = await waitForReadyDeploymentVerification(attempt.prepared, attempt.host,
+        ({ verification, sample } = await waitForReadyDeploymentVerification(attempt.prepared, attempt.host,
           // Only a reply that said the card is restarting earns the restart
           // wait. A lost reply proves nothing about a restart: it is read back
           // as it is (F-D2: "has not come back after restarting" was shown
@@ -827,18 +850,19 @@ export function CardPushControl({
         // inconclusive, whether or not the reply mentioned a reboot.
         if (restartPlanned) { noteCardRestartSettled(); restartPlanned = false; }
         setInstallRestarting(false);
+        noteCardAction(saveAction, 'waiting', { code: 'unconfirmed' });
+        failedAttemptRef.current = { ...attempt, saveAction, awaitingRestartConfirmation: true, verifyReason: verifyError?.reason };
         if (verifyError?.reason === 'restart-timeout') {
-          failedAttemptRef.current = { ...attempt, awaitingRestartConfirmation: true, verifyReason: verifyError.reason };
           dispatchAction({ type: 'fail', error: verifyError.message });
           setPushStatus(verifyError.message);
           return;
         }
-        failedAttemptRef.current = { ...attempt, awaitingRestartConfirmation: true, verifyReason: verifyError?.reason };
         const message = `${cardIsRestarting ? 'The card restarted, but Studio' : 'Studio'} could not verify this install (${verifyError?.reason || 'readback unavailable'}). Retry reads the card again without sending the project.`;
         dispatchAction({ type: 'fail', error: message });
         setPushStatus(message);
         return;
       }
+      const layoutReport = storedByCard(saveAction, verification.cardId, config, sample.status.bootId);
       try {
         await publishVerifiedReadiness(attempt.prepared, attempt.host);
         assertCurrentAttempt(attempt);
@@ -856,12 +880,12 @@ export function CardPushControl({
         if (attempt.compSentences?.length) showCompSaveNotice(attempt.compSentences);
         recordArtworkVersion({ cardId: verification.cardId });
         onInstalled?.();
-        void writeOfflineBackup(attempt);
+        void writeOfflineBackup(attempt, layoutReport);
       } catch (postVerifyError) {
         // Exact card readback already succeeded. A later Studio publish or
         // local project change cannot turn that fact into "card missing".
         setInstallRestarting(false);
-        failedAttemptRef.current = { ...attempt, awaitingRestartConfirmation: true, cardVerified: true, verifyReason: postVerifyError?.reason };
+        failedAttemptRef.current = { ...attempt, layoutReport, awaitingRestartConfirmation: true, cardVerified: true, verifyReason: postVerifyError?.reason };
         const message = postVerifyError?.reason === 'project-changed'
           ? `Installed revision ${attempt.revision} on the card, but the Studio project changed during verification. Start a new install for the current Studio project.`
           : `Installed revision ${attempt.revision} on the card, but Studio could not finish refreshing its status (${postVerifyError?.reason || 'status unavailable'}). Retry reads the card again without sending the project.`;
@@ -943,15 +967,22 @@ export function CardPushControl({
     }
     if (!pending?.awaitingRestartConfirmation) return pushToCard(pending);
     let cardVerified = pending.cardVerified === true;
+    let layoutReport = pending.layoutReport;
     setPushStatus('Reading the card again before retrying…');
     dispatchAction({ type: 'retry' });
     try {
+      let status;
       const verification = await waitForCardDeploymentVerification(pending.prepared, {
-        readEvidence: () => readReadyDeploymentEvidence(pending.host),
+        readEvidence: async () => {
+          const evidence = await readReadyDeploymentEvidence(pending.host);
+          status = evidence.readiness;
+          return evidence;
+        },
         attempts: 1,
         intervalMs: 0,
         requireReady: true,
       });
+      if (!cardVerified) layoutReport = storedByCard(pending.saveAction, verification.cardId, pending.prepared.config, status.bootId);
       cardVerified = true;
       await publishVerifiedReadiness(pending.prepared, pending.host);
       assertCurrentAttempt(pending);
@@ -968,14 +999,14 @@ export function CardPushControl({
       if (pending.compSentences?.length) showCompSaveNotice(pending.compSentences);
       recordArtworkVersion({ cardId: verification.cardId });
       onInstalled?.();
-      void writeOfflineBackup(pending);
+      void writeOfflineBackup(pending, layoutReport);
     } catch (error) {
       const message = error?.reason === 'project-changed'
         ? `Installed revision ${pending.revision} on the card, but the Studio project changed. Start a new install for the current Studio project.`
         : cardVerified
           ? `Revision ${pending.revision} was verified on the card. Studio could not finish refreshing its status (${error?.reason || 'readback unavailable'}). Retry only reads the card.`
           : `Studio still cannot verify revision ${pending.revision} on the card (${error?.reason || 'readback unavailable'}). Retry only reads the card; use ${actionLabel} to start a new send.`;
-      failedAttemptRef.current = { ...pending, cardVerified, verifyReason: error?.reason };
+      failedAttemptRef.current = { ...pending, cardVerified, layoutReport, verifyReason: error?.reason };
       dispatchAction({ type: 'fail', error: message });
       setPushStatus(message);
     }
