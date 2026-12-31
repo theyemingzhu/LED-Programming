@@ -198,6 +198,56 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
   };
 }
 
+test('another profile opening Studio during a named preview does not take the card grant', async ({ page, browser, baseURL }) => {
+  const { card, follows } = await tree(page, undefined, { packedHttpFrames: true });
+  const other = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    await other.route(url => !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
+    const viewer = await other.newPage();
+    await allowLocalNetwork(viewer);
+    await card.install(viewer, ['lightweaver.local']);
+    await viewer.addInitScript(identity => {
+      if (window !== top) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+      localStorage.setItem('lw_card_host', identity.address);
+      localStorage.setItem('lw_chip_card_host', identity.address);
+    }, { version: 1, id: TREE_ID, address: 'lightweaver.local', firmwareVersion: card.state.firmwareVersion,
+      buildId: card.state.buildId, exactWritesRequired: true });
+
+    // A firmware 3500 grant replaces the previous one even for a read.
+    // Observe the viewer across an actual stop and new lease on the writer.
+    const attempts: string[] = [];
+    const screens = new Set<string>();
+    viewer.on('request', req => {
+      const url = new URL(req.url());
+      if (url.hostname !== 'lightweaver.local' || req.method() === 'OPTIONS') return;
+      const path = url.pathname.replace('/api/exact/v1/', '/api/');
+      if (req.method() === 'POST' || path.startsWith('/api/projects/')) attempts.push(path);
+    });
+    viewer.on('response', async response => {
+      const url = new URL(response.url());
+      if (url.hostname !== 'lightweaver.local' || url.pathname !== '/api/status' || response.request().method() !== 'GET') return;
+      const report = await response.json().catch(() => null);
+      if (report?.studioStream && report.streamWindow && report.capabilities?.studioStreamPriority) screens.add(report.streamScreen);
+    });
+    await viewer.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(viewer.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_ID, { timeout: 15_000 });
+    await expect.poll(() => screens.has('pattern'), { timeout: 15_000 }).toBe(true);
+    const writer = card.httpLeaseLog.at(-1)?.windowId;
+    expect(writer).toBeTruthy();
+    await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    await follows();
+    await expect.poll(() => screens.has('layout'), { timeout: 30_000 }).toBe(true);
+    expect(card.httpLeaseLog.at(-1)).toMatchObject({ windowId: writer, screen: 'layout' });
+    const frames = card.frames.length;
+    await expect.poll(() => card.frames.length).toBeGreaterThan(frames);
+    expect(attempts).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
+
 test('What plays explains TEST in Patterns and Layout and can reveal, bring forward and undo', async ({ page }, info) => {
   const { card, follows } = await tree(page);
   const before = card.requests.length;
