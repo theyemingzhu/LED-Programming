@@ -1618,6 +1618,9 @@ test('two visits with the same edit number keep the last installed look online',
     const release = sky.holdNextReply('/api/reboot');
     const held = process.env.LW_DURABLE_PAIR === 'delayed' && choice === 'plasma';
     if (held) library.holdNextUpdate();
+    // Opening the request is earlier than committing the copy. Expose
+    // that gap on the second visit while the previous layout still exists.
+    if (choice === 'plasma') sky.answerAfter('/api/projects/commit', 1_250);
     try {
       await page.getByTestId('pattern-tile-' + choice).click();
       await expect(chip).toHaveText('Save pending');
@@ -1701,6 +1704,7 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       const initial = configs(a).length, previous = backups(a).length, boot = a.state.bootId, copy = a.state.projectStore?.head;
       await edited(id);
       await checkOpen(id, project);
+      if (pattern === 'plasma') a.answerAfter('/api/projects/commit', 1_250);
       await page.screenshot({ path: info.outputPath('before-' + pattern + '.png') });
       const frames = a.frames.length;
       const commands = choices(a).length;
