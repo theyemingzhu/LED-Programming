@@ -5,6 +5,7 @@ import { isSignaturePatternId } from './signaturePatterns.js';
 
 const FRAMES_TO_REARM_RECOVERY = 300;
 const LATE_REPLY_WINDOW_MS = 30_000;
+const SIGNATURE_BACKOFF_MS = 1100;
 
 // Only exact bundled bytes can earn scheduling tolerance, including every
 // strip and blend. Mapper, custom code and caller-supplied limits stay put.
@@ -111,17 +112,21 @@ export function stockPreviewKey(strips, selection) {
 }
 
 // Retry a lost worker once. A second attached timeout for a previously
-// painted stock look can switch to fixed math instead of retrying again.
+// painted stock look can switch to fixed math. A verified signature needs
+// its sandbox, so allow one last isolated sample after a quiet interval.
 export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
+  let signatureOwner = null, resumeAt = 0;
   let supersededOpening = null;
   let paintedOwner = null, paintedIds = [];
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
   const recentDelays = [];
   let fixedGeneration = null, fixed = null, retryIds = [], coldOwner = null;
-  function spendRetry(generation, ids) {
+  function spendRetry(generation, ids, owner = null) {
     retriedGeneration = generation;
     retryIds = ids;
+    signatureOwner = owner;
+    resumeAt = 0;
     recoveredFrames = 0;
     // The replacement still has to deliver a fresh frame. Count consecutive
     // misses on that worker without carrying over the one we just retired.
@@ -137,7 +142,11 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     coldOwner = owner;
     return true;
   }
+  function readyToSample(generation) {
+    return !resumeAt || generation !== retriedGeneration || now() >= resumeAt;
+  }
   return {
+    readyToSample,
     rendererFor(generation, service, owner) {
       if (coldOwner && coldOwner !== owner) {
         coldOwner = fixedGeneration = fixed = null;
@@ -146,6 +155,7 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     },
     fresh(generation, { owner, currentOwner, hidden, delayed, look, retire }) {
       if (hidden || owner !== currentOwner) { recentDelays.length = 0; return false; }
+      if (!readyToSample(generation)) return false;
       if (!delayed) return true;
       if (generation !== lateGeneration || owner !== lateOwner) {
         lateGeneration = generation; lateOwner = owner; lateReplies = 0;
@@ -204,13 +214,25 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
         }
         return useFixed(generation, options, ids, null, frame.owner, frame.layoutPreview === true);
       }
+      const attachedIds = attachedTimeouts.get(error);
+      const ids = previewIds(options);
+      const signature = attachedIds && frame?.owner && frame.owner === frame.currentOwner
+        && frame.hidden === false && !frame.layoutPreview && sameIds(ids, attachedIds)
+        && sameIds(ids, paintedIds) && stockSignaturePreview(ids);
       if (retriedGeneration === generation) {
-        // A real deadline on the attached replacement may occur before
-        // its ready message. Never start a third sandbox in either case.
-        return attachedTimeouts.has(error) && useFixed(generation, options, retryIds);
+        if (!attachedIds) return false;
+        if (useFixed(generation, options, retryIds)) return true;
+        // Both the running worker and its replacement must have expired
+        // while attached to this same visible preview. Spend the allowance
+        // before waiting. Only fresh frames can rearm it.
+        if (!signature || signatureOwner !== frame.owner || !sameIds(ids, retryIds)) return false;
+        spendRetry(generation, ids);
+        resumeAt = now() + SIGNATURE_BACKOFF_MS;
+        return true;
       }
       if (error?.message !== 'Pattern execution deadline exceeded.') return false;
-      spendRetry(generation, previewIds(options));
+      if (signature) attachedTimeouts.delete(error);
+      spendRetry(generation, ids, signature ? frame.owner : null);
       return true;
     },
   };
