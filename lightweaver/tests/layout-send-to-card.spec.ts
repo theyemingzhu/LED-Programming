@@ -425,9 +425,14 @@ test('an expired Open Patterns light test retries with a fresh candidate and ano
 
 async function proxyStudioOverHttps(page: any) {
   await page.route('https://led.mandalacodes.com/**', async (route: any) => {
-    const requested = new URL(route.request().url());
+    const request = route.request();
+    const requested = new URL(request.url());
     const localUrl = `http://localhost:${port}${requested.pathname}${requested.search}`;
-    const response = await route.fetch({ url: localUrl });
+    // A reused Vite socket can reset mid-import. Playwright retries only
+    // ECONNRESET. Keep the original request body and never replay a card call.
+    const moduleRead = request.method() === 'GET' && request.resourceType() === 'script'
+      && /^\/(src|node_modules)\//.test(requested.pathname);
+    const response = await route.fetch({ url: localUrl, maxRetries: moduleRead ? 2 : 0 });
     await route.fulfill({ response });
   });
   await page.addInitScript(() => {
@@ -448,6 +453,34 @@ async function proxyStudioOverHttps(page: any) {
     }) as typeof window.open;
   });
 }
+
+test('the HTTPS wiring fixture limits socket reset retries to local script reads', async () => {
+  let handle!: (route: any) => Promise<void>;
+  await proxyStudioOverHttps({
+    route(_url: string, handler: typeof handle) { handle = handler; },
+    addInitScript() {},
+  });
+  const modulePath = '/src/components/card/ControllerMenu.jsx?t=42';
+  for (const [method, type, path, maxRetries] of [
+    ['GET', 'script', modulePath, 2],
+    ['GET', 'script', '/node_modules/.vite/deps/react.js', 2],
+    ['POST', 'script', modulePath, 0],
+    ['GET', 'fetch', modulePath, 0],
+    ['GET', 'script', '/api/status', 0],
+    ['POST', 'fetch', '/api/config', 0],
+  ] as const) {
+    const calls: unknown[] = [];
+    const upstream = { status: () => 503 };
+    let served: unknown;
+    await handle({
+      request: () => ({ url: () => 'https://led.mandalacodes.com' + path, method: () => method, resourceType: () => type }),
+      fetch(options: unknown) { calls.push(options); return upstream; },
+      fulfill({ response }: any) { served = response; },
+    });
+    expect(calls).toEqual([{ url: `http://localhost:${port}${path}`, maxRetries }]);
+    expect(served).toBe(upstream);
+  }
+});
 
 test('valid unverified wiring enters the staged card flow without a duplicate LED check', async ({ page }) => {
   const card = await mockLocalCard(page);
