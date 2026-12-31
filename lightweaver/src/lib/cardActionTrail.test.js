@@ -378,6 +378,30 @@ test('an early timeout and a full wait can share one interval without assigning 
   assert.doesNotMatch(report, /unchanged picture|queued|changed source|needing the full wait/);
 });
 
+test('Recent check retains only measured, compatible frame timeout intervals after reopening', () => {
+  const counts = { accepted: 1200, missed: 2, timeouts: 2, httpErrors: 0, gaps: 1, timeoutGaps: 1,
+    frameTimeouts: 2, afterHeaders: 0, withStatus: 0, withPermission: 0, frameTimeoutIntervals: 1 };
+  const paired = quietSave({ counts });
+  assert.equal(recentSaveTiming(paired).counts.frameTimeoutIntervals, 1);
+  assert.match(formatCardActionTrail(paired), /No frame was confirmed between those two timeouts\./);
+  const split = { ...counts, frameTimeoutIntervals: 2 };
+  assert.match(formatCardActionTrail(quietSave({ counts: split })), /At least one frame was confirmed between those two timeouts\./);
+  const many = { ...split, frameTimeouts: 3, timeouts: 3, missed: 3 };
+  assert.match(formatCardActionTrail(quietSave({ counts: many })), /Frame timeouts occurred in 2 intervals between confirmed frames\./);
+  for (const bad of [
+    ...[undefined, null, 'private', -1, 0, 1.5, 3, 1_000_001].map(frameTimeoutIntervals => ({ ...counts, frameTimeoutIntervals })),
+    { ...split, accepted: 1 }, { ...counts, gaps: 2, timeoutGaps: 2 }, { ...counts, withStatus: 3 },
+    { ...counts, timeouts: 3, missed: 3 }, { ...counts, timeoutGaps: undefined },
+    { ...split, gaps: 2, timeoutGaps: 1, accepted: 2 }, { ...counts, frameTimeouts: 1 },
+  ]) {
+    const log = quietSave({ counts: bad });
+    assert.equal(recentSaveTiming(log).counts.frameTimeoutIntervals, undefined);
+    assert.doesNotMatch(formatCardActionTrail(log), /between those two|intervals between|private/);
+  }
+  paired.recent.find(e => e.saveReason === 'timer-due').counts.frameTimeoutIntervals = 'private';
+  assert.doesNotMatch(formatCardActionTrail(paired), /between those two|private/);
+});
+
 test('only count confirmed frame number recoveries inside the measured timeout interval', () => {
   const start = { accepted: 1, missed: 1, timeouts: 1, httpErrors: 0, gaps: 0,
     frameTimeouts: 1, afterHeaders: 0, withStatus: 0, withPermission: 0, sequenceRecoveries: 1 };

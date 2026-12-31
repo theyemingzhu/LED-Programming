@@ -72,6 +72,14 @@ function timerDetails(reason, ms, counts, pauseCount) {
     && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) {
     keys.push(...frameTimeoutKeys);
     uncertain += counts.frameTimeouts;
+    // A long gap without a timeout cannot be a timeout interval. Only
+    // compare confirmed frame attempts when all timeouts were identified.
+    const intervals = counts.frameTimeoutIntervals;
+    if (counts.frameTimeouts > 1 && counts.frameTimeouts === counts.timeouts && keys.includes('timeoutGaps')
+      && bounded(intervals) && intervals > 0 && intervals >= counts.timeoutGaps
+      && intervals <= Math.min(counts.frameTimeouts, counts.accepted - counts.gaps + counts.timeoutGaps)) {
+      keys.push('frameTimeoutIntervals');
+    }
     const beforeHeaders = counts.frameTimeouts - counts.afterHeaders;
     const early = counts.newerFrameTimeouts === undefined ? 0 : counts.newerFrameTimeouts;
     if (bounded(early) && early <= beforeHeaders) {
@@ -90,12 +98,26 @@ function timerDetails(reason, ms, counts, pauseCount) {
   return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
 }
 
+// Only live snapshots can establish ordering. Aggregate and older receipts
+// have no session identity. Never serialize that identity or a frame history.
+const intervalSamples = new WeakMap();
+export function createFrameCountSnapshot() {
+  const session = {};
+  return (counts, intervals) => {
+    intervalSamples.set(counts, { session, intervals });
+    return Object.freeze(counts);
+  };
+}
+
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
+  const first = intervalSamples.get(start), last = intervalSamples.get(end);
+  if (first?.session !== last?.session) return undefined;
   const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', ...waitKeys,
     'interruptedReplies', 'sequenceRecoveries']
     .filter(key => Number.isSafeInteger(start[key]) && start[key] >= 0 && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
+  if (first?.intervals != null && last?.intervals != null) delta.frameTimeoutIntervals = last.intervals - first.intervals;
   // An earlier edit may have had a longer gap. If the new interval is
   // incomplete, omit its maximum instead of reporting a partial value.
   if (delta.gaps > 0 && delta.gaps <= 128 && Array.isArray(end.recentGaps) && end.recentGaps.length >= delta.gaps) {
@@ -121,8 +143,15 @@ export function frameCountText(counts) {
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 
-export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts,
+export function frameTimeoutText({ frameTimeouts, frameTimeoutIntervals, afterHeaders, withStatus, withPermission, newerFrameTimeouts,
   samePictureTimeouts, noQueuedPictureTimeouts, changedOwnerTimeouts, linkNotWarmTimeouts, ineligibleTimeouts }) {
+  let ordering;
+  if (frameTimeouts === 2 && frameTimeoutIntervals === 1) ordering = 'No frame was confirmed between those two timeouts.';
+  if (frameTimeouts === 2 && frameTimeoutIntervals === 2) ordering = 'At least one frame was confirmed between those two timeouts.';
+  if (frameTimeouts > 2 && frameTimeoutIntervals) {
+    const unit = frameTimeoutIntervals === 1 ? ' interval' : ' intervals';
+    ordering = 'Frame timeouts occurred in ' + frameTimeoutIntervals + unit + ' between confirmed frames.';
+  }
   const checks = [
     samePictureTimeouts && samePictureTimeouts + (samePictureTimeouts === 1 ? ' unchanged picture' : ' unchanged pictures'),
     noQueuedPictureTimeouts && noQueuedPictureTimeouts + ' with no picture queued',
@@ -135,6 +164,7 @@ export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, with
     withPermission + ' overlapped a permission request',
     newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready',
     checks.length && 'At the last check before timeout · ' + checks.join(' · '),
+    ordering,
   ].filter(Boolean).join(' · ');
 }
 const layoutStages = {

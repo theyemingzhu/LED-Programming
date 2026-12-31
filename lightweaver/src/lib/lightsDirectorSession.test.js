@@ -4,6 +4,7 @@ import { createLeanLightsSession } from './lightsDirectorSession.js';
 import { createCardLink } from './cardLink.js';
 import { createTransportAuthority, CARD_TRANSPORTS } from './cardTransport.js';
 import { observePreviewRequest, waitForFrameHeaders } from './previewRequestTiming.js';
+import { frameCountDelta, frameTimeoutText } from './cardActionTrail.js';
 
 // A frame stream the test drives by hand.
 function fakeStream(options, extras = {}) {
@@ -216,6 +217,73 @@ test('multiple timeouts count once per long gap and are cleared even by a quick 
   assert.deepEqual({ gaps, timeoutGaps, timeouts, slowSends, recentGaps },
     { gaps: 2, timeoutGaps: 1, timeouts: 4, slowSends: 1, recentGaps: [4800, 1620] });
   await session.stop();
+});
+
+async function measuredPreview(t) {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  t.after(() => session.stop());
+  const { onHealth } = streams[0].options;
+  const timeout = () => {
+    const lastError = new DOMException('private request', 'TimeoutError');
+    observePreviewRequest('frame', { host: 'private.local', cardId: 'private-card', bootId: 'private-boot',
+      operationGeneration: 1 })(lastError, false, new AbortController().signal);
+    onHealth({ delivered: false, lastError });
+  };
+  return { clock, timeout, onHealth, confirm: () => onHealth({ delivered: true }), counts: session.deliveryStats };
+}
+
+for (const separated of [false, true]) {
+  test(`two measured frame timeouts ${separated ? 'with' : 'without'} an intervening confirmation can have one long gap`, async t => {
+    const { confirm, timeout, counts, clock, onHealth } = await measuredPreview(t);
+    confirm();
+    timeout();
+    confirm(); // Earlier edit on the same session.
+    const start = counts();
+    timeout();
+    onHealth({ delivered: false, lastError: { reason: 'http-frame-failed', status: 503 } });
+    onHealth({ delivered: true, truncated: true });
+    if (separated) confirm();
+    timeout();
+    clock.tick(2300);
+    confirm();
+    if (!separated) confirm();
+    const end = counts();
+    const delta = frameCountDelta(start, end);
+    assert.deepEqual([delta.accepted, delta.frameTimeouts, delta.gaps, delta.timeoutGaps, delta.httpErrors], [2, 2, 1, 1, 1]);
+    assert.equal(delta.frameTimeoutIntervals, separated ? 2 : 1);
+    assert.match(frameTimeoutText(delta), separated ? /At least one frame was confirmed between/ : /No frame was confirmed between/);
+    timeout();
+    confirm();
+    assert.deepEqual(frameCountDelta(start, end), delta, 'later replies cannot change a saved measurement');
+    assert.doesNotMatch(JSON.stringify([start, end, delta]), /private|#111111/);
+  });
+}
+
+test('never combine sessions or assign frame timeouts outside complete confirmation intervals', async t => {
+  const { confirm, timeout, counts } = await measuredPreview(t);
+  const opening = counts();
+  timeout();
+  confirm();
+  const before = counts();
+  timeout();
+  const partial = counts();
+  timeout();
+  const pending = counts();
+  confirm();
+  timeout();
+  confirm();
+  const end = counts();
+  for (const [a, b] of [[opening, end], [before, pending], [partial, end], [structuredClone(before), structuredClone(end)]]) {
+    assert.equal(frameCountDelta(a, b).frameTimeoutIntervals, undefined);
+  }
+  assert.equal(frameCountDelta(before, end).frameTimeoutIntervals, 2);
+  assert.equal(frameCountDelta(before, structuredClone(end)), undefined);
+  assert.equal(frameCountDelta({ ...before, frameTimeoutIntervals: 0 }, { ...end, frameTimeoutIntervals: 2 })
+    .frameTimeoutIntervals, undefined, 'a pair of aggregate totals cannot establish ordering');
+  const other = await measuredPreview(t);
+  other.confirm();
+  assert.equal(frameCountDelta(other.counts(), end), undefined, 'a replacement stream can have larger totals');
 });
 
 test('the numeric gap history is bounded and cannot be changed through an old receipt', async () => {
