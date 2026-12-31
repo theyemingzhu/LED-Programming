@@ -5050,23 +5050,26 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
                 <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook && cardSave.status !== 'failed'} needsSave={!keepsItself && !previewCue}
+                  studioOnly={editingProjectOnly}
                   separateCompDraft={Boolean(comp && !pieceIsOurs && !pieceHasLook && !holdPreviewSave && cardSave.status !== 'failed'
                     && projectId && cardLink?.readiness?.projectId === projectId)}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} frameDelayed={keeping.frameDelayed} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
-                <SaveToCardButton
+                {editingProjectOnly ? (
+                  <button type="button" className="btn lw-save-card" data-testid="pattern-install-on-card" data-save-state="idle"
+                    title="This Lab design stays in Studio and Patterns. It cannot be installed on the card yet."
+                    disabled>Studio only</button>
+                ) : <SaveToCardButton
                   connected={connected}
                   onCard={!hasUnsavedLookChanges && pieceHasLook && cardSave.status !== 'failed'}
-                  quiet={cardBlackedOut || editingProjectOnly}
+                  quiet={cardBlackedOut}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
-                  title={editingProjectOnly
-                    ? 'This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.'
-                    : 'Install the current look on the card'}
+                  title="Install the current look on the card"
                   onClick={() => savePreviewToCard()}
-                  disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
+                  disabled={handoffInvalid || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
-                >{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : null}</SaveToCardButton>
+                >{cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : null}</SaveToCardButton>}
                 </PieceStatus>
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
