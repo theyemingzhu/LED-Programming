@@ -11,6 +11,45 @@ const frameDeadline = options => frameBudget(options).waitMs;
 const plasma = { deadlineMs: 500, dialect: 'modern', animatedPreview: true,
   sources: [getPatternById('plasma').code], descriptors: [['plasma', 0]] };
 
+test('Patterns reports the local stop reason without displaying worker text or guessing attachment', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const recovery = createPreviewRecovery(), owner = {}, other = {};
+  const frame = { owner, currentOwner: owner, hidden: false };
+  const timeout = (startup, attached, request = plasma) => {
+    let error;
+    const budget = frameBudget(request);
+    if (startup) budget.startupMs = 3000;
+    startFrameDeadline(budget, reason => { error = reason; }, null, () => attached);
+    t.mock.timers.tick(3000);
+    return error;
+  };
+  const lead = 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser. ';
+  const unknown = 'Pattern preview stopped: rendering failed.';
+  const start = timeout(true, true), pixels = timeout(false, true);
+  assert.equal(recovery.stopMessage(1, start, frame), lead + 'Startup timeout (renderer attached).');
+  assert.equal(recovery.stopMessage(1, pixels, frame), lead + 'Frame timeout (renderer attached).');
+  assert.equal(recovery.stopMessage(1, timeout(true, false), frame), lead + 'Startup timeout.');
+  assert.equal(recovery.stopMessage(1, timeout(false, false), frame), lead + 'Frame timeout.');
+  assert.equal(recovery.stopMessage(1, timeout(false, true, { ...plasma, sources: ['private program'] }), frame),
+    lead + 'Frame timeout.');
+  const late = { ...frame, delayed: true };
+  for (let i = 0; i < 2; i++) assert.equal(recovery.fresh(1, late), false);
+  assert.throws(() => recovery.fresh(1, late), error => {
+    assert.equal(recovery.stopMessage(1, error, frame), 'Pattern preview stopped: The preview could not keep up. Three late replies.');
+    return true;
+  });
+  for (const message of [start.message, pixels.message, 'The preview could not keep up.', 'private name, URL, source or deadline']) {
+    const forged = Object.assign(new Error(message), { attached: true, kind: 'startup', owner: other });
+    assert.equal(recovery.stopMessage(1, forged, frame), unknown);
+  }
+  recovery.painted(1, owner, { patternId: 'plasma' });
+  for (const changed of [{ ...frame, currentOwner: other }, { owner: other, currentOwner: other }]) {
+    assert.equal(recovery.stopMessage(1, pixels, changed), lead + 'Frame timeout (renderer attached). Preview session changed.');
+  }
+  assert.equal(recovery.stopMessage(1, null, { owner }), unknown);
+  assert.equal(recovery.stopMessage(2, null, { owner: other, currentOwner: other }), unknown);
+});
+
 for (const startup of [true, false]) {
   test(`a stale Aurora ${startup ? 'startup' : 'pixel'} deadline cannot stop the first sample after connection settles`, async t => {
     t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
@@ -183,6 +222,150 @@ test('an attached Plasma comp that stalls twice keeps rendering current pixels w
   assert.equal(recovery.fresh(7, { owner, currentOwner: {}, hidden: false }), false);
   assert.equal(recovery.fresh(7, { owner, currentOwner: owner, hidden: true }), false);
   assert.equal(recovery.rendererFor(8, unavailable), unavailable);
+});
+
+test('a playing Forge and Ocean comp backs off after two attached stalls and samples fresh isolated pixels once', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const owner = {}, frame = { owner, currentOwner: owner, hidden: false };
+  const look = { patternId: 'lw2-forge', strips: Array.from({ length: 12 }, (_, i) => ({
+    id: 'strip-' + i, patternId: i === 1 ? 'ocean' : 'lw2-forge',
+    pts: Array.from({ length: i ? 46 : 47 }, (_, x) => ({ x, y: i, p: x / 46 })),
+  })) };
+  for (const startup of [false, true]) {
+    let now = 360000, waiting = 0, requests = 0;
+    const recovery = createPreviewRecovery({ now: () => now });
+    recovery.painted(1, owner, look);
+    const isolated = { render(job) {
+      requests++;
+      assert.equal(job.samples.length, 553);
+      assert.deepEqual(job.descriptors, [['lw2-forge', 0], ['ocean', 1]]);
+      if (requests === 3) {
+        assert.equal(job.samples[0].args[3], now / 1000);
+        return new Uint8Array(553 * 3).fill(89);
+      }
+      const budget = frameBudget({ ...plasma, ...job });
+      if (requests === 2 && startup) budget.startupMs = 3000;
+      let timeout;
+      startFrameDeadline(budget, reason => { timeout = reason; }, () => { waiting++; }, () => true);
+      const ms = budget.startupMs || 2200;
+      t.mock.timers.tick(ms);
+      now += ms;
+      throw timeout;
+    } };
+    const sample = () => renderIsolatedPixelFrame({ ...look, t: now / 1000 }, recovery.rendererFor(1, isolated, owner));
+    const stall = async expected => {
+      await assert.rejects(sample(), error => {
+        assert.match(error.message, /deadline/);
+        assert.equal(recovery.takeRetry(1, error, look, frame), expected);
+        return true;
+      });
+    };
+    await stall(true);
+    // A replacement can stall at startup or after painting for several
+    // seconds. Neither case has reached 300 healthy frames yet.
+    if (!startup) for (let i = 0; i < 299; i++) {
+      now += 34;
+      assert.equal(recovery.fresh(1, frame), true);
+      recovery.painted(1, owner, look);
+    }
+    await stall(true);
+    assert.equal(waiting, startup ? 1 : 2);
+    assert.equal(recovery.readyToSample(1), false);
+    assert.equal(recovery.fresh(1, frame), false, 'a previous reply cannot reopen the save gate during backoff');
+    assert.equal(recovery.readyToSample(2), true, 'never hold up a different generation');
+    now += 1099;
+    assert.equal(recovery.readyToSample(1), false);
+    now++;
+    assert.equal(recovery.readyToSample(1), true);
+    assert.equal(recovery.fresh(1, { ...frame, delayed: true, look }), false);
+    const { pixels } = await sample();
+    assert.equal(requests, 3, 'no on-page signature fallback');
+    assert.equal(recovery.fresh(1, frame), true);
+    assert.deepEqual(pixels[0], { r: 89, g: 89, b: 89 });
+    recovery.painted(1, owner, look);
+    await stall(false);
+  }
+});
+
+test('a Forge base with Ocean on the first three strips checks the collector’s exact source order', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const look = { patternId: 'lw2-forge', strips: Array.from({ length: 12 }, (_, i) => ({
+    id: 'strip' + i, patternId: i < 3 ? 'ocean' : 'lw2-forge',
+    pts: Array.from({ length: i ? 46 : 47 }, (_, x) => ({ x, y: i, p: x / 46 })),
+  })) };
+  const owner = {}, frame = { owner, currentOwner: owner, hidden: false };
+  let now = 0, job;
+  const isolated = { render(request) { job = request; return new Uint8Array(request.samples.length * 3); } };
+  await renderIsolatedPixelFrame({ ...look, t: 0 }, isolated);
+  assert.equal(job.samples.length, 553);
+  assert.deepEqual(job.descriptors, [['ocean', 0], ['lw2-forge', 1]]);
+  const timeout = (changes = {}) => {
+    let error;
+    const budget = frameBudget({ ...plasma, ...job, ...changes });
+    startFrameDeadline(budget, reason => { error = reason; }, null, () => true);
+    t.mock.timers.tick(2200);
+    return error;
+  };
+  const started = () => {
+    const recovery = createPreviewRecovery({ now: () => now });
+    recovery.painted(1, owner, look);
+    assert.equal(recovery.takeRetry(1, timeout(), look, frame), true);
+    return recovery;
+  };
+  const recovery = started();
+  assert.equal(recovery.takeRetry(1, timeout(), look, frame), true, 'the first strip overrides the base');
+  assert.equal(recovery.readyToSample(1), false);
+  now += 1100;
+  assert.equal(recovery.readyToSample(1), true);
+  assert.equal(recovery.rendererFor(1, isolated, owner), isolated);
+  assert.equal(recovery.fresh(1, { ...frame, hidden: true }), false);
+  assert.equal(recovery.fresh(1, frame), true);
+  recovery.painted(1, owner, look);
+  assert.equal(recovery.takeRetry(1, timeout(), look, frame), false, 'a third stall stops');
+  assert.equal(started().takeRetry(1, timeout(), look, { ...frame, hidden: true }), false);
+  const [ocean, forge] = job.descriptors;
+  const switched = { ...look, strips: [...look.strips].reverse() };
+  assert.equal(started().takeRetry(1, timeout({ descriptors: [forge, ocean] }), switched, frame), false,
+    'a different strip order cannot inherit the first timeout');
+  for (const changes of [
+    { descriptors: [forge, ocean] }, { descriptors: [ocean, ocean, forge] },
+    { descriptors: [ocean], sources: [job.sources[0]] }, { descriptors: [ocean] },
+    { sources: [job.sources[0], 'return [1,2,3]'] },
+  ]) assert.equal(started().takeRetry(1, timeout(changes), look, frame), false);
+});
+
+test('signature backoff requires two distinct trusted deadlines for the same visible, attached and painted sources', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const owner = {}, visible = { owner, currentOwner: owner, hidden: false };
+  const forge = 'lw2-forge';
+  const deadline = (ids, attached = true) => {
+    let error;
+    const budget = frameBudget({ ...plasma, sources: ids.map(id => getPatternById(id).code),
+      descriptors: ids.map((id, i) => [id, i]) });
+    startFrameDeadline(budget, reason => { error = reason; }, null, () => attached);
+    t.mock.timers.tick(2200);
+    return error;
+  };
+  for (const change of ['detached', 'unattached-first', 'replayed', 'forged', 'forged-first', 'hidden', 'owner',
+    'layout', 'alias', 'changed', 'other', 'edited', 'other-first']) {
+    const recovery = createPreviewRecovery();
+    const ids = [change === 'alias' ? forge + '--abcdef' : forge, 'ocean'];
+    const look = { patternId: ids[0], strips: ids.map(patternId => ({ patternId })) };
+    const first = deadline(change === 'other-first' ? ['ocean'] : ids, change !== 'unattached-first');
+    const second = deadline(change === 'other' ? [forge] : ids, change !== 'detached');
+    recovery.painted(3, owner, look);
+    assert.equal(recovery.takeRetry(3, change === 'forged-first' ? new Error(first.message) : first, look, visible), true);
+    const entry = getPatternById(forge), original = Object.getOwnPropertyDescriptor(entry, 'code');
+    try {
+      if (change === 'edited') Object.defineProperty(entry, 'code', { value: 'return [1,0,0]' });
+      const reason = change === 'replayed' ? first : change === 'forged' ? new Error(second.message) : second;
+      const frame = { ...visible, currentOwner: change === 'owner' ? {} : owner,
+        hidden: change === 'hidden', layoutPreview: change === 'layout' };
+      const current = change === 'changed' ? { ...look, blendPatternId: 'fire' } : look;
+      assert.equal(recovery.takeRetry(3, reason, current, frame), false, change);
+      assert.equal(recovery.rendererFor(3, null), null);
+    } finally { Object.defineProperty(entry, 'code', original); }
+  }
 });
 
 test('a second timeout cannot escape isolation through an altered, mixed, inherited or detached input', t => {

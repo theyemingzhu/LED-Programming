@@ -204,17 +204,19 @@ export function createLightsDirector({
   let retryTimer = null; // the pending retry while 'reconnecting'
   let retryDue = false; // a retry may start now
   let retryCount = 0; // attempts since the last delivered frame
-  const permissionAt = new Map(); // host -> when a permission was last fetched
+  const permissionAt = new Map(); // host -> start of the last successful permission request
   const permissionInFlight = new Map(); // host -> the fetch in progress
   const prewarmAt = new Map();
 
   // The permission for a host, fetched at most once in permissionFreshMs.
   function permissionFor(host) {
     const fetchedAt = permissionAt.get(host);
-    if (fetchedAt !== undefined && now() - fetchedAt < permissionFreshMs && permissionCurrent(host)) return Promise.resolve();
+    const startedAt = now();
+    if (fetchedAt !== undefined && startedAt >= fetchedAt && startedAt - fetchedAt < permissionFreshMs && permissionCurrent(host)) return Promise.resolve();
     if (permissionInFlight.has(host)) return permissionInFlight.get(host);
-    const fetching = Promise.resolve().then(() => ensurePermission(host)).then(() => {
-      permissionAt.set(host, now());
+    const fetching = Promise.resolve().then(() => ensurePermission(host)).then(granted => {
+      if (granted !== false) permissionAt.set(host, startedAt);
+      else permissionAt.delete(host);
     }).finally(() => { permissionInFlight.delete(host); });
     permissionInFlight.set(host, fetching);
     return fetching;
@@ -284,7 +286,7 @@ export function createLightsDirector({
   }
   function stopTimers() {
     if (pumpTimer !== null) { clearIntervalImpl(pumpTimer); pumpTimer = null; }
-    if (renewTimer !== null) { clearIntervalImpl(renewTimer); renewTimer = null; }
+    if (renewTimer !== null) { clearTimeoutImpl(renewTimer); renewTimer = null; }
   }
   function dropSession() {
     stopTimers();
@@ -295,18 +297,33 @@ export function createLightsDirector({
   function startTimers(host) {
     stopTimers();
     pumpTimer = setIntervalImpl(pushNow, Math.round(1000 / fps));
-    renewTimer = setIntervalImpl(() => {
-      const token = current;
-      const first = token && patternDelivery(token);
+    const token = current;
+    const renew = () => {
+      if (!token || token !== current || token.stopping) return;
+      renewTimer = setTimeoutImpl(renew, permissionRenewMs);
+      const startedAt = now();
+      // A late reply can be retried only for the same foreground editor
+      // that was delivering frames when this renewal started.
+      const screen = frontScreen;
+      const first = token && patternDelivery(token, screen);
       const renewalCurrent = first?.delivered && (link => {
         if (token !== current || token.cardId !== link.card?.id || token.bootId !== link.validatedBootId
           || token.projectId !== link.readiness?.projectId || visibility?.isHidden()) return false;
-        const latest = patternDelivery(token);
+        const latest = patternDelivery(token, screen);
         return latest?.delivered && latest.stream === first.stream && latest.ackAt > first.ackAt;
       });
-      void Promise.resolve().then(() => token === current && !token?.stopping && ensurePermission(host, { renewalCurrent }))
-        .then(() => { if (token === current) permissionAt.set(host, now()); }).catch(() => {});
-    }, permissionRenewMs);
+      void Promise.resolve().then(() => {
+        if (token !== current || token.stopping || !permissionCurrent(host)) return false;
+        return ensurePermission(host, { renewalCurrent, expectedCardId: token.cardId, expectedBootId: token.bootId });
+      }).then(granted => {
+        if (token === current && !token.stopping && granted !== false) permissionAt.set(host, startedAt);
+      }).catch(() => {});
+    };
+    // A drawing pause can restart the pump on a grant nearly 30 seconds
+    // old. Count its age toward the first 40 s interval, or the one-minute
+    // grant can expire first. Never replay missed intervals after a delay.
+    const age = permissionAt.has(host) ? Math.max(0, now() - permissionAt.get(host)) : 0;
+    renewTimer = setTimeoutImpl(renew, Math.max(0, permissionRenewMs - age));
   }
   function cancelGrace() {
     if (graceTimer !== null) { clearTimeoutImpl(graceTimer); graceTimer = null; }
@@ -381,6 +398,9 @@ export function createLightsDirector({
         });
         break;
       case 'error':
+        // Leave a reason on this exact, retired stream for its quiet timer.
+        // Never infer a permission loss from a late frame or a network error.
+        if (next.permissionRefused === true && token.delivery?.turn === turn) token.delivery.permissionLost = true;
         dropSession();
         fail(next.error || new Error('The card did not take the live frames'), next.restored ?? null, next.permissionRefused === true);
         break;
@@ -682,7 +702,7 @@ export function createLightsDirector({
   }
 
   // A delay can pause the active editor's quiet save only while its own
-  // picture is on the same live stream. Permission renewal is Patterns-only.
+  // picture is on the same live stream. Callers without a screen require Patterns.
   function patternDelivery({ host, cardId, bootId, projectId, controllerGeneration }, screen = 'pattern') {
     const driver = claims.get(snapshot.driver);
     if (!cardId || !bootId || !projectId || !Number.isSafeInteger(controllerGeneration)

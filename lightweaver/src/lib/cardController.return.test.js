@@ -14,6 +14,9 @@ test('reopening the first saved layout just before its idle expiry permits only 
   const at = ms => t.mock.timers.tick(ms - Date.now());
   const values = new Map();
   let waitForLock = 0;
+  let held = false;
+  let requests = 0;
+  let interruption;
   const win = globalThis.window;
   const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   globalThis.window = { localStorage: {
@@ -23,7 +26,20 @@ test('reopening the first saved layout just before its idle expiry permits only 
     request: async (key, options, grant) => {
       // Chrome delivered the lock 15ms after the original request.
       if (Date.now() === 3696) at(3711);
-      if (waitForLock) t.mock.timers.setTime(Date.now() + waitForLock);
+      if (waitForLock) {
+        assert.equal(options.ifAvailable, true);
+        requests++;
+        if (held) return grant(null);
+        held = true;
+        try {
+          // Browser lock callbacks run after both the tile handler and the
+          // editor's save effect have had a chance to request this grant.
+          await Promise.resolve();
+          if (interruption === 'rejected') throw new Error('Unavailable');
+          t.mock.timers.setTime(Date.now() + waitForLock);
+          return await grant(interruption === 'contested' ? null : {});
+        } finally { held = false; }
+      }
       return grant({});
     },
   } } });
@@ -86,7 +102,8 @@ test('reopening the first saved layout just before its idle expiry permits only 
   const generation = getCardController(id).generation;
   let live = { ...tree, expectedCard: tree.card, validatedBootId: tree.readiness.bootId };
   t.mock.method(getSharedCardLink(), 'getState', () => live);
-  t.mock.method(getLightsDirector(), 'getFrontScreen', () => 'layout');
+  let screen = 'layout';
+  t.mock.method(getLightsDirector(), 'getFrontScreen', () => screen);
   selectCardController(mandala);
   at(26432);
   at(31432);
@@ -113,13 +130,13 @@ test('reopening the first saved layout just before its idle expiry permits only 
   const doc = globalThis.document;
   const handlers = {};
   globalThis.document = { addEventListener(type, fn) { handlers[type] = fn; }, removeEventListener() {} };
-  const unregister = registerEditorInput('layout');
+  let unregister = registerEditorInput(screen);
   t.after(() => {
     unregister();
     if (doc === undefined) delete globalThis.document;
     else globalThis.document = doc;
   });
-  const click = () => handlers.click({ isTrusted: true, target: { closest: () => ({ dataset: { roomPane: 'layout' } }) } });
+  const click = () => handlers.click({ isTrusted: true, target: { closest: () => ({ dataset: { roomPane: screen } }) } });
   const verified = live;
   for (const change of [{ activity: 'pending' }, { cardBlank: true }, { validatedBootId: undefined }, { missedPings: 1 }]) {
     live = { ...verified, ...change };
@@ -151,4 +168,84 @@ test('reopening the first saved layout just before its idle expiry permits only 
   assert.equal(renewed, next + 2, 'the same press acquired one fresh grant');
   assert.equal(getCardController(id).generation, renewed);
   assert.equal(canControlCard(tree), true);
+
+  // One Ocean click on a returned piece made three requests before Chrome
+  // granted the first lock. Preview and useKeepOnPiece need the same grant.
+  unregister();
+  screen = 'pattern';
+  unregister = registerEditorInput(screen);
+  let inputTime = 0;
+  t.mock.method(performance, 'now', () => inputTime);
+  const cases = ['renew', 'reclaim', 'contested', 'rejected', 'later press', 'superseded', 'hidden',
+    'visibility', 'stale', 'boot', 'picker', 'project', 'other card', 'switch back', 'other owner',
+    'new generation', 'no locks after expiry'];
+  for (const [index, change] of cases.entries()) {
+    const target = link('lw-123456789' + String(index).padStart(3, '0'), tree.host, 'tree');
+    const cardId = target.card.id;
+    waitForLock = 0;
+    const savedAt = Date.now();
+    selectCardController(target);
+    assert.ok((await requestCardControl(target, { screen: 'Wiring', save: true })).ok);
+    const before = getCardController(cardId).generation;
+    selectCardController(mandala);
+    at(savedAt + 5000);
+    at(savedAt + 10000);
+    at(savedAt + 13000);
+    selectCardController(target);
+    at(savedAt + 14900);
+    live = { ...target, expectedCard: target.card, validatedBootId: target.readiness.bootId };
+    assert.equal(getCardController(cardId).reason, 'save');
+    interruption = change;
+    waitForLock = change === 'reclaim' ? 125 : 25;
+    requests = 0;
+    click();
+    const locks = navigator.locks;
+    const request = locks.request;
+    if (change === 'no locks after expiry') {
+      // Legacy clients can renew without Web Locks before the deadline,
+      // but a queued timer must never let them reclaim an expired grant.
+      delete locks.request;
+      t.mock.timers.setTime(savedAt + 15001);
+    }
+    const previewRequest = claimEditor(cardId, 'tree', screen);
+    if (change === 'later press') click();
+    if (change === 'picker') live = { ...live, expectedCard: { id: cardId, pickerSelectionId: 'different' } };
+    const followRequest = claimEditor(cardId, 'tree', screen);
+    const saveRequest = claimEditor(cardId, 'tree', screen);
+    if (change === 'superseded') click();
+    if (change === 'hidden') document.hidden = true;
+    if (change === 'visibility') handlers.visibilitychange();
+    if (change === 'stale') inputTime += 1800;
+    if (change === 'boot') live = { ...live, validatedBootId: 'new' };
+    if (change === 'project') live = { ...live, readiness: { ...live.readiness, projectId: 'another' } };
+    if (change === 'other card') live = mandala;
+    if (change === 'switch back') { selectCardController(mandala); selectCardController(target); }
+    if (change === 'other owner' || change === 'new generation') {
+      const key = 'lw_card_controller_v1:' + cardId;
+      const saved = JSON.parse(values.get(key));
+      if (change === 'other owner') saved.owner = 'rival';
+      else saved.generation++;
+      values.set(key, JSON.stringify(saved));
+    }
+    const [preview, follow, save] = await Promise.all([previewRequest, followRequest, saveRequest]);
+    document.hidden = false;
+    locks.request = request;
+    if (!['renew', 'reclaim'].includes(change)) {
+      assert.deepEqual([preview, follow, save], [null, null, null], change);
+      assert.notEqual(getCardController(cardId).reason, 'tap', change);
+      if (change === 'contested') {
+        interruption = null;
+        click();
+        assert.equal(await claimEditor(cardId, 'tree', screen), before, 'the next press tries again');
+        assert.equal(requests, 2);
+      }
+      continue;
+    }
+    assert.equal(preview, before + (change === 'reclaim' ? 2 : 0));
+    assert.equal(follow, preview, 'the same edit must keep following');
+    assert.equal(save, preview, 'the same edit must arm the quiet save');
+    assert.equal(requests, 1);
+    assert.equal(getCardController(cardId).reason, 'tap');
+    assert.equal(canControlCard(target), true);
+  }
 });

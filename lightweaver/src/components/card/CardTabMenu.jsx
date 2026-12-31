@@ -40,7 +40,7 @@ function confirmPut(tab, item) {
   return { kind: 'confirm', item, expectedProject, empty: tab.empty, piece: tab.piece, confirmed: tab.saved?.confirmed };
 }
 
-export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, connected, surface, onSurface, autoOpened, updateReady, releaseBuild, actions, firstStep = '', notice = '' }) {
+export function CardTabMenu({ id, tab, live, editingNote, anchorRef, onClose, statusWord, connected, surface, onSurface, autoOpened, updateReady, releaseBuild, actions, firstStep = '', notice = '' }) {
   const popRef = useRef(null);
   const { projectId, projectName, layoutHasLights } = useProject();
   const cloud = useOptionalCloudLibrary();
@@ -225,7 +225,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
             {tab.piece && <strong>{tab.piece}</strong>}
             {tab.linkedOnly && <p>Linked in Studio. Studio has not verified what this card plays.</p>}
             {link ? <p>{link.line}</p> : !tab.piece ? <p>{tab.empty ? 'Nothing is on this card yet.' : 'Studio has not read this card yet.'}</p> : null}
-            {isEdited && <p>You are editing it.</p>}
+            {isEdited && editingNote && <p>{editingNote}</p>}
             {playing && <p>Playing {playing} now</p>}
           </div>
         </div>

@@ -266,6 +266,58 @@ async function playingPreview(page: Page, mode: 'forge' | 'built-in' | 'custom s
   return { count, expectRecovery, expectStop };
 }
 
+test('a playing Forge and Ocean preview recovers after two attached stalls and stops on a third', async ({ page }) => {
+  await page.evaluate(async () => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { PatternPreview } = await import('/src/v3/PatternPreview.jsx');
+    const { cardBankPreviewId } = await import('/src/lib/cardBankPatterns.js');
+    const patternId = cardBankPreviewId('forge');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;width:540px;height:380px';
+    document.body.replaceChildren(host);
+    const strips = Array.from({ length: 12 }, (_, i) => {
+      const size = i ? 46 : 47;
+      return { id: 'strip' + i, patternId: i < 3 ? 'ocean' : patternId,
+        pts: Array.from({ length: size }, (_, x) => ({ x, y: i, p: x / (size - 1) })) };
+    });
+    let starts = 0, frames = 0, stalls = 0;
+    // Drop only completed frame replies. Real iframe, real timers, same
+    // visible owner and unchanged sources, including the output override.
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        this.port1.addEventListener('message', event => {
+          if (event.data?.ready === true) host.dataset.starts = String(++starts);
+          if (event.data?.pixels?.length !== 553 * 3 || frames < 4 || stalls >= 3) return;
+          if (stalls === 2 && frames < 10) return;
+          host.dataset.held = String(++stalls);
+          event.stopImmediatePropagation();
+        });
+      }
+    };
+    const root = (client.createRoot || client.default.createRoot)(host);
+    root.render(React.createElement(PatternPreview, {
+      patternId, playing: true, carved: true, previewOwner: {}, strips,
+      onFrame: (pixels: unknown[]) => {
+        if (pixels.length === 553) host.dataset.frames = String(++frames);
+      },
+      onPreviewError: (error: any) => {
+        if (error?.waiting) host.dataset.waitingAt = String(frames);
+        if (!error && frames > 4) host.dataset.resumed = 'yes';
+      },
+    }));
+  });
+  const host = page.locator('[data-frames]');
+  await expect(host).toHaveAttribute('data-waiting-at', '4');
+  await expect(host).toHaveAttribute('data-resumed', 'yes');
+  await expect(host).toHaveAttribute('data-held', '3');
+  await expect(page.getByRole('status')).toContainText('Frame timeout (renderer attached).');
+  await expect(host).toHaveAttribute('data-frames', '10');
+  await expect(host).toHaveAttribute('data-starts', '3');
+  await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
+});
+
 test('Forge keeps playing after one isolated renderer disappears mid-show', async ({ page }, testInfo) => {
   const preview = await playingPreview(page, 'forge');
   await preview.expectRecovery();

@@ -12,12 +12,14 @@ import { LOAD_VERSION_ROUTE } from '../lib/artworkSend.js';
 import { cardIdAtHand, disconnectCardLink, getCardLinkState, isCardLinkConnected, projectAfterLayoutBackup } from '../lib/cardLink.js';
 import { pendingLayoutBackup } from '../lib/installedLayoutBackup.js';
 import { canFollowPickerCopy } from '../lib/cardPickup.js';
+import { departingTabPickup } from '../lib/cardTabRecovery.js';
 import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { interruptedStatusRead, probeCardTransport, probeKnownStation } from '../lib/cardTransport.js';
 import { suspendLights } from '../lib/lightsHold.js';
+import { guardSwitchedEditor } from '../lib/installedLook.js';
 import { savedPiece } from '../lib/cardMemory.js';
 import { replacementTarget } from '../lib/cardSearchStatus.js';
 import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
@@ -326,8 +328,13 @@ export function useFoundCard() {
     };
   }, [cardActions, starter]);
 
+  const tabPickups = useRef(new Map());
   const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
+    const previous = preferInstalled && getCardLinkState();
+    const from = previous && lifecycle();
+    const leaving = previous && !cloud?.activeRemoteProject
+      && departingTabPickup(previous, project, from, listProjectLibraryRecords);
     // Find and the tab poll independently. Pin the project the person
     // pressed in Find, including its revision, before changing the link.
     const expectedProject = foundProject && card.projectId ? card : undefined;
@@ -338,11 +345,20 @@ export function useFoundCard() {
       const starterCurrent = starter ? guardStarterPickup(selected, lifecycle, () => true) : undefined;
       let message = '';
       const report = value => { if (value?.message) message = value.message; };
-      const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled });
+      const current = lifecycle();
+      const unedited = leaving && from.generation === current.generation && from.editedRevision === current.editedRevision;
+      const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.current.get(card.id);
+      const checkEditor = guardSwitchedEditor(selected, readProjectLifecycle);
+      const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior });
+      if (result?.ok) checkEditor();
+      if (result?.ok && previous?.card?.id) {
+        tabPickups.current.delete(previous.card.id);
+        if (unedited) tabPickups.current.set(previous.card.id, leaving);
+      }
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
     }, { expectedProject, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cards, openCardProject, starter]);
+  }, [cards, openCardProject, starter, project, cloud?.activeRemoteProject]);
 
   // Choosing a replacement moves the same link as opening a card. Keep both
   // the switch lock and rollback until the backup, save and read have finished.

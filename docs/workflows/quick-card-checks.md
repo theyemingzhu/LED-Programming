@@ -1,5 +1,8 @@
 # Checking a card repair
 
+Use the [two-artwork release plan](card-reliability.md) to match an engineering
+check to the original worker action and its required real-card evidence.
+
 Start with the action that went wrong. Record the first result, make the
 smallest change that addresses its cause, and repeat the same action. Keep
 a failed first attempt on the record even after the repair succeeds.
@@ -58,16 +61,18 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `guest` | A Guest opens the other piece’s offline copy and switches back | Patterns, both autosaves and both local library entries keep their own names, light counts and card identity after reload. |
 | `lookup` | The default name is slow to answer | Entering an ID works immediately. A late reply cannot select another card. |
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
+| `mixed` | Forge and Ocean stop during playback | Withhold two replies from the attached renderer. A fresh picture must resume. A third immediate stall must stop with the cause shown. |
 | `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |
 | `viewer` | Another window opens Layout while a change is pending | Changing screens in the editor still saves exactly once. The viewing window writes nothing. |
 | `reinstall` | A factory write finishes before USB disappears | On reload show the completed write. Verify the same blank card on Wi-Fi, then restore once. No repeated erase or Wi-Fi submission. |
 | `addresses` | A worker has a stale address and an ID-only record | Find the first card via its artwork and the other via its default name. Check both full IDs before playing separately and together. |
 | `startup` | Guest returns to a stale draft after switching | Reopen the installed pattern and wiring. Keep the other draft. |
+| `copies` | A card tab opens a same-name draft after a verified read | With three browser copies and a conflicting online drawing, switch away and back. Match playback, wiring, installation and both local saves. Preserve the other copies. Expect no frames or writes. |
 | `restart` | A delayed restart collides with the editor connection | Recover once on the verified new boot. Stop if another editor has taken control. |
 | `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
 | `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
 | `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
-| `parallel` | Several of these paths changed | Run all twenty-three checks in up to three workers. The normal guard blocks local card traffic. |
+| `parallel` | Several of these paths changed | Run all twenty-four checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import base from '../playwright.config';
 import { quickCases } from '../../scripts/lightweaver-feedback.mjs';
@@ -7,6 +8,8 @@ import { quickCases } from '../../scripts/lightweaver-feedback.mjs';
 export default defineConfig({
   ...base,
   testDir: '.',
+  // The config lives under tests/. Vite needs Studio's root and plugins.
+  webServer: { ...base.webServer, cwd: fileURLToPath(new URL('..', import.meta.url)) },
   // An unfiltered config inspection must never collect the Node tests that
   // themselves launch Playwright to list every browser configuration.
   testMatch: [...new Set(Array.from(quickCases.values(), ([file]) => file + '.spec.ts'))],

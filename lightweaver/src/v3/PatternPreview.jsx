@@ -731,7 +731,8 @@ export function PatternPreview({
           // Existing externally provided render adapters retain their public
           // contract. They are a separate migration, never a failure fallback.
           paint(null);
-        } else if (!busy && !document.hidden && failedGeneration !== generationRef.current) {
+        } else if (!busy && !document.hidden && failedGeneration !== generationRef.current
+          && recovery.readyToSample(generationRef.current)) {
           busy = true;
           const generation = generationRef.current;
           const visibleAtRequest = visibility;
@@ -761,16 +762,15 @@ export function PatternPreview({
             recovery.painted(generation, p.previewOwner, look);
           }).catch(error => {
             if (!alive || generation !== generationRef.current) return;
-            // A timed-out worker is already gone. Always resample at the next
-            // animation tick, including when switching to fixed stock math.
-            if (recovery.takeRetry(generation, error, look, {
+            // A timed-out worker is already gone. Sample at the next eligible
+            // tick, keeping the waiting state until a fresh frame paints.
+            const context = {
               owner: p.previewOwner, currentOwner: propsRef.current.previewOwner,
               hidden: document.hidden || visibility !== visibleAtRequest,
-            })) return;
+            };
+            if (recovery.takeRetry(generation, error, look, context)) return;
             failedGeneration = generation;
-            setPreviewError(error?.message?.includes('deadline')
-              ? 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser.'
-              : `Pattern preview stopped: ${String(error?.message || 'rendering failed').slice(0, 160)}`);
+            setPreviewError(recovery.stopMessage(generation, error, context));
           }).finally(() => { busy = false; });
         }
       }

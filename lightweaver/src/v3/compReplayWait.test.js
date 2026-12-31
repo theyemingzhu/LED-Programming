@@ -9,6 +9,7 @@ import { useFollowStopped } from '../components/layout/hooks/useFollowStopped.js
 import { useFollowRetry } from '../components/layout/hooks/useFollowRetry.js';
 import { captureCompPress, compReplayKey } from './compReplay.js';
 import { editorLeads } from '../lib/editorControl.js';
+import { guardSwitchedEditor, resumeEditor, useEditorPaused } from '../lib/installedLook.js';
 import { selectedTestTarget, testGrantLoss, testGrantMatches, testTarget } from '../lib/lightTestSession.js';
 import { followOf, getFollow, usePublishFollow } from '../lib/followState.js';
 import { lightsHeld, suspendLights } from '../lib/lightsHold.js';
@@ -24,7 +25,7 @@ function load(path, names, imports) {
   return Function(...Object.keys(bindings), '"use strict";\n' + body + '\nreturn {' + names + '};')(...Object.values(bindings));
 }
 
-async function playing(t, { passive = false } = {}) {
+async function playing(t, { passive = false, replacement = false } = {}) {
   // CompCardPreview returns null. It never draws or needs a real document.
   const document = { nodeType: 9, addEventListener() {}, removeEventListener() {} };
   const previous = [globalThis.window, globalThis.document, globalThis.IS_REACT_ACT_ENVIRONMENT];
@@ -70,7 +71,7 @@ async function playing(t, { passive = false } = {}) {
       beginToolPlayback: (target, source) => beginToolPlayback(target, source, request, owned, control),
     });
   const { CompCardPreview } = load('./CompCardPreview.jsx', 'CompCardPreview', {
-    ...common, ...stream, useEditorPaused: () => false, useFollowPower: () => '', useFollowRetry, useFollowStopped,
+    ...common, ...stream, useEditorPaused, useFollowPower: () => '', useFollowRetry, useFollowStopped,
     compFrameReader: () => pixels => pixels, wiringGuardFor, lightsHeld, followOf, usePublishFollow,
     liveStreamProblem, lightsStateOf, compReplayKey,
     captureCompPress: (event, options) => captureCompPress(event, options, () => ({ link, paired, control: control() })),
@@ -81,6 +82,15 @@ async function playing(t, { passive = false } = {}) {
   const render = previewError => act(async () => {
     root.render(React.createElement(CompCardPreview, { ...props, previewError }));
   });
+  if (replacement) {
+    state.control = { state: 'owned', reason: 'take', generation: 4 };
+    state.lifecycle = { generation: 1 };
+    const check = guardSwitchedEditor(link, () => state.lifecycle, control);
+    state.lifecycle = { generation: 2, editedRevision: 0 };
+    check();
+    state.edit = () => resumeEditor(id, projectId);
+    t.after(state.edit);
+  }
   await render(null);
   assert.equal(state.requests, 0);
   if (passive) return { state, render };
@@ -101,6 +111,20 @@ async function playing(t, { passive = false } = {}) {
   };
   return { state, pause, fresh, render, unmount };
 }
+
+test('an owned replacement makes no passive frame claim before the next edit', async t => {
+  const { state, render } = await playing(t, { passive: true, replacement: true });
+  for (const error of [null, { waiting: true }, null]) {
+    assert.equal(state.claim, null);
+    await render(error);
+  }
+  assert.equal(state.claim, null);
+  assert.equal(getFollow().state, 'paused');
+  await act(async () => state.edit());
+  assert.equal(state.claim.getFrame(), 'first');
+  assert.equal(state.claim.validate(), true);
+  assert.equal(state.requests, 0, 'the switch and the edit take no new grant');
+});
 
 test('an unowned draft remains a viewer during local renderer delays', async t => {
   const { state, render } = await playing(t, { passive: true });

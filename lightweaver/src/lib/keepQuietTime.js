@@ -29,7 +29,7 @@ export function quietTimerReason(previous, next, state, due, delivery) {
   if (!next) {
     if (state === 'reconnecting' && previous?.stream && previous.stream === delivery?.stream
       && delivery.delivered === false && delivery.ageMs > MAX_FRAME_GAP_MS) return 'frame-limit';
-    if (previous && state === 'reconnecting') return 'stream-reset';
+    if (previous && state === 'reconnecting') return previous.stream?.permissionLost ? 'preview-permission' : 'stream-reset';
     return due ? 'no-deadline' : previous ? 'timer-ended' : '';
   }
   if (previous === next) return '';

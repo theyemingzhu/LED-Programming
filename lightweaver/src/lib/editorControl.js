@@ -126,7 +126,20 @@ export async function claimEditor(cardId, projectId, screen) {
   const currentEdit = before.state === 'owned' && before.localOnly && hasEditorInput(cardId, projectId, screen)
     ? currentEditorPress(link, cardId, projectId, screen) : null;
   if (!owned && !currentEdit && !['free', 'checking'].includes(before.state)) return null;
-  const result = await requestCardControl(link, { screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true, currentEdit });
+  // Preview and quiet save can ask for the same browser lock on one press.
+  // Share just the pending request. Each caller must still verify its own
+  // card, route and controller generation before using the result.
+  const press = currentEdit?.() ? gesture : null;
+  const pending = gesture?.claim;
+  if (pending && (!press || pending.generation !== before.generation || !pending.current())) return null;
+  const request = pending?.request || requestCardControl(link, {
+    screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true, currentEdit,
+  });
+  if (press && !pending) press.claim = { generation: before.generation, current: currentEdit, request };
+  let result;
+  try { result = await request; }
+  finally { if (press && !pending) delete press.claim; }
+  if (press && !currentEdit()) return null;
   const granted = getCardController(cardId);
   const now = getCardLinkState();
   return result?.ok && (granted.reason === 'tap' || (owned && before.reason === 'take' && granted.reason === 'take'))

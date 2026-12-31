@@ -15,7 +15,7 @@ import { cardPickupKey, noteOpenedPickerCopy, projectFromCardParts, recoveredPro
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { createProjectLibraryRecord, listProjectLibraryRecords, saveProjectLibraryRecord } from '../lib/projectStorage.js';
-import { verifiedTabRecovery } from '../lib/cardTabRecovery.js';
+import { returningTabPickup, verifiedTabRecovery } from '../lib/cardTabRecovery.js';
 import { createProjectId } from '../lib/projectModel.js';
 import { ARTWORK_READONLY_KIND } from '../lib/artworkSend.js';
 import { cardCopyOrigin, cardPartialOrigin } from '../lib/projectCopyLabel.js';
@@ -105,7 +105,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false, prior } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -202,6 +202,8 @@ export function useOpenCardProject() {
       recordInstallation(replacement, status, readiness, pickup);
       return { ok: true };
     };
+    const returning = prior && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy && !cloudId && !rebuild
+      ? returningTabPickup(getCardLinkState, prior, listProjectLibraryRecords) : null;
     // The card's offline layout copy: strips and wiring, no artwork.
     const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
@@ -216,9 +218,9 @@ export function useOpenCardProject() {
         || found.project.id !== found.projectId || (selected.readiness.projectHead && found.head !== selected.readiness.projectHead)))) {
         return { ok: false, reason: 'card-project-mismatch' };
       }
-      const recovery = !tabCurrent && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
+      const recovery = returning || (!tabCurrent && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
         ? await verifiedTabRecovery({ link: selected, backup: found, records: listProjectLibraryRecords,
-          inspect: cardActions.adoptCardProject, current }) : null;
+          inspect: cardActions.adoptCardProject, current }) : null);
       const canApply = () => current() && (!recovery || recovery.unchanged());
       if (!canApply()) return { ok: false, reason: 'card-project-mismatch' };
       // Saving an empty starter would turn it into a library project and
@@ -258,6 +260,7 @@ export function useOpenCardProject() {
       }
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };
+    if (returning) return openBackup(returning);
     if (useBackup) return openBackup(backup || await readCardBackupOnce(getCardLinkState()));
     // The library's own project first: it carries the real layout and artwork.
     // Rebuilding straight strips from the card is the fallback, or the explicit

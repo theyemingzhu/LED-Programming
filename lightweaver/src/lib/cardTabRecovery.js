@@ -1,9 +1,10 @@
-import { cardProjectConfig } from './cardProjectResolver.js';
+import { cardProjectConfig, cardProjectFingerprintVariants, sameCardProjectEvidence } from './cardProjectResolver.js';
 import { matchingPickupRecords, recoveredProjectFromCardParts } from './cardPickup.js';
 import { LAYOUT_BACKUP_KIND } from './cardLayoutBackup.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
 import { isCardLinkConnected } from './cardConnectionFlow.js';
-import { readKeepOwed } from './keepOnPiece.js';
+import { cardHoldsDesign, readKeepOwed } from './keepOnPiece.js';
+import { currentInstallation } from './projectLifecycle.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 
 function compiled(project, status) {
@@ -43,18 +44,56 @@ function provesReadback(read, expected, record, saved) {
     [{ ...record, project: withStarterDefaults(record.project) }]).length === 1;
 }
 
+function readyForRecovery(link) {
+  const status = link?.readiness;
+  const cardId = link?.card?.id;
+  return Boolean(isCardLinkConnected(link) && cardId && status?.cardId === cardId && status.bootId
+    && link.validatedBootId === status.bootId && status.knownGoodProject && status.commandReady
+    && status.outputReady && !status.provisionalSetup && !status.safeMode && !wifiJoinPending(status.wifi)
+    && !status.productionJobId && !status.productionJobDigest && Number.isSafeInteger(status.projectRevision)
+    && status.projectRevision >= 0 && /^[a-f0-9]{16,64}$/.test(status.projectFingerprint || '')
+    && status.projectId && typeof status.projectHead === 'string');
+}
+
+// A reconstructed project has two fingerprints. Keep the verified pair
+// only for this window's deliberate tab switch, never as a save destination.
+export function departingTabPickup(link, project, lifecycle, records) {
+  const status = link?.readiness;
+  const installation = currentInstallation(lifecycle);
+  if (project?.origin?.kind !== 'card-partial' || lifecycle?.editedRevision !== 0 || !readyForRecovery(link)
+    || project.layout?.svgText || project.layout?.layers?.length || link.requiresStableRevalidation || link.missedPings
+    || project.origin.cardId !== status.cardId || project.cardBinding?.cardId !== status.cardId
+    || project.cardBinding.projectRevision !== status.projectRevision || readKeepOwed().includes(project.id)
+    || !cardHoldsDesign({ installation, readiness: status, cardId: status.cardId, projectId: project.id })
+    || !cardProjectFingerprintVariants(project, status.capabilities).includes(installation.studioFingerprint)) return null;
+  // Compare startup defaults only on departure. Pin the actual saved
+  // document, including its identity, for strict rechecks on return.
+  const [record] = matchingPickupRecords(project, records(), { leaving: true });
+  if (!record?.id) return null;
+  const { cardId, bootId, buildId, firmwareVersion, projectId, projectRevision, projectFingerprint, projectHead } = status;
+  return { record, status: { cardId, bootId, buildId, firmwareVersion, projectId, projectRevision, projectFingerprint, projectHead } };
+}
+
+export function returningTabPickup(readLink, { status, record }, records) {
+  const unchanged = opened => {
+    const link = readLink();
+    const live = link?.readiness;
+    return readyForRecovery(link) && !link.requiresStableRevalidation && !link.missedPings
+      && sameCardProjectEvidence(status, live) && live.bootId === status.bootId && live.projectHead === status.projectHead
+      && !readKeepOwed().includes(status.projectId)
+      && sameProjectLibraryRecordSnapshot(record, records().find(row => row.id === record.id))
+      && (!opened || matchingPickupRecords(opened, [record]).length === 1);
+  };
+  return unchanged() ? { project: record.project, projectId: status.projectId, head: status.projectHead, unchanged } : null;
+}
+
 // A playback save can succeed while the independent layout store retains
 // its old head. Only a deliberate tab switch can prefer a known recovery.
 // Never pick the most recent draft or treat a shared project ID as proof.
 export async function verifiedTabRecovery({ link, backup, records, inspect, current }) {
   const status = link.readiness;
   const cardId = link.card?.id;
-  if (!isCardLinkConnected(link) || !cardId || status?.cardId !== cardId || !status.bootId
-    || link.validatedBootId !== status.bootId || !status.knownGoodProject || !status.commandReady
-    || !status.outputReady || status.provisionalSetup || status.safeMode || wifiJoinPending(status.wifi)
-    || status.productionJobId || status.productionJobDigest || !Number.isSafeInteger(status.projectRevision)
-    || status.projectRevision < 0 || !/^[a-f0-9]{16,64}$/.test(status.projectFingerprint || '')
-    || !status.projectId || !status.projectHead || backup.head !== status.projectHead
+  if (!readyForRecovery(link) || !status.projectHead || backup.head !== status.projectHead
     || backup.projectId !== status.projectId || backup.project?.id !== status.projectId
     || backup.project.backup?.kind !== LAYOUT_BACKUP_KIND) return null;
 

@@ -1,34 +1,44 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { isLoopbackHost } from './harness/networkGuard';
+
+// This fixture serves a production Studio build from trusted loopback.
+// The application must register and activate its own worker on first visit.
+// Count actual documents so an unexpected startup reload cannot pass as a
+// successful initial registration. Hash-only screen changes do not count.
+async function installStudio(page: Page) {
+  await page.route(url => !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
+  let documents = 0;
+  page.on('domcontentloaded', () => { if (page.url() !== 'about:blank') documents++; });
+  const first = await page.goto('/');
+  expect(first?.ok()).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const worker = navigator.serviceWorker.controller;
+    return worker?.state === 'activated' ? new URL(worker.scriptURL).pathname : null;
+  }), { timeout: 15_000, message: 'Studio activates its own offline worker' }).toBe('/sw.js');
+  expect(documents, 'First visit must finish without automatic reload').toBe(1);
+  const online = await page.reload();
+  expect(online?.fromServiceWorker(), 'Installed worker must control the online reload').toBe(true);
+  expect(documents).toBe(2);
+  return () => expect(documents, 'One new offline document, without a recovery reload').toBe(3);
+}
 
 test('simulated installed browser cold-reloads the complete Studio with the network offline', async ({ page, context }) => {
-  await page.goto('/');
-  await expect.poll(() => page.evaluate(() => fetch('/sw.js', { cache: 'no-store' }).then(response => response.status))).toBe(200);
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
-    await navigator.serviceWorker.ready;
-  });
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller != null)).toBe(true);
+  const checkOfflineStart = await installStudio(page);
 
   await context.setOffline(true);
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  const offline = await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(offline?.fromServiceWorker()).toBe(true);
   await expect(page.locator('#root')).not.toBeEmpty();
   await expect(page.locator('body')).toContainText(/Lightweaver|Project|Patterns/i);
+  checkOfflineStart();
 });
 
-// C2 — a card-local Studio tab that already has a project saved (the normal
-// state of the deployed card page's own tab, not a fresh visit) must keep
-// working offline instead of restarting onboarding. `lw_autosave_v3` is the
-// exact key/shape ProjectContext.jsx reads at boot (see the 'other-project-
-// open' fixture in journey-continuity.spec.ts, same shape here). The bare
-// root's own bootstrap (studioRoute.js FIRST_RUN_CARD_SECTION) always forces
-// `#screen=card&section=setup` on an empty hash regardless of whether a
-// project already exists — a separate, pre-existing routing question outside
-// this ticket — so this reaches the working screen the way a returning
-// owner's bookmarked/cached tab actually does: with a hash already in the
-// URL.
+// A returning worker must get their saved project after an offline browser
+// start. Supply the original only once. A reload must read Studio's copy.
 test('offline entry with a project already saved keeps controls usable and does not restart setup', async ({ page, context }) => {
   await page.addInitScript(() => {
+    if (window.top !== window || location.protocol !== 'http:' || sessionStorage.getItem('offline-fixture')) return;
+    sessionStorage.setItem('offline-fixture', 'seeded');
     // `strip.pixels` must be the per-pixel geometry array (src/lib/stripPixels.js,
     // src/lib/previewVisuals.js), not the numeric count — journey-continuity.spec.ts's
     // 'other-project-open' fixture gets away with `pixels: 60` because it only
@@ -45,17 +55,14 @@ test('offline entry with a project already saved keeps controls usable and does 
     }));
   });
 
-  await page.goto('/');
-  await expect.poll(() => page.evaluate(() => fetch('/sw.js', { cache: 'no-store' }).then(response => response.status))).toBe(200);
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
-    await navigator.serviceWorker.ready;
-  });
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller != null)).toBe(true);
+  const checkOfflineStart = await installStudio(page);
 
+  // Going directly to the fragment on this page can reuse its live JS.
+  // Leave the document first, then open the bookmarked route offline.
+  await page.goto('about:blank');
   await context.setOffline(true);
-  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const offlineEntry = await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  expect(offlineEntry?.fromServiceWorker(), 'Offline entry must load a new document from the installed worker').toBe(true);
 
   await expect(page.locator('#root')).not.toBeEmpty();
   // No crash to the recovery boundary (app.jsx's screen error boundary).
@@ -70,4 +77,6 @@ test('offline entry with a project already saved keeps controls usable and does 
   const firstTile = page.locator('.pm-cards .pmcard').first();
   await expect(firstTile).toBeVisible();
   await expect(firstTile).toBeEnabled();
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Offline entry project');
+  checkOfflineStart();
 });

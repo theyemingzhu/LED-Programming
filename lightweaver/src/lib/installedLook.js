@@ -6,6 +6,10 @@ import { cardRequiresExactWrites, readPersistedCardIdentity } from './cardIdenti
 import { readCardStatusEnvelope } from './cardPushClient.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { editorLeads } from './editorControl.js';
+import { getCardController } from './cardController.js';
+import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { cardHoldsDesign } from './keepOnPiece.js';
+import { currentInstallation } from './projectLifecycle.js';
 import { getLightsDirector } from './lightsDirector.js';
 
 // Layout and Patterns share this decision, even when one of them unmounts.
@@ -34,21 +38,45 @@ export function resumeEditor(cardId, projectId) {
   if (editorPaused(cardId, projectId)) changePause(cardId, null);
 }
 
+function parkPreview({ cardId, projectId, generation }, controlFor, applies = () => true) {
+  const current = () => {
+    const control = controlFor(cardId);
+    return control.generation === generation && editorLeads(control) && applies();
+  };
+  if (!current()) return false;
+  if (!editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
+  return true;
+}
+
+// A quick return can still own the lights. That grant can follow the same
+// open document or the verified installation, never a different draft that
+// happened to have the same project ID. Check before releasing the switch.
+export function guardSwitchedEditor(link, readLifecycle, controlFor = getCardController) {
+  const readiness = link?.readiness;
+  const cardId = readiness?.cardId;
+  const projectId = installedProjectIdFromCardStatus(readiness);
+  if (!cardId || !projectId) return () => {};
+  const control = controlFor(cardId);
+  const before = readLifecycle().generation;
+  return () => {
+    if (readLifecycle().generation === before || !editorLeads(control)) return;
+    // A later replacement alone cannot release the hold. A matching
+    // receipt can settle after React commits, and retires it for good.
+    let verified = false;
+    parkPreview({ cardId, projectId, generation: control.generation }, controlFor, () => {
+      verified ||= cardHoldsDesign({ installation: currentInstallation(readLifecycle()), readiness, cardId, projectId });
+      return !verified;
+    });
+  };
+}
+
 // An edit to the same open composition on B replaces the picture A was
 // following. A's lease can still be valid on a quick return. Keep its
 // unsaved marker, but don't use that old press for B's picture or save.
 export function supersedeOtherEdits(edits, change, controlFor, previews = []) {
   const shared = entry => entry.cardId !== change.cardId && entry.projectId === change.projectId
     && entry.documentGeneration === change.documentGeneration;
-  function park({ cardId, projectId, generation }) {
-    const current = () => {
-      const control = controlFor(cardId);
-      return control.generation === generation && editorLeads(control);
-    };
-    if (!current()) return false;
-    if (!editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
-    return true;
-  }
+  const park = entry => parkPreview(entry, controlFor);
   for (const edit of edits) {
     if (!shared(edit)) continue;
     edit.superseded = true;

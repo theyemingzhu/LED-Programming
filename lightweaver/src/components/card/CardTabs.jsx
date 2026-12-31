@@ -10,7 +10,8 @@ import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
 import { checkingJoinedPieceId, subscribePieceSetup } from '../../lib/pieceSetup.js';
-import { cardTabWidth, checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
+import { cardTabWidth, checkedCardTab, fitCardTabs, switchTargetKey, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
+import { useProject } from '../../state/ProjectContext.jsx';
 import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -44,7 +45,7 @@ export function liveCardStatus({ lifecycle, surface, savePending = false, connec
   return { word, quiet };
 }
 
-function CardTab({ tab, live, edited, streaming, open, badge, action, switches, switching, onPress, onMenu, tabRef }) {
+function CardTab({ tab, live, edited, editingNote, streaming, open, badge, action, switches, switching, onPress, onMenu, tabRef }) {
   const connected = tab.dot === 'on' || tab.dot === 'problem';
   const word = (action || live?.quiet) && !tab.wifiPending && !tab.restarting ? live.word : tab.status;
   // The paired card on its way back, before the link itself says so.
@@ -53,6 +54,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
   const name = [tab.displayName, tab.linkedOnly ? `Linked to ${tab.piece}` : tab.piece, word].filter(Boolean).join(' · ');
   const pieceStatus = tab.linkedOnly ? ` Linked to ${tab.piece}. Studio has not verified what it plays.`
     : tab.piece ? ` ${tab.piece} is on it.` : tab.empty ? ' Nothing is on it yet.' : '';
+  const editStatus = edited ? editingNote : switches && tab.piece ? `Press to edit ${tab.piece}.` : '';
   const status = tab.isLive && live?.quiet ? { 'data-lifecycle-state': live.state, 'data-needs-save': 'false' } : null;
   const chip = tab.isLive && (connected || live?.tooOld);
   const testId = chip ? 'card-project-chip' : status ? 'card-link-status' : 'card-tab';
@@ -62,7 +64,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
       <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
         data-needs-you={live?.needsYou || undefined} data-following={streaming || undefined}
         aria-label={name} aria-current={edited ? 'true' : undefined} aria-busy={switching || undefined} {...(switches ? null : { 'aria-haspopup': 'dialog', 'aria-expanded': open })}
-        title={`${tab.displayName}: ${word}.${pieceStatus}${edited ? ' You are editing it.' : switches && tab.piece ? ` Press to edit ${tab.piece}.` : ''}`}
+        title={`${tab.displayName}: ${word}.${pieceStatus}${editStatus ? ` ${editStatus}` : ''}`}
         onClick={onPress}>
         {chip && status
           ? <span className="ct-status" role="img" aria-label={name} data-testid="card-link-status" {...status}><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></span>
@@ -136,7 +138,7 @@ function AddMenu({ onFindCard, onNewLayout }) {
 }
 
 export function CardTabs({
-  link, lifecycle, surface, dialogOpen = false, onOpenCardControl, atFirmwareVerification, savePending, connectionOnly,
+  link, lifecycle, session, surface, dialogOpen = false, onOpenCardControl, atFirmwareVerification, savePending, connectionOnly,
   restoring, blackout, onRecoverLights, recoveryPending,
   firmwareStatus, firmwareRelease = null, firmwareBadge = null, summary = {}, onFindCard, actions = {},
 }) {
@@ -151,6 +153,7 @@ export function CardTabs({
   const [width, setWidth] = useState(Infinity);
   const menuId = useId();
   const { openPiece, newLayout } = useFoundCard();
+  const { readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
   const [switchingId, setSwitchingId] = useState('');
   const [waiting, setWaiting] = useState(null);
   const [notice, setNotice] = useState('');
@@ -198,6 +201,11 @@ export function CardTabs({
     && link.readiness?.cardId === live.id && link.readiness.bootId && !link.requiresStableRevalidation;
   const showController = controlTarget || (seen && !switchingCard);
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
+  // The pencil identifies a target by project ID. Only the live session can
+  // confirm that the open copy matches the one installed on that card.
+  const editingNote = !edited || session.draft.relationship === 'none' ? ''
+    : !edited.isLive || !connected || !session.capabilities.draftEdit ? 'You are editing a draft in Studio.'
+    : session.draft.partial ? 'You are editing a partial copy.' : 'You are editing it.';
   const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
   // Share the remaining space before any project titles arrive. A late
@@ -228,18 +236,50 @@ export function CardTabs({
   const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
     && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
   const canWait = tab => tab.firstCheck && actions.manage && connected && !switchingCard && edited?.id !== tab.id;
+  // The press closure still describes the previous editor. Settle the
+  // diagnostic from the committed session without delaying the switch.
+  const reporting = useRef(null);
+  const [opened, setOpened] = useState(null);
+  const cancelReport = useCallback(() => {
+    if (reporting.current) finishCardAction(reporting.current, 'cancelled', { code: 'superseded' });
+    reporting.current = null;
+  }, []);
+  useLayoutEffect(() => cancelReport, [cancelReport]);
+  const beginSwitch = tab => {
+    cancelReport();
+    reporting.current = beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+    return reporting.current;
+  };
+  useEffect(() => {
+    if (!opened || reporting.current !== opened.actionId) return;
+    const current = opened.target === switchTargetKey(getCardLinkState()) && isProjectLifecycleMarkerCurrent(opened.marker);
+    const ready = opened.target === switchTargetKey(link) && session.observation.freshness === 'current';
+    const matches = ready && session.capabilities.draftEdit;
+    // An exact layout can acquire its reverified installation in the
+    // shell's first effect. Allow that commit once, even without a poll.
+    if (current && !matches && !opened.checked) {
+      setOpened({ ...opened, checked: true });
+      return;
+    }
+    reporting.current = null;
+    if (!current || !ready) finishCardAction(opened.actionId, 'cancelled', { code: 'superseded' });
+    else finishCardAction(opened.actionId, matches ? 'ok' : 'draft', {
+      ...opened.details, code: matches ? 'opened' : session.draft.relationship === 'differs' ? 'mismatch' : 'unverified',
+    });
+    setOpened(null);
+  }, [opened, link, session, isProjectLifecycleMarkerCurrent]);
   const press = async (tab, waitingId) => {
     if (switchingId) return;
     const choice = canWait(tab) && waitForCardTab(tab, getCardLinkState());
     if (choice) {
       close(false);
-      const actionId = beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+      const actionId = beginSwitch(tab);
       noteCardAction(actionId, 'waiting', { cardId: tab.id });
       setWaiting({ ...choice, actionId });
       return;
     }
     if (!switches(tab)) { openMenu(tab); return; }
-    const actionId = waitingId ?? beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+    const actionId = waitingId ?? beginSwitch(tab);
     close(false);
     setSwitchingId(tab.id);
     let failure = '';
@@ -247,10 +287,11 @@ export function CardTabs({
       const result = await openPiece(tab.record, { preferInstalled: true });
       const now = getCardLinkState();
       const reading = now.readiness;
-      if (result?.ok && now.card?.id === tab.id && reading?.cardId === tab.id && reading.bootId
-        && reading.bootId === now.validatedBootId && !now.requiresStableRevalidation) {
-        finishCardAction(actionId, 'ok', { code: 'opened', bootId: reading.bootId, projectId: reading.projectId,
-          revision: reading.projectRevision, transport: now.transport });
+      const target = switchTargetKey(now);
+      if (result?.ok && reporting.current === actionId && now.card?.id === tab.id && target) {
+        const { generation, editedRevision } = readProjectLifecycle();
+        setOpened({ actionId, target, marker: { generation, revision: editedRevision },
+          details: { bootId: reading.bootId, projectId: reading.projectId, revision: reading.projectRevision, transport: now.transport } });
       } else if (result?.ok || result?.reason === 'cancelled') {
         finishCardAction(actionId, 'cancelled', { code: 'superseded' });
       } else finishCardAction(actionId, 'failed', { code: result?.reason === 'card-project-mismatch' ? 'mismatch' : 'unavailable' });
@@ -325,7 +366,7 @@ export function CardTabs({
           data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
           {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
           <CardTab tab={checkingWifi && tab.id === joiningId ? { ...tab, dot: 'busy', status: 'Checking Wi-Fi' } : tab}
-            edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
+            edited={pencil === tab.id} editingNote={editingNote} open={openId === tab.id} streaming={tab.isLive && following}
             action={inlineCard && tab.isLive ? control : null}
             live={tab.isLive ? { ...status, state: lifecycle?.state || '', tooOld: summary.tooOld, needsYou: liveMenu.needsYou } : null}
             badge={tab.isLive ? firmwareBadge : updateReady(tab)
@@ -346,7 +387,7 @@ export function CardTabs({
       {/* A state that asks for a press announces itself (CardStatusControl). */}
       {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}
       {open && createPortal(
-        <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
+        <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} editingNote={editingNote} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
           statusWord={open.isLive && status.quiet && !open.wifiPending ? status.word : open.status} surface={surface} onSurface={onOpenCardControl}
           autoOpened={autoOpened} updateReady={updateReady(open)} releaseBuild={release?.buildNumber || firmwareStatus?.releaseBuildNumber || null} actions={actions} connected={open.isLive ? isCardTransportConnected(link) : open.dot === 'on'} />,
         document.body)}

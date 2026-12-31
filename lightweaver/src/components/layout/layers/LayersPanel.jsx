@@ -41,7 +41,7 @@ import { repeatCount, repeatMark } from '../../../lib/repeats.js';
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
-import { activeColumnId, hasColumns } from '../../../lib/compColumns.js';
+import { activeColumnId, columnsOf, hasColumns } from '../../../lib/compColumns.js';
 import { keepComp } from '../../../lib/compLock.js';
 import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
@@ -294,6 +294,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // entry holds only the arrangement's id, so tuning it here tunes the comp.
   // With several comps it is the open one, not the arrangement's first.
   const openCompId = hasColumns(grouping) ? activeColumnId(grouping) : null;
+  const compColumns = columnsOf(grouping);
+  const openCompName = compColumns.find(column => column.id === openCompId)?.name || grouping.name;
   const inPlaylist = (playlistEntries || []).some(entry => entryPlaysComp(entry, grouping, openCompId));
   // Tells the Timeline to show where a comp is (it opens, selects and scrolls to it).
   const revealInTimeline = (groupingId, columnId = null) => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId, columnId } })), 0);
@@ -2407,7 +2409,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // The foot of Comps: the same quiet bar as Layers'. New comp, the Timeline, and the comp's other actions.
   const compsFoot = (
     <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Comp tools" data-testid="comps-foot">
-      <span className="lyr-foot-count" title={grouping.name}>{grouping.name}</span>
+      <span className="lyr-foot-count lyr-comp-name" title={openCompName}>{openCompName}</span>
       <button type="button" className="lyr-icon" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="New comp: another way to play these layers (see the Comps grid)"
               onClick={newComp}>{Icon.plus}</button>
       <button type="button" className="lyr-icon" data-testid="grouping-comp"
@@ -2472,7 +2474,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               </button>;
             })}
             {/* One comp: the quiet space beside its tab says what a second one is for, so no row is added. */}
-            {arrangementCount === 1 && (
+            {arrangementCount === 1 && compColumns.length === 1 && (
               <EmptyHint className="lw-empty--inline" testId="comps-empty" action={{ label: 'New comp', testId: 'comps-empty-new', title: 'Another way to play these layers, in the Comps grid under the artwork', onClick: newComp }}>
                 Add a comp to try another look.
               </EmptyHint>

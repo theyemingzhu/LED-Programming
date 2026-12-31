@@ -5,6 +5,7 @@ import { isSignaturePatternId } from './signaturePatterns.js';
 
 const FRAMES_TO_REARM_RECOVERY = 300;
 const LATE_REPLY_WINDOW_MS = 30_000;
+const SIGNATURE_BACKOFF_MS = 1100;
 
 // Only exact bundled bytes can earn scheduling tolerance, including every
 // strip and blend. Mapper, custom code and caller-supplied limits stay put.
@@ -36,10 +37,17 @@ const DEADLINE_TURNS = 10;
 // Worker-supplied errors can have any message. Only the page's timer can
 // establish an attached preview timeout.
 const attachedTimeouts = new WeakMap();
+const localStops = new WeakMap();
+function previewError(kind, message) {
+  const error = new Error(message);
+  localStops.set(error, kind);
+  return error;
+}
+
 export function startFrameDeadline({ waitMs, extraWindow, startupMs, sourceIds }, onExpired, onWaiting, attached) {
   if (startupMs !== undefined) {
     const timer = setTimeout(() => {
-      const error = new Error('Pattern isolation startup deadline.');
+      const error = previewError('startup', 'Pattern isolation startup deadline.');
       // Both animated previews and the first unlit Layout still carry
       // verified source IDs. Only animation gets an extra execution window.
       if (startupMs === 3000 && sourceIds && attached()) attachedTimeouts.set(error, sourceIds);
@@ -55,7 +63,7 @@ export function startFrameDeadline({ waitMs, extraWindow, startupMs, sourceIds }
     const stillAttached = sourceIds && attached();
     if (extraWindow && stillAttached && turns < 2 * DEADLINE_TURNS) return;
     clearInterval(timer);
-    const error = new Error('Pattern execution deadline exceeded.');
+    const error = previewError('frame', 'Pattern execution deadline exceeded.');
     if (stillAttached) attachedTimeouts.set(error, sourceIds);
     onExpired(error);
   }, waitMs / DEADLINE_TURNS);
@@ -66,7 +74,7 @@ function previewIds(options, stripsFirst = false) {
   if (!options?.patternId) return [];
   const base = [options.patternId, options.blendPatternId, options.blendSourcePatternId];
   const strips = (options.strips || []).map(strip => strip?.patternId);
-  // Layout's isolated collector registers strip overrides before the base,
+  // The isolated collector registers strip overrides before the base,
   // even when every strip uses the same Whole piece override.
   return [...new Set((stripsFirst ? strips.concat(base) : base.concat(strips)).filter(Boolean))];
 }
@@ -111,17 +119,21 @@ export function stockPreviewKey(strips, selection) {
 }
 
 // Retry a lost worker once. A second attached timeout for a previously
-// painted stock look can switch to fixed math instead of retrying again.
+// painted stock look can switch to fixed math. A verified signature needs
+// its sandbox, so allow one last isolated sample after a quiet interval.
 export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
+  let signatureRetry = null, resumeAt = 0;
   let supersededOpening = null;
   let paintedOwner = null, paintedIds = [];
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
   const recentDelays = [];
   let fixedGeneration = null, fixed = null, retryIds = [], coldOwner = null;
-  function spendRetry(generation, ids) {
+  function spendRetry(generation, ids, signature = null) {
     retriedGeneration = generation;
     retryIds = ids;
+    signatureRetry = signature;
+    resumeAt = 0;
     recoveredFrames = 0;
     // The replacement still has to deliver a fresh frame. Count consecutive
     // misses on that worker without carrying over the one we just retired.
@@ -137,7 +149,25 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     coldOwner = owner;
     return true;
   }
+  function readyToSample(generation) {
+    return !resumeAt || generation !== retriedGeneration || now() >= resumeAt;
+  }
   return {
+    readyToSample,
+    stopMessage(generation, error, { owner, currentOwner = owner } = {}) {
+      // A worker can repeat a timeout message or include private source.
+      // Describe only events the page observed, including a changed owner.
+      const kind = localStops.get(error);
+      let detail = 'rendering failed.';
+      if (kind === 'startup' || kind === 'frame') {
+        const phase = kind === 'startup' ? 'Startup' : 'Frame';
+        const attached = attachedTimeouts.has(error) ? ' (renderer attached)' : '';
+        detail = `isolated rendering took too long or is unavailable in this browser. ${phase} timeout${attached}.`;
+      } else if (kind === 'late') detail = 'The preview could not keep up. Three late replies.';
+      const changed = owner && (owner !== currentOwner
+        || (paintedGeneration === generation && paintedOwner && owner !== paintedOwner));
+      return `Pattern preview stopped: ${detail}${changed ? ' Preview session changed.' : ''}`;
+    },
     rendererFor(generation, service, owner) {
       if (coldOwner && coldOwner !== owner) {
         coldOwner = fixedGeneration = fixed = null;
@@ -146,6 +176,7 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     },
     fresh(generation, { owner, currentOwner, hidden, delayed, look, retire }) {
       if (hidden || owner !== currentOwner) { recentDelays.length = 0; return false; }
+      if (!readyToSample(generation)) return false;
       if (!delayed) return true;
       if (generation !== lateGeneration || owner !== lateOwner) {
         lateGeneration = generation; lateOwner = owner; lateReplies = 0;
@@ -169,7 +200,7 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
           return false;
         }
       } else recentDelays.length = 0;
-      if (consecutive) throw new Error('The preview could not keep up.');
+      if (consecutive) throw previewError('late', 'The preview could not keep up.');
       return false;
     },
     painted(generation, owner, look) {
@@ -204,13 +235,28 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
         }
         return useFixed(generation, options, ids, null, frame.owner, frame.layoutPreview === true);
       }
+      const attachedIds = attachedTimeouts.get(error);
+      const ids = previewIds(options);
+      // The painted look starts with the base pattern. The isolated job
+      // starts with its first strip override. Check each in its own order.
+      const signature = attachedIds && frame?.owner && frame.owner === frame.currentOwner
+        && frame.hidden === false && !frame.layoutPreview && sameIds(previewIds(options, true), attachedIds)
+        && sameIds(ids, paintedIds) && stockSignaturePreview(ids);
       if (retriedGeneration === generation) {
-        // A real deadline on the attached replacement may occur before
-        // its ready message. Never start a third sandbox in either case.
-        return attachedTimeouts.has(error) && useFixed(generation, options, retryIds);
+        if (!attachedIds) return false;
+        if (useFixed(generation, options, retryIds)) return true;
+        // Both the running worker and its replacement must have expired
+        // while attached to this same visible preview. Spend the allowance
+        // before waiting. Only fresh frames can rearm it.
+        if (!signature || signatureRetry?.owner !== frame.owner || !sameIds(ids, retryIds)
+          || !sameIds(attachedIds, signatureRetry.sourceIds)) return false;
+        spendRetry(generation, ids);
+        resumeAt = now() + SIGNATURE_BACKOFF_MS;
+        return true;
       }
       if (error?.message !== 'Pattern execution deadline exceeded.') return false;
-      spendRetry(generation, previewIds(options));
+      if (signature) attachedTimeouts.delete(error);
+      spendRetry(generation, ids, signature ? { owner: frame.owner, sourceIds: attachedIds } : null);
       return true;
     },
   };

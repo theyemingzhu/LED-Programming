@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createDefaultProject, migrateProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
-import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
+import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
@@ -442,6 +442,185 @@ test('the installed partial survives a reload and return when an old binding lef
   expect(library.projects.get('c-mandala')).toEqual(original);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
   expect(cards.tree.frames.length + cards.mandala.frames.length).toBe(0);
+});
+
+async function recoverPartialWithOlderCopies(page: Page, baseURL: string | undefined, preview = false) {
+  if (physicalCardAllowed || !baseURL || !isLoopbackHost(new URL(baseURL).hostname)) throw Error('Local practice cards only');
+  await page.context().route('**/*', route => route.abort('connectionrefused'));
+  await page.context().routeWebSocket('**/*', socket => socket.close());
+  const drawing = createDefaultProject();
+  drawing.id = mandala.id;
+  drawing.name = mandala.name;
+  drawing.layout.starterPending = false;
+  drawing.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><circle cx="30" cy="30" r="25"/></svg>';
+  drawing.devices.standaloneController.defaultLook.patternId = 'aurora';
+  drawing.devices.standaloneController.led.brightnessLimit = 0.45;
+  const installed = structuredClone(drawing);
+  installed.devices.standaloneController.defaultLook.patternId = 'plasma';
+  installed.devices.standaloneController.led.brightnessLimit = 0.53;
+  if (preview) {
+    // Playwright defaults to the legacy inspector. The owner editor offers
+    // GPIO rows on a recovered partial and previews the comp with frames.
+    await page.addInitScript(() => localStorage.setItem('lw_layout_owner_mode', '1'));
+    // Make both designs previewable on the same wires. A wiring mismatch
+    // would independently suppress frames and conceal an inherited grant.
+    const { layout } = drawing;
+    layout.groupings = playWholeLook(normalizeGroupings({ activeId: 'g1', groupings: [
+      { id: 'g1', name: 'Rings', layers: [{ id: 'rings', name: 'Rings', children: layout.strips.map(strip => ({ stripId: strip.id })) }] },
+    ] }, layout.strips), 'g1', { swatchId: 'aurora' });
+  }
+  const fingerprint = cardProjectFingerprint(installed);
+  expect(fingerprint).toBeTruthy();
+  expect(fingerprint).not.toBe(cardProjectFingerprint(drawing));
+
+  // An older recovery already names the same card and revision. A title,
+  // project ID or card binding alone cannot tell these three copies apart.
+  const older = structuredClone(drawing);
+  older.layout.svgText = null;
+  older.devices.standaloneController.defaultLook.patternId = 'fire';
+  older.origin = { kind: 'card-partial', cardId: MANDALA_CARD, at: 1 };
+  older.cardBinding = { cardId: MANDALA_CARD, projectRevision: 18, at: 1 };
+  const records = [older, drawing].map((project, index) => ({
+    id: 'prior-' + index, name: project.name, createdAt: 1, updatedAt: 1,
+    projectVersion: project.version, project: migrateProject(project),
+  }));
+  await page.addInitScript(rows => {
+    if (window.top === window && !localStorage.getItem('lw_project_library_v1')) {
+      localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records: rows }));
+    }
+  }, records);
+  const { cards, library } = await studio(page, baseURL, {
+    hash: '#screen=pattern', installedMandala: fingerprint, mandalaDocument: drawing,
+    mandalaBackup: drawing, durablePair: true, realTiming: true,
+  });
+  const original = structuredClone(library.projects.get('c-mandala'));
+  const stored = structuredClone(cards.mandala.state.projectStore);
+  Object.assign(cards.mandala.state, { currentId: 'plasma', currentIndex: 1, brightnessLimit: 0.53, projectRevision: 18 });
+  if (preview) {
+    const outputs = cardProjectConfig(drawing)?.led.outputs;
+    expect(outputs).toHaveLength(1);
+    Object.assign(cards.mandala.state, { pin: outputs[0].pin, pixels: outputs[0].pixels });
+  }
+  const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+  const settings = async () => {
+    await button('Card').click();
+    await button('Card settings').click();
+  };
+  const select = async (id: string, project: string) => {
+    await expect(tab(page, id)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+    await press(page, id);
+    await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
+    await expect.poll(() => openId(page)).toBe(project);
+  };
+  const snapshot = () => page.evaluate(() => {
+    const read = (key: string) => JSON.parse(localStorage.getItem(key) || '{}');
+    const copies = ['lw_autosave_v3', 'lw_autosave_v3_backup'].map(key => {
+      const project = read(key);
+      const hardware = project.devices.standaloneController;
+      return { id: project.id, origin: project.origin?.kind, card: project.cardBinding?.cardId,
+        revision: project.cardBinding?.projectRevision, artwork: Boolean(project.layout.svgText),
+        strips: project.layout.strips, pattern: hardware.defaultLook.patternId, limit: hardware.led.brightnessLimit };
+    });
+    const rows = read('lw_project_library_v1').records.filter((row: any) => row.project.id === copies[0].id);
+    return { copies, rows, installation: read('lw_project_lifecycle_v1').installation };
+  });
+
+  const switches = () => page.evaluate(() =>
+    (JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [])
+      .filter((event: any) => event.kind === 'switch' && event.step !== 'start' && event.step !== 'waiting')
+      .map((event: any) => [event.step, event.code]));
+  await select(MANDALA_CARD, mandala.id);
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Draft kept separately');
+  await settings();
+  await expect.poll(switches).toEqual([['draft', 'mismatch']]);
+  await page.getByTestId('installed-project-open').click();
+  const match = 'Playback matches. This copy lacks the original artwork.';
+  await expect(page.getByTestId('card-draft-difference')).toHaveText(match);
+  const before = await snapshot();
+  expect(before.copies[0]).toMatchObject({ origin: 'card-partial', card: MANDALA_CARD, revision: 18,
+    artwork: false, pattern: 'plasma', limit: 0.53 });
+  expect(before.installation.projectFingerprint).toBe(fingerprint);
+  expect(before.installation.studioFingerprint).not.toBe(fingerprint);
+  expect(before.rows).toHaveLength(3);
+  await button('Patterns').click();
+  return { cards, library, original, stored, button, settings, select, snapshot, switches, before, match };
+}
+
+test('a tab returns to the verified reconstruction when the same drawing has older browser, online and layout copies', async ({ page, baseURL }) => {
+  const { cards, library, original, stored, button, settings, select, snapshot, switches, before, match } = await recoverPartialWithOlderCopies(page, baseURL);
+  await settings();
+  await select(TREE_CARD, tree.id);
+  await button('Patterns').click();
+  // The other practice card starts with installed-different as well.
+  // Its online project ID is right, but its playback fingerprint is not.
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Draft kept separately');
+  await select(MANDALA_CARD, mandala.id);
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('On the card · Partial copy');
+  await settings();
+  await expect(page.getByTestId('card-draft-difference')).toHaveText(match);
+  await expect.poll(switches).toEqual([['draft', 'mismatch'], ['draft', 'mismatch'], ['ok', 'opened']]);
+  expect(await snapshot()).toEqual(before);
+  expect(library.projects.get('c-mandala')).toEqual(original);
+  expect(cards.mandala.state.projectStore).toEqual(stored);
+  expect([cards.tree, cards.mandala].flatMap(card => card.requests.filter(r =>
+    r.method === 'POST' && r.path !== '/api/owner/capability'))).toEqual([]);
+  expect(cards.tree.frames.length + cards.mandala.frames.length).toBe(0);
+});
+
+test('a live grant cannot preview a different same-ID draft on passive tab return', async ({ page, baseURL }) => {
+  const { cards, library, original, stored, button, settings, select, snapshot, before } =
+    await recoverPartialWithOlderCopies(page, baseURL, true);
+  const card = cards.mandala;
+  const control = page.getByTestId('controller-menu');
+  const follow = page.getByTestId('piece-status');
+  await control.click();
+  await page.getByTestId('controller-claim').click();
+  await expect(control).toHaveAttribute('data-state', 'owned');
+  await page.getByTestId('controller-panel').getByRole('button', { name: 'Close' }).click();
+  await expect.poll(() => card.frames.length, { timeout: 12_000 }).toBeGreaterThan(1);
+  await settings();
+  await expect.poll(() => card.requests.some(r => r.path === '/api/stream/stop')).toBe(true);
+  await select(TREE_CARD, tree.id);
+  await button('Patterns').click();
+
+  // Only the saved browser copy changes while the other card is open.
+  // The original grant, runtime, stale layout and online drawing remain.
+  const sources = before.rows.filter((r: any) => r.project.origin?.kind === 'card-partial'
+    && r.project.devices.standaloneController.led.brightnessLimit === 0.53);
+  expect(sources).toHaveLength(1);
+  const expires = await page.evaluate(({ key, id }) => {
+    const store = JSON.parse(localStorage.getItem('lw_project_library_v1')!);
+    const row = store.records.find((r: any) => r.id === key);
+    row.project.devices.standaloneController.led.brightnessLimit = 0.41;
+    row.updatedAt = Date.now();
+    localStorage.setItem('lw_project_library_v1', JSON.stringify(store));
+    return JSON.parse(localStorage.getItem('lw_card_controller_v1:' + id)!).expiresAt;
+  }, { key: sources[0].id, id: MANDALA_CARD });
+  const frames = card.frames.length;
+  const start = card.requests.length;
+  await select(MANDALA_CARD, mandala.id);
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Draft kept separately');
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  const draft = await snapshot();
+  expect(draft.copies[0]).toMatchObject({ id: mandala.id, artwork: true, pattern: 'aurora', limit: 0.45 });
+  expect(draft.installation).toBeFalsy();
+  await page.waitForTimeout(2_000); // Give the automatic preview several real frame intervals.
+  expect(expires).toBeGreaterThan(Date.now());
+  expect(card.frames).toHaveLength(frames);
+  expect(card.requests.slice(start).filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await expect(follow).not.toHaveAttribute('data-follow', 'follows');
+  expect(library.projects.get('c-mandala')).toEqual(original);
+
+  // A deliberate choice can still preview on this card alone.
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'ocean');
+  await expect.poll(() => card.frames.length, { timeout: 12_000 }).toBeGreaterThan(frames + 1);
+  await expect(follow).toHaveAttribute('data-follow', 'follows');
+  expect(card.requests.filter(r => r.method === 'POST' && !r.path.startsWith('/api/stream/') && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(card.state.projectStore).toEqual(stored);
+  expect(card.state.projectFingerprint).toBe(before.installation.projectFingerprint);
+  expect(cards.tree.frames).toHaveLength(0);
+  expect(cards.tree.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 test('a pending Wi-Fi join cannot take live controls from Sky after a reload', async ({ page, baseURL }) => {
@@ -1516,6 +1695,9 @@ test('two visits with the same edit number keep the last installed look online',
     const release = sky.holdNextReply('/api/reboot');
     const held = process.env.LW_DURABLE_PAIR === 'delayed' && choice === 'plasma';
     if (held) library.holdNextUpdate();
+    // Opening the request is earlier than committing the copy. Expose
+    // that gap on the second visit while the previous layout still exists.
+    if (choice === 'plasma') sky.answerAfter('/api/projects/commit', 1_250);
     try {
       await page.getByTestId('pattern-tile-' + choice).click();
       await expect(chip).toHaveText('Save pending');
@@ -1533,6 +1715,12 @@ test('two visits with the same edit number keep the last installed look online',
       release();
       await expect.poll(() => copies().length, { timeout: 35_000 }).toBe(count + 1);
       await expect(chip).toHaveText('On the card · Installed project');
+      const backup = copies()[count];
+      expect(backup.exact).toEqual({ cardId: TREE_CARD, bootId: sky.state.bootId });
+      expect(backup.body.projectId).toBe(tree.id);
+      expect(backup.body.contentHash).toBeTruthy();
+      await expect.poll(() => sky.state.projectStore?.head).toBe(backup.body.contentHash);
+      expect(copies()).toHaveLength(count + 1);
       expect(writes()).toHaveLength(before + 1);
       expect(sky.state.installedStartupPatternId).toBe(choice);
       expect(playback(JSON.parse(sky.state.projectStore!.text).project)).toEqual(Array(7).fill(choice));
@@ -1599,6 +1787,7 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       const initial = configs(a).length, previous = backups(a).length, boot = a.state.bootId, copy = a.state.projectStore?.head;
       await edited(id);
       await checkOpen(id, project);
+      if (pattern === 'plasma') a.answerAfter('/api/projects/commit', 1_250);
       await page.screenshot({ path: info.outputPath('before-' + pattern + '.png') });
       const frames = a.frames.length;
       const commands = choices(a).length;
@@ -1625,9 +1814,11 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       await expect(chip).toHaveText('On the card · Installed project', { timeout: 8_000 });
       await expect.poll(() => backups(a).length, { timeout: 16_000 }).toBe(previous + 1);
       expect(a.state.bootId).not.toBe(boot);
-      expect(backups(a)[previous].exact).toEqual({ cardId: id, bootId: a.state.bootId });
-      expect(a.state.projectStore?.head).not.toBe(copy);
-      expect(a.state.projectStore?.projectId).toBe(project.id);
+      const backup = backups(a)[previous];
+      expect(backup.exact).toEqual({ cardId: id, bootId: a.state.bootId });
+      expect(backup.body.projectId).toBe(project.id);
+      expect(backup.body.contentHash).toBeTruthy();
+      expect(backup.body.contentHash).not.toBe(copy);
       expect(a.state.projectFingerprint).toBe(req.body.projectFingerprint);
       await expect.poll(() => page.evaluate(() => {
         const entries = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [];
@@ -1635,6 +1826,9 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
         return last?.code === 'quiet-save' && entries.some((r: any) => r.kind === 'save' && r.click === last.click &&
           r.step === 'layout' && r.layoutResult === 'verified' && r.layoutStage === 'readback');
       }), { timeout: 8000 }).toBe(true);
+      expect(a.state.projectStore?.head).toBe(backup.body.contentHash);
+      expect(a.state.projectStore?.projectId).toBe(project.id);
+      expect(backups(a)).toHaveLength(previous + 1);
       await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
       const document = () => library.projects.get(a === sky ? 'c-tree' : 'c-mandala')!.document;
       if (a === sky) {
