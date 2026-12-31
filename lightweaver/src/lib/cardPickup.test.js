@@ -12,6 +12,7 @@ import * as storage from './projectStorage.js';
 import { cardPartialOrigin } from './projectCopyLabel.js';
 import { runProjectSwitchSaveBarrier } from './projectSwitchSaveBarrier.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { whenPickupVisible } from './passiveCardPickup.js';
 import { matchesPickerProject, wifiJoinPending } from './cardPicker.js';
 import { probeKnownStation, probeCardTransport, interruptedStatusRead } from './cardTransport.js';
 
@@ -507,8 +508,78 @@ function guestSwitch({ shared = false, failure = '', readLayout, projectHead = '
     + source.slice(source.indexOf('function useOpenCardProject()'), source.indexOf('export function CardPickup('))
     + 'return useOpenCardProject();')(...Object.values(deps));
   const options = { switchCheck: { projectId: status.projectId, current: () => true, verifyTarget: async () => failure !== 'changed' } };
-  return { open: extra => open({ ...options, ...extra }), calls, owner, marker, status, backup, link };
+  function mountStarter(page) {
+    const lifecycle = createProjectLifecycle();
+    let cleanup;
+    const setup = {
+      ...deps, useProject: () => ({ ...app, serializeProject: () => starter, projectLifecycle: lifecycle, readProjectLifecycle: () => lifecycle }),
+      useEffect: run => { cleanup = run(); }, keepProjectForCardControls: () => false,
+      automaticPickupCurrent: () => () => true, deferPassiveLayoutRead: () => false, lifecycleLabel: () => 'New project',
+      whenPickupVisible: run => whenPickupVisible(run, page), link,
+    };
+    Function(...Object.keys(setup),
+      source.slice(source.indexOf('async function readInstalledBackup('), source.indexOf('export function forgetCardBackupReads(')).replaceAll('export function', 'function')
+      + source.slice(source.indexOf('function useOpenCardProject()')).replace('export function CardPickup(', 'function CardPickup(')
+      + 'CardPickup({cardLink: link, active: true});')(...Object.values(setup));
+    return cleanup;
+  }
+  return { open: extra => open({ ...options, ...extra }), calls, owner, marker, status, backup, link, mountStarter };
 }
+
+test('a prerendered starter waits for both activation and visibility, then opens only once', async () => {
+  const page = Object.assign(new EventTarget(), { hidden: true, prerendering: true });
+  let reads = 0;
+  const { mountStarter } = guestSwitch({ readLayout: backup => { reads++; return backup; } });
+  const close = mountStarter(page);
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 0);
+  page.prerendering = false;
+  page.dispatchEvent(new Event('prerenderingchange'));
+  page.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
+  close();
+});
+
+test('a delayed library miss cannot attach a new listener after the starter unmounts or changes card', async t => {
+  for (const cancelled of [true, false]) {
+    const page = new EventTarget();
+    const listen = t.mock.method(page, 'addEventListener');
+    const { link, mountStarter } = guestSwitch();
+    const close = mountStarter(page);
+    page.hidden = true;
+    if (cancelled) close();
+    else link.operationGeneration = 9;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(listen.mock.callCount(), 0);
+    close();
+  }
+});
+
+test('a starter hidden while the library is resolving defers the card read and rechecks its selection on activation', async () => {
+  for (const change of ['none', 'unmounted', 'boot', 'operation', 'address']) {
+    const page = new EventTarget();
+    let reads = 0;
+    const { link, calls, mountStarter } = guestSwitch({ readLayout: backup => { reads++; return backup; } });
+    const close = mountStarter(page);
+    page.hidden = true; // The library promise resolves on the next microtask.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 0);
+    assert.deepEqual(calls, []);
+    if (change === 'unmounted') close();
+    if (change === 'boot') link.readiness = { ...link.readiness, bootId: 'new' };
+    if (change === 'operation') link.operationGeneration = 8;
+    if (change === 'address') link.host = 'other.invalid';
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, change === 'none' ? 1 : 0, change);
+    if (change !== 'none') assert.deepEqual(calls, []);
+    close();
+  }
+});
 
 // Find another card → Open. The first card has a saved layout from an
 // earlier look. It must never supply the second card's project evidence.

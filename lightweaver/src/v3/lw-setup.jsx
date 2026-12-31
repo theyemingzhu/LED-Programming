@@ -55,8 +55,9 @@ import { FindCardPanel } from '../components/card/FindCardPanel.jsx';
 import { FoundCard } from '../components/card/FoundCard.jsx';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
-import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
+import { automaticStarterCurrent, guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
+import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -1117,11 +1118,15 @@ export function SetupScreen({
     && !artworkReadOnly && pickupFinished !== autoPickupKey);
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
-    autoPickupKeyRef.current = autoPickupKey;
-    ownerAskedToAdoptRef.current = false;
     const current = automaticPickupCurrent(cardLink);
-    openInstalledProject(current).catch(error => { if (current()) reportAdoptionFailure('', error); }).finally(() => {
-      if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+    const canStart = automaticStarterCurrent(cardLink, readProjectLifecycle, current);
+    return whenPickupVisible(() => {
+      if (!canStart()) { setPickupFinished(autoPickupKey); return; }
+      autoPickupKeyRef.current = autoPickupKey;
+      ownerAskedToAdoptRef.current = false;
+      openInstalledProject(current).catch(error => { if (current()) reportAdoptionFailure('', error); }).finally(() => {
+        if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+      });
     });
   }, [autoPickupKey]);
   const identityStatus = finishingTest ? 'Checking card' : wiringTestActive

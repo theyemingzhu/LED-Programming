@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { getCardWriteLeaseRegistry } from '../lib/cardWriteLease.js';
+import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -113,13 +114,17 @@ export function useCardProjectLink() {
     let live = true;
     setBackupRead(null);
     let timer = null;
+    let cancelWait;
     // The card's transport can still be settling right after connect, so a
     // miss is asked again a few times. Silence still proves nothing.
     const current = link => live && isCardLinkConnected(link) && backupSelectionKey(link) === bootKey;
     const retry = tries => { timer = setTimeout(() => attempt(tries), 1500); };
     const attempt = tries => {
+      if (live) cancelWait = whenPickupVisible(() => read(tries));
+    };
+    const read = tries => {
       const link = getCardLinkState();
-      if (!current(link)) return;
+      if (!current(link) || deferPassiveLayoutRead(link)) return;
       // A passive layout check asks for its own permission. Let the writer
       // finish on this card first, without spending any read attempts.
       const writers = getCardWriteLeaseRegistry();
@@ -137,7 +142,7 @@ export function useCardProjectLink() {
       });
     };
     if (connected && cardId && !statusOnly) attempt(6);
-    return () => { live = false; if (timer) clearTimeout(timer); };
+    return () => { live = false; cancelWait?.(); if (timer) clearTimeout(timer); };
   }, [connected, cardId, bootKey, installedId, readiness?.projectHead, statusOnly]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.

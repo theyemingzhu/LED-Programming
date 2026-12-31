@@ -8,6 +8,7 @@ import { CARD_IDENTITY_STORAGE_KEY } from './cardIdentity.js';
 import { CARD_WRITE_LEASE_STORAGE_KEY, resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 import { createDefaultProject } from './projectModel.js';
+import { whenPickupVisible } from './passiveCardPickup.js';
 
 const records = new Map();
 const localStorage = {
@@ -137,6 +138,7 @@ function passiveEffect() {
       useEffect, backupRead: null, setBackupRead: () => {}, getCardLinkState: () => cardLinkState,
       isCardLinkConnected: cardLink.isCardLinkConnected, deferPassiveLayoutRead: cardLink.deferPassiveLayoutRead,
       backupSelectionKey: link => link.readiness.projectHead,
+      whenPickupVisible,
       getCardWriteLeaseRegistry: () => ({ holds: () => false, readOwner: () => false }),
       readCardBackupResult: () => { reads++; return new Promise(() => {}); },
     };
