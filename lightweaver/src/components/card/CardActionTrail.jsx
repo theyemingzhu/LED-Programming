@@ -3,7 +3,7 @@ import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
   frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
 } from '../../lib/cardActionTrail.js';
-import { currentBootReport } from '../../lib/cardCrashReport.js';
+import { CURRENT_BOOT_MAX_AGE_MS, currentBootReport } from '../../lib/cardCrashReport.js';
 import './card-action-trail.css';
 
 const titles = {
@@ -56,9 +56,34 @@ function SaveTiming({ timing }) {
   );
 }
 
+// A quiet tab may receive no further events. Expire the display locally
+// on the first millisecond outside this reply's inclusive freshness window.
+function useBootReading(link) {
+  const [, refresh] = useState(0);
+  const now = Date.now();
+  const boot = currentBootReport(link, now);
+  const repliedAt = Date.parse(link?.acknowledgedAt);
+  const expiresAt = repliedAt + CURRENT_BOOT_MAX_AGE_MS + 1;
+  const deadline = boot ? expiresAt : null;
+  useEffect(() => {
+    if (deadline == null) return;
+    const expire = () => refresh(value => value + 1);
+    const onVisibility = () => {
+      if (!document.hidden && Date.now() >= deadline) expire();
+    };
+    const timer = setTimeout(expire, Math.max(0, deadline - Date.now()));
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [deadline]);
+  return { boot, stale: now >= expiresAt && Boolean(currentBootReport(link, repliedAt)) };
+}
+
 // This line is only shown in Studio. Never include it in the stored trail
 // or clipboard text. Match the current boot before labeling the selection.
-function ActiveCard({ link, trail, boot }) {
+function ActiveCard({ link, trail, boot, stale }) {
   const status = link?.readiness;
   const id = link?.card?.id;
   if (!id || !link.validatedBootId || status?.bootId !== link.validatedBootId || status.cardId !== id ||
@@ -70,6 +95,7 @@ function ActiveCard({ link, trail, boot }) {
     {status.projectRevision != null && <> · revision {status.projectRevision}</>}
     {status.projectName && <><br />Installed project · {status.projectName}</>}
     {pattern && <><br />Last reported pattern · {pattern}</>}
+    {stale && <><br />Last reply is out of date. Card details may have changed.</>}
     {boot && <span data-testid="check-current-boot">
       <br />Current boot · <strong>{boot.bootLabel}</strong>
       <br />Reported reset · {boot.reset}
@@ -108,7 +134,7 @@ export function CardActionTrail({ onClose, link }) {
     return unsubscribe;
   }, []);
   const latest = trail.recent.at(-1);
-  const boot = onClose && currentBootReport(link);
+  const { boot, stale } = useBootReading(onClose ? link : null);
   const earlier = boot && earlierSaveReason(trail, latest, link);
   const issue = trail.frozen.at(-1);
   const timing = recentSaveTiming(trail);
@@ -127,7 +153,7 @@ export function CardActionTrail({ onClose, link }) {
         <h2>Recent check</h2>
         {onClose && <button type="button" className="btn" onClick={onClose}>Close</button>}
       </div>
-      {onClose && <ActiveCard link={link} trail={trail} boot={boot} />}
+      {onClose && <ActiveCard link={link} trail={trail} boot={boot} stale={stale} />}
       {latest && <h3>Action history</h3>}
       {earlier && <p><strong>Earlier save</strong> · {earlier}</p>}
       <p data-testid="card-action-summary">{latest ? summary(latest) : 'No card actions recorded in this tab yet.'}</p>

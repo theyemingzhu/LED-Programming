@@ -47,6 +47,8 @@ function reportedUptime(ms) {
 }
 
 // Match Control's 35-second sighting window and its short boot label.
+export const CURRENT_BOOT_MAX_AGE_MS = 35_000;
+
 // Only the random digits belong on screen. Never return the hardware suffix.
 export function currentBootReport(link, now = Date.now()) {
   const status = link?.readiness;
@@ -60,7 +62,7 @@ export function currentBootReport(link, now = Date.now()) {
   const age = now - Date.parse(link.acknowledgedAt);
   const boot = /^boot-([0-9a-f]{8})-([0-9a-f]{12})$/i.exec(status.bootId);
   const { resetReason, uptimeMs } = status;
-  if (!(age >= 0 && age <= 35000) || !boot || boot[2].toLowerCase() !== id.slice(3).toLowerCase()
+  if (!(age >= 0 && age <= CURRENT_BOOT_MAX_AGE_MS) || !boot || boot[2].toLowerCase() !== id.slice(3).toLowerCase()
     || !isCount(resetReason) || resetReason > 255 || !isCount(uptimeMs)) return null;
   const reset = (RESET_LABELS[resetReason] || 'Unknown') + ' (code ' + resetReason + ')';
   return { bootLabel: boot[1].toUpperCase(), reset, uptime: reportedUptime(uptimeMs) };
