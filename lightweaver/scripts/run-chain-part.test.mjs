@@ -44,3 +44,28 @@ test('all thirteen browser jobs share the work and the long suites run separatel
   const slowSpecs = ['layout-live-lights', 'layout-layers-panel', 'fresh-install-usb-wifi'];
   for (const part of parts) assert.equal(slowSpecs.filter(name => part.includes(name + '.spec.ts')).length, 1);
 });
+
+test('every critical browser command keeps its own first failure, even after a passing retry', async () => {
+  const { smokeResultCommand } = await import('./run-chain-part.mjs');
+  const count = new Set();
+  for (const part of [1, 2, 3]) {
+    const commands = chainPart(scripts['ci:browser-smoke'], part, 3);
+    for (const [index, command] of commands.entries()) {
+      const folder = `test-results/smoke-${part}-${index + 1}`;
+      const forward = command === 'npm run test:client:browser' ? ' --' : '';
+      assert.ok(forward || command.startsWith('playwright test '), command);
+      assert.equal(smokeResultCommand(command, part, index), command + forward + ' --output=' + folder);
+      assert.ok(!count.has(folder));
+      count.add(folder);
+    }
+  }
+  assert.equal(count.size, chainCommands(scripts['ci:browser-smoke']).length);
+  for (const file of ['branch-tests.yml', 'test.yml']) {
+    const yaml = readFileSync(new URL('../../.github/workflows/' + file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const job = yaml.split('\n  browser:')[1].split('\n  browser_journeys:')[0];
+    assert.ok(job.includes("if: success() && hashFiles('lightweaver/test-results/**/trace.zip') != ''"), file);
+    assert.match(job, /name: browser-retry-.*matrix\.part.*github\.run_attempt/);
+    assert.match(job, /path: \|\s+lightweaver\/test-results\/\*\*\/trace\.zip\s+lightweaver\/test-results\/\*\*\/error-context\.md/);
+    assert.match(job, /if: failure\(\)[\s\S]*name: browser-failure-[\s\S]*path: lightweaver\/test-results\//);
+  }
+});

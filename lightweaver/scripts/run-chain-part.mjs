@@ -21,6 +21,13 @@ export function chainPart(script, part, parts) {
   return chainCommands(script).filter((_, index) => index % parts === part - 1);
 }
 
+// Playwright clears its output folder at startup. The next command in a
+// smoke job used to remove the first failure after a retry passed.
+export function smokeResultCommand(command, part, index) {
+  const forward = command.startsWith('npm run ') ? ' --' : '';
+  return command + forward + ` --output=test-results/smoke-${part}-${index + 1}`;
+}
+
 function main() {
   const [name, slice = '1/1'] = process.argv.slice(2);
   const [part, parts] = slice.split('/').map(Number);
@@ -32,7 +39,9 @@ function main() {
   }
   const commands = chainPart(script, part, parts);
   console.log(`${name}: part ${part} of ${parts}, ${commands.length} of ${chainCommands(script).length} commands`);
-  for (const command of commands) {
+  for (const [index, raw] of commands.entries()) {
+    const command = name === 'ci:browser-smoke' && process.env.LW_BROWSER_FAIL_FAST === 'true'
+      ? smokeResultCommand(raw, part, index) : raw;
     console.log(`\n> ${command}`);
     // npm puts node_modules/.bin on PATH for scripts it runs; this is started by npm, so it is inherited.
     const result = spawnSync(command, { shell: true, stdio: 'inherit' });
