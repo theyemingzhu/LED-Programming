@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from './cardPickup.js';
 import * as picker from './cardPickup.js';
 import { departingTabPickup } from './cardTabRecovery.js';
+import { guardSwitchedEditor } from './installedLook.js';
 import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
 import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from './cardProjectMemory.js';
@@ -528,6 +529,7 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } =
   const deps = {
     useCallback: fn => fn, starter: false, openCardProject: open, cloud: null,
     project: { id: 'tree' }, lifecycle: () => ({}), departingTabPickup, tabPickups: { current: new Map() },
+    guardSwitchedEditor, readProjectLifecycle: () => ({ generation: 1 }),
     listProjectLibraryRecords: () => [],
     cards: { tabs: polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
     beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: async () => {},

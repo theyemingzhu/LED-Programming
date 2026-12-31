@@ -12,6 +12,7 @@ import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import { studioFingerprintForCard } from './cardCapabilityEvidence.js';
 import * as pickup from './cardPickup.js';
 import * as recovery from './cardTabRecovery.js';
+import * as lights from './installedLook.js';
 
 function guest({ direct = false, fail, change = () => {} } = {}) {
   const cardId = 'lw-123456789abc', projectId = 'lwproj-tree';
@@ -83,7 +84,8 @@ function guest({ direct = false, fail, change = () => {} } = {}) {
 
 // Run the tab press twice with the same mounted footer. Setup has already
 // opened the installed strips and a different browser Tree also exists.
-async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferInstalled = true, verify = true } = {}) {
+async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferInstalled = true, verify = true,
+  control, trips = 1, returned = () => {} } = {}) {
   const { records, link, open, status } = trial;
   const project = structuredClone(records[1].project);
   const state = { generation: 1, editedRevision: 0, installedRevision: 0, installation: {
@@ -96,6 +98,8 @@ async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferIn
   const refs = [];
   let cursor = 0;
   const deps = { ...recovery, getCardLinkState: () => live, listProjectLibraryRecords: () => structuredClone(records),
+    guardSwitchedEditor: (target, read) => lights.guardSwitchedEditor(target, read,
+      id => id === status.cardId && control ? control : { state: 'free' }),
     useProject: () => ({ serializeProject: () => editor, readProjectLifecycle: () => lifecycle, projectLifecycle: lifecycle }),
     useOptionalCloudLibrary: () => null, useCardActions: () => ({}), useCardTabs: () => null,
     useMemo: fn => fn(), useRef: current => refs[cursor++] ??= { current }, useCallback: fn => fn, useEffect() {},
@@ -104,18 +108,30 @@ async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferIn
       live = card === another ? other : link;
       return run(live, { projectId: live.readiness.projectId, current: () => true, verifyTarget: async () => verify });
     },
-    useOpenCardProject: () => options => live === other ? { ok: true } : open(options) };
+    useOpenCardProject: () => async options => {
+      const result = live === other ? { ok: true } : await open(options);
+      if (result.ok) {
+        editor = live === other ? { id: another.projectId } : trial.app.opened || records[0].project;
+        lifecycle = { generation: lifecycle.generation + 1, editedRevision: 0,
+          ...(live === link && trial.app.receipt ? { installation: trial.app.receipt, installedRevision: 0 } : {}) };
+      }
+      return result;
+    } };
   const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
   const render = new Function(...Object.keys(deps),
     source.slice(source.indexOf('function useFoundCard()'), source.indexOf('const prepare = useCallback'))
     + 'return openPiece; } return useFoundCard();');
   leaving({ project, state, link });
-  assert.equal((await render(...Object.values(deps))(another, { preferInstalled: true })).ok, true);
-  editor = { id: another.projectId };
-  lifecycle = { generation: 2, editedRevision: 0 };
-  away(trial);
-  cursor = 0;
-  return render(...Object.values(deps))(link.card, { preferInstalled });
+  let result;
+  for (let trip = 0; trip < trips; trip++) {
+    cursor = 0;
+    assert.equal((await render(...Object.values(deps))(another, { preferInstalled: true })).ok, true);
+    away(trial, trip);
+    cursor = 0;
+    result = await render(...Object.values(deps))(link.card, { preferInstalled });
+    returned({ lifecycle, editor, trip });
+  }
+  return result;
 }
 
 function threeTrees(options) {
@@ -129,11 +145,51 @@ function threeTrees(options) {
   return trial;
 }
 
+test('a changed saved source cannot send the replacement draft on a previous editor grant', async t => {
+  const trial = threeTrees();
+  const { cardId, projectId } = trial.status;
+  t.after(() => lights.resumeEditor(cardId, projectId));
+  trial.actions.openLibraryProject = async () => ({ ok: true });
+  await returnTrip(trial, {
+    control: { state: 'owned', reason: 'take', generation: 7 }, trips: 2,
+    away: ({ records }, trip) => {
+      if (trip) records.splice(1, 1);
+      else records[1].project.devices.standaloneController.led.brightnessLimit = 0.41;
+    },
+    returned: ({ editor, lifecycle, trip }) => {
+      assert.equal(editor.devices.standaloneController.led.brightnessLimit, 0.45);
+      assert.equal(lifecycle.installation, undefined);
+      assert.equal(lights.editorPaused(cardId, projectId), true, 'park before the switch unlocks on return ' + (trip + 1));
+      assert.equal(lights.resumeSharedPreview(cardId, projectId, 6), false);
+      assert.equal(lights.editorPaused(cardId, projectId), true);
+    },
+  });
+  assert.equal(lights.resumeSharedPreview(cardId, projectId, 7), true);
+  assert.equal(lights.editorPaused(cardId, projectId), false);
+});
+
+test('an edited project without a pinned tab copy also parks a different draft until a deliberate edit', async t => {
+  const trial = threeTrees();
+  const { cardId, projectId } = trial.status;
+  t.after(() => lights.resumeEditor(cardId, projectId));
+  trial.actions.openLibraryProject = async () => ({ ok: true });
+  await returnTrip(trial, {
+    control: { state: 'owned', reason: 'tap', generation: 8 },
+    leaving: ({ state }) => { state.editedRevision++; },
+  });
+  assert.equal(lights.editorPaused(cardId, projectId), true);
+  assert.equal(lights.editorPaused(cardId, 'another'), false);
+  lights.resumeEditor(cardId, projectId);
+  assert.equal(lights.editorPaused(cardId, projectId), false);
+});
+
 test('one tab press returns to the verified strips among three same-ID Trees without opening a draft', async () => {
   const trial = threeTrees();
   const { records, app, calls, status } = trial;
   const before = structuredClone(records);
-  assert.equal((await returnTrip(trial)).ok, true);
+  const control = { state: 'owned', reason: 'tap', generation: 7 };
+  assert.equal((await returnTrip(trial, { control })).ok, true);
+  assert.equal(lights.editorPaused(status.cardId, status.projectId), false);
   assert.equal(app.opened.devices.standaloneController.defaultLook.patternId, 'fire');
   assert.equal(app.receipt?.projectFingerprint, status.projectFingerprint);
   assert.deepEqual(calls, ['save outgoing', 'replace', 'unassociated', 'installed']);

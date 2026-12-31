@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { confirmsInstalledLook, editorPaused, resumeEditor, resumeSharedPreview, supersedeOtherEdits, withInstalledLook } from './installedLook.js';
+import { confirmsInstalledLook, editorPaused, guardSwitchedEditor, resumeEditor, resumeSharedPreview, supersedeOtherEdits, withInstalledLook } from './installedLook.js';
 
 const piece = { cardId: 'c1', bootId: 'first', projectId: 'tree', host: 'tree.local', exact: true };
 const link = { state: 'connected-direct', host: piece.host, card: { id: piece.cardId }, validatedBootId: piece.bootId, readiness: piece };
@@ -12,6 +13,73 @@ const options = {
 const paused = () => editorPaused('c1', 'tree');
 const edit = () => resumeEditor('c1', 'tree');
 test.afterEach(edit);
+
+test('a delayed exact receipt releases a replacement once, never a missing or stale receipt', () => {
+  const control = { state: 'owned', reason: 'tap', generation: 5 };
+  const readiness = { ...piece, projectId: undefined, piece: { id: 'tree' }, projectRevision: 18, projectFingerprint: 'a'.repeat(64) };
+  let document = { generation: 1, editedRevision: 0 };
+  const check = guardSwitchedEditor({ readiness }, () => document, () => control);
+  document = { generation: 2, editedRevision: 0 };
+  check();
+  assert.ok(paused());
+  document = { generation: 3, editedRevision: 0 };
+  assert.ok(paused(), 'another replacement grants no authority');
+  const receipt = { cardId: piece.cardId, projectRevision: 18, projectFingerprint: readiness.projectFingerprint, verified: true };
+  for (const change of [{ verified: false }, { cardId: 'c2' }, { projectRevision: 17 }, { projectFingerprint: 'b'.repeat(64) }]) {
+    document = { ...document, installedRevision: 0, installation: { ...receipt, ...change } };
+    assert.ok(paused());
+  }
+  document = { ...document, installation: receipt, installedRevision: 1 };
+  assert.ok(paused(), 'a receipt from another edit cannot confirm this document');
+  document = { ...document, installedRevision: 0 };
+  assert.equal(paused(), false);
+  document = { ...document, editedRevision: 1 };
+  assert.equal(paused(), false, 'an ordinary edit cannot resurrect the old pause');
+});
+
+test('switch checks never claim a card, park a shared document or transfer a pause to another grant', () => {
+  const owned = { state: 'owned', reason: 'take', generation: 8 };
+  let control = owned;
+  let document = { generation: 0 };
+  const guard = () => guardSwitchedEditor(link, () => document, () => control);
+  guardSwitchedEditor(null, () => document, () => assert.fail('no target'))();
+  guard()();
+  assert.equal(paused(), false, 'the same open document was kept');
+  for (const after of [{ state: 'free' }, { state: 'view' }, { state: 'other' }, { reason: 'group' },
+    { reason: 'test' }, { reason: 'save' }, { generation: 9 }]) {
+    control = owned;
+    const check = guard();
+    document = { generation: document.generation + 1 };
+    control = { ...owned, ...after };
+    check();
+    assert.equal(paused(), false);
+  }
+  control = owned;
+  const check = guard();
+  document = { generation: document.generation + 1 };
+  check();
+  assert.ok(paused());
+  control = { ...owned, generation: 9 };
+  assert.equal(paused(), false);
+});
+
+test('Wiring holds passive markers on a paused draft and preserves deliberate tests', () => {
+  const source = readFileSync(new URL('../components/layout/layers/WiringPanel.jsx', import.meta.url), 'utf8');
+  const held = new Function('guide', 'pinTest', 'testLights', 'powerHold', 'useEditorPaused', 'cardId', 'projectId',
+    source.slice(source.indexOf('const testing = Boolean(guide'), source.indexOf('const live = useLiveFrameStream(')) + 'return held;');
+  const hold = (guide, pin, lights, power = '') => held(guide, pin, lights, power, editorPaused, 'c1', 'tree');
+  let document = { generation: 1 };
+  const check = guardSwitchedEditor(link, () => document, () => ({ state: 'owned', reason: 'take', generation: 8 }));
+  assert.equal(hold(), '');
+  document = { generation: 2 };
+  check();
+  assert.equal(hold(), 'paused');
+  assert.equal(hold(null, null, false, 'lights-off'), 'lights-off');
+  assert.equal(hold({}, null, false), '');
+  assert.equal(hold(null, {}, false), '');
+  assert.equal(hold(null, null, true), '');
+  assert.equal(hold(), 'paused');
+});
 
 test('a second card edit parks a still-owned preview after its save marker was cleared', () => {
   const first = { cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 };
@@ -70,6 +138,10 @@ test('a shared composition edit retires only the other card’s permission for t
 
 test('a shared composition does not replace a deliberate installed-look pause', async () => {
   await withInstalledLook(piece, () => true, options);
+  let document = { generation: 1 };
+  const check = guardSwitchedEditor(link, () => document, () => ({ state: 'owned', reason: 'tap', generation: 7 }));
+  document = { generation: 2 };
+  check();
   supersedeOtherEdits([{ cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 }],
     { cardId: 'c2', projectId: 'tree', documentGeneration: 4 }, () => ({ state: 'owned', generation: 7, reason: 'tap' }));
   assert.equal(resumeSharedPreview('c1', 'tree', 7), false);

@@ -19,6 +19,7 @@ import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { interruptedStatusRead, probeCardTransport, probeKnownStation } from '../lib/cardTransport.js';
 import { suspendLights } from '../lib/lightsHold.js';
+import { guardSwitchedEditor } from '../lib/installedLook.js';
 import { savedPiece } from '../lib/cardMemory.js';
 import { replacementTarget } from '../lib/cardSearchStatus.js';
 import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
@@ -347,7 +348,9 @@ export function useFoundCard() {
       const current = lifecycle();
       const unedited = leaving && from.generation === current.generation && from.editedRevision === current.editedRevision;
       const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.current.get(card.id);
+      const checkEditor = guardSwitchedEditor(selected, readProjectLifecycle);
       const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior });
+      if (result?.ok) checkEditor();
       if (result?.ok && previous?.card?.id) {
         tabPickups.current.delete(previous.card.id);
         if (unedited) tabPickups.current.set(previous.card.id, leaving);

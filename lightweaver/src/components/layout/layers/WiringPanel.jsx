@@ -19,6 +19,7 @@ import { TakeBackButton } from './TakeBackButton.jsx';
 import { publishWireTest } from '../wire/wireToolsStore.js';
 import { followOf, usePublishFollow } from '../../../lib/followState.js';
 import { editorLeads, useEditorController } from '../../../lib/editorControl.js';
+import { useEditorPaused } from '../../../lib/installedLook.js';
 import { useFollowStopped } from '../hooks/useFollowStopped.js';
 import { useFollowRetry } from '../hooks/useFollowRetry.js';
 import { WireColorCheck } from '../wire/WireColorCheck.jsx';
@@ -274,7 +275,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const [colorCheck, setColorCheck] = useState(false);
   const allStripIds = (strips || []).map(strip => strip.id);
   const testing = Boolean(guide || pinTest || testLights);
-  const held = testing ? '' : powerHold;
+  const paused = useEditorPaused(cardId, projectId);
+  const held = testing ? '' : powerHold || (paused ? 'paused' : '');
   const live = useLiveFrameStream({
     running: liveWanted && !held && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
     host: card.connected ? card.host || '' : '', cardId, projectId,
