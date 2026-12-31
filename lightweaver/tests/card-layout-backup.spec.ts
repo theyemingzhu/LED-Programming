@@ -71,7 +71,7 @@ test('Card Home opens the stored layout once before reconstructing straight stri
   expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
 });
 
-function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulator>, resetReason = 3) {
+function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulator>, resetReason = 3, firstUptime = 4000) {
   Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500,
     independentLayoutHead: true, resetReason });
   let bootAt = 0;
@@ -79,7 +79,7 @@ function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulato
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (!bootAt && path.endsWith('/api/status')) {
-      bootAt = Date.now() - 4000;
+      bootAt = Date.now() - firstUptime;
       Object.assign(card.state, { bootedAt: bootAt });
     }
     if (request.method() === 'POST' && path.endsWith('/owner/capability')) asks.push(Date.now() - bootAt);
@@ -97,17 +97,27 @@ function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulato
 // A second profile can first see a software-restarted 3500 while the
 // original editor is still writing its layout. A list lookup also asks
 // for the one owner permission, even if the viewer never clicks anything.
-for (const previous of ['older', 'empty'] as const) {
-  test('a passive opening after a software restart leaves the layout writer alone with an ' + previous + ' store', async ({ page }) => {
+for (const { previous, firstUptime, station, suffix } of [
+  { previous: 'older', firstUptime: 4000, station: undefined, suffix: '' },
+  { previous: 'empty', firstUptime: 4000, station: undefined, suffix: '' },
+  // The card runs while Wi-Fi reconnects. Its writer still has chunks left
+  // when a second profile arrives near, or even after, 12 seconds of uptime.
+  { previous: 'empty', firstUptime: 10860, station: undefined, suffix: ' after a late first reading' },
+  { previous: 'older', firstUptime: 13200, station: 10000, suffix: ' after a late Wi-Fi join' },
+] as const) {
+  test('a passive opening after a software restart leaves the layout writer alone with an ' + previous + ' store' + suffix, async ({ page }) => {
     const { card, backup } = curvedLayout();
     const saved = card.state.projectStore!;
     const prior = createCardSimulator(LAYOUT_BACKUP_CARD_STATE);
     card.state.projectStore = previous === 'older' ? prior.state.projectStore : null;
-    const { asks, readings } = observeFreshBoot(page, card);
+    card.state.stationStartedMs = station;
+    const { asks, readings } = observeFreshBoot(page, card, 3, firstUptime);
     const visits = () => card.requests.filter(r => r.method === 'POST' || r.path.startsWith('/api/projects/'));
     await openStudioOn(page, card);
     await expect.poll(() => readings.length).toBeGreaterThan(0);
-    expect(readings[0]).toBeLessThan(12_000);
+    expect(readings[0]).toBeGreaterThanOrEqual(firstUptime);
+    if (station === undefined) expect(readings[0]).toBeLessThan(12_000);
+    const earliest = station !== undefined ? station + 9000 : Math.max(12_000, readings[0] + 6000);
     // Cross the normal pickup retry. This includes both the Card page and
     // the background layout check that runs without user interaction.
     await page.waitForTimeout(1800);
@@ -122,8 +132,8 @@ for (const previous of ['older', 'empty'] as const) {
       '/api/owner/capability', '/api/projects/list', '/api/projects/read',
     ]);
     expect(asks).toHaveLength(1);
-    expect(asks[0]).toBeGreaterThanOrEqual(12_000);
-    expect(readings.some(age => age >= 12_000)).toBe(true);
+    expect(asks[0]).toBeGreaterThanOrEqual(earliest);
+    expect(readings.some(age => age >= earliest)).toBe(true);
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name))
       .toBe(backup.name);
     await expect(wait).toHaveCount(0);
