@@ -138,9 +138,10 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       });
     },
     canDeferOpening() {
-      // Only an attached, unfinished request whose original bytes qualified
-      // and still match the closed stock kernels can be interrupted safely.
-      return Boolean(openingSources && (cancelStartup || pending) && frame?.isConnected && fixedPreviewFor(openingSources));
+      // A valid reply may arrive under Timeline. Require the same attached,
+      // byte-verified stock sources for both pending and discarded frames.
+      return Boolean(openingSources && (cancelStartup || pending || lastReplyShipped)
+        && frame?.isConnected && fixedPreviewFor(openingSources));
     },
     retirePreview() {
       if (!animatedPreview || disposed || pending || cancelStartup || !lastReplyShipped || !frame?.isConnected) return false;

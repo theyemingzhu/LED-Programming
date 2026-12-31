@@ -106,6 +106,15 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
       createService: createPatternFrameService,
       isPreviewCurrent: (target, input) => target === identityRef.current && !document.hidden
         && input.visibility === visibility.current && !coveredRef.current?.(),
+      onOpeningDiscarded: (target, canDefer) => {
+        if (target !== identityRef.current) return;
+        if (!canDefer || opening.current !== true) return false;
+        // Timeline can acquire the canvas between submission and reply.
+        // Share the one fresh sample already allowed for a tab switch.
+        opening.current = target;
+        opening.pending = target;
+        return true;
+      },
       renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
       onFrame: (frame, owner) => {
         if (frame.size && opening.current === true) opening.current = owner?.openingStill ? owner : false;

@@ -1,5 +1,7 @@
 import { createPreviewRecovery } from '../../../lib/previewRecovery.js';
 
+const interruptedOpening = new Error('The preview was interrupted.');
+
 // Project restoration can rebuild the unlit canvas's immutable input objects
 // after its first picture. Compare only that still, never animation ticks.
 // JSON alone would lose per-strip palettes, typed gamma values and undefined.
@@ -30,6 +32,7 @@ export function sameOpeningStill(first, { inputs, sourceRevision, projectId }) {
 // A worker can return arbitrary text. Display only known local failure
 // categories, also on devices where the title is never shown.
 export function layoutPreviewNotice(error) {
+  if (error === interruptedOpening) return { detail: interruptedOpening.message };
   if (error?.message === 'Pattern execution deadline exceeded.') {
     return { title: 'Pattern execution deadline exceeded.', detail: 'The picture took too long.' };
   }
@@ -44,7 +47,7 @@ export function layoutPreviewNotice(error) {
  * identity owns a fresh isolated service; late promises can never publish.
  * Failures leave the consumer's last valid frame intact until retry/change.
  */
-export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting, isPreviewCurrent }) {
+export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting, isPreviewCurrent, onOpeningDiscarded }) {
   const recovery = createPreviewRecovery();
   let disposed = false, generation = 0, identity, service = null;
   let running = false, stopped = false, latest = null, queued = false;
@@ -102,7 +105,16 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     Promise.resolve(result).then(frame => {
       if (disposed || currentGeneration !== generation) return;
       running = false;
-      if (!visible()) { ready(); drain(); return; }
+      if (!visible()) {
+        ready();
+        // An opening still has no next tick. Never publish these pixels.
+        // Only a current opening that cannot defer needs a manual Retry.
+        if (openingStill && onOpeningDiscarded?.(owner, service?.canDeferOpening?.()) === false) {
+          fail(interruptedOpening);
+          return;
+        }
+        drain(); return;
+      }
       try {
         if (owner?.animated && !recovery.fresh(currentGeneration, { ...context(), delayed, look, retire: service?.retirePreview })) {
           queued = false; return;

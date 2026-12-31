@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { receiveMessageOnPort } from 'node:worker_threads';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CUSTOM_PATTERNS_KEY } from './customPatterns.js';
 import { compilePattern, renderPixelFrame } from './frameEngine.js';
 import { getPatternById } from './patternRegistry.js';
+import { layoutPreviewNotice } from '../components/layout/hooks/layoutFrameOwner.js';
 import { publishTimelineFrame, readTimelineEngagement, useTimelineEngagementState } from '../components/layout/timeline/timelineEngagement.js';
 
-// Supply Vite's raw imports to the real isolation service. The only DOM
-// behavior needed by the hook is an attached iframe that never sends ready.
+// Supply Vite's raw imports to the real isolation service. By default
+// the attached iframe stays silent until a test answers its handshake.
 const raw = registerHooks({
   load(url, context, next) {
     if (!url.endsWith('?raw')) return next(url, context);
@@ -55,14 +59,51 @@ function mountLayout(t, initiallyHidden = false) {
     await act(async () => root.render(React.createElement(Layout, { inputs, projectGeneration })));
     return inputs;
   };
+  // Answer through the service's own channel, after it has packed the
+  // actual job. Tests control when the valid RGB reply reaches the owner.
+  const beginReply = async patternId => {
+    let port;
+    attached.contentWindow = { postMessage(type, _, [peer]) {
+      assert.equal(type, 'pattern-isolation-init');
+      port = peer;
+    } };
+    attached.onload();
+    t.after(() => port.close());
+    const send = data => act(async () => {
+      port.postMessage(data);
+      await setImmediate();
+      await setImmediate();
+    });
+    await send({ ready: true });
+    assert.equal(receiveMessageOnPort(port)?.message.type, 'start');
+    const packet = receiveMessageOnPort(port)?.message;
+    assert.equal(packet?.type, 'render');
+    const { id, sources, sampleCount } = packet.job;
+    assert.equal(sources[0], getPatternById(patternId).code);
+    assert.equal(sampleCount, 553);
+    return value => send({ id, pixels: new Uint8Array(sampleCount * 3).fill(value) });
+  };
   return {
-    request, get starts() { return starts; }, get preview() { return preview; },
+    request, beginReply, get starts() { return starts; }, get preview() { return preview; },
     detach: () => attached.remove(),
     retry: () => act(async () => preview.retry()),
     cover: engaged => act(async () => publishTimelineFrame({ engaged, frame: engaged ? new Map() : null })),
     tick: ms => act(async () => t.mock.timers.tick(ms)),
     hide: hidden => act(async () => { document.hidden = hidden; visibilityChanged(); }),
   };
+}
+
+function installCustomPattern(t) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const pattern = { id: 'custom_still', code: 'return [71,71,71]' };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => key === CUSTOM_PATTERNS_KEY ? JSON.stringify([pattern]) : null,
+  } });
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+    else delete globalThis.localStorage;
+  });
+  return pattern.id;
 }
 
 function assertPlasma(layout, inputs) {
@@ -185,6 +226,95 @@ test('an initially covered opening waits for Timeline to release the artwork', a
   await layout.cover(true);
   await layout.cover(false);
   assert.equal(layout.starts, 1, 'returning to a finished still needs no new request');
+});
+
+test('Timeline covering a running stock opening discards its reply and resamples only when uncovered', async t => {
+  const layout = mountLayout(t);
+  const inputs = await layout.request('plasma');
+  const reply = await layout.beginReply('plasma');
+  let publications = 0;
+  t.after(layout.preview.store.subscribe(() => publications++));
+  await layout.cover(true);
+  await reply(23);
+  await layout.tick(7360);
+  assert.equal(publications, 0);
+  assert.equal(layout.starts, 1);
+  assert.equal(layout.preview.error, null);
+  await layout.cover(false);
+  await layout.tick(3000);
+  assert.equal(publications, 1, 'a discarded still has no subsequent animation tick');
+  assertPlasma(layout, inputs);
+  const starts = layout.starts;
+  assert.ok(starts <= 2, 'allow at most one fresh renderer');
+  await layout.cover(true);
+  await layout.cover(false);
+  await layout.tick(7360);
+  assert.equal(layout.starts, starts);
+  assert.equal(publications, 1, 'a finished opening must not rearm');
+  assert.equal(layout.preview.error, null);
+});
+
+test('a tab switch and Timeline interruption share one automatic opening allowance', async t => {
+  const layout = mountLayout(t);
+  await layout.request('plasma');
+  await layout.hide(true);
+  await layout.hide(false);
+  assert.equal(layout.starts, 2);
+  const reply = await layout.beginReply('plasma');
+  await layout.cover(true);
+  await reply(23);
+  await layout.cover(false);
+  await layout.tick(7360);
+  assert.equal(layout.starts, 2, 'a second interruption cannot restart the renderer');
+  assert.equal(layout.preview.store.read().size, 0);
+  assert.ok(layout.preview.error && !layout.preview.error.waiting, 'manual Retry remains available');
+});
+
+for (const when of ['while hidden', 'after activation']) {
+  test(`a valid custom opening reply ${when} needs a visible manual Retry`, async t => {
+    const layout = mountLayout(t);
+    const id = installCustomPattern(t);
+    await layout.request(id);
+    const reply = await layout.beginReply(id);
+    let publications = 0;
+    t.after(layout.preview.store.subscribe(() => publications++));
+    await layout.hide(true);
+    if (when === 'after activation') await layout.hide(false);
+    await reply(71);
+    if (when === 'while hidden') await layout.hide(false);
+    await layout.tick(7360);
+    assert.equal(publications, 0, 'the old visibility epoch cannot publish');
+    assert.equal(layout.starts, 1, 'custom code must not restart automatically');
+    assert.ok(layout.preview.error && !layout.preview.error.waiting, 'the unlit canvas needs a way to retry');
+    assert.equal(layoutPreviewNotice(layout.preview.error).detail, 'The preview was interrupted.');
+    assert.equal(layoutPreviewNotice(new Error(layout.preview.error.message)).detail, 'Studio could not draw this pattern.');
+    await layout.retry();
+    assert.equal(layout.starts, 2);
+    const fresh = await layout.beginReply(id);
+    await fresh(71);
+    assert.equal(publications, 1);
+    assert.equal(layout.preview.store.read().get('run0').leds[0].r, 71);
+    assert.equal(layout.preview.error, null);
+  });
+}
+
+test('a discarded reply cannot publish or report interruption in a replacement project', async t => {
+  const layout = mountLayout(t);
+  const id = installCustomPattern(t);
+  await layout.request(id);
+  const stale = await layout.beginReply(id);
+  const previous = layout.preview.store;
+  await layout.hide(true);
+  const inputs = await layout.request('plasma', 1);
+  assert.notEqual(layout.preview.store, previous);
+  await stale(71);
+  await layout.hide(false);
+  assert.equal(previous.read().size, 0);
+  assert.equal(layout.preview.store.read().size, 0);
+  assert.equal(layout.preview.error, null);
+  assert.equal(layout.starts, 2);
+  await layout.tick(3000);
+  assertPlasma(layout, inputs);
 });
 
 for (const first of ['Timeline', 'tab']) {
