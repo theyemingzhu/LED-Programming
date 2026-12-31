@@ -459,6 +459,9 @@ async function recoverPartialWithOlderCopies(page: Page, baseURL: string | undef
   installed.devices.standaloneController.defaultLook.patternId = 'plasma';
   installed.devices.standaloneController.led.brightnessLimit = 0.53;
   if (preview) {
+    // Playwright defaults to the legacy inspector. The owner editor offers
+    // GPIO rows on a recovered partial and previews the comp with frames.
+    await page.addInitScript(() => localStorage.setItem('lw_layout_owner_mode', '1'));
     // Make both designs previewable on the same wires. A wiring mismatch
     // would independently suppress frames and conceal an inherited grant.
     const { layout } = drawing;
