@@ -135,6 +135,44 @@ test('Card Home hides idle starter settings through a preview wait and pickup, k
   assert.equal(facts(stopped, { finished: stopped.card.id + ':' + stopped.validatedBootId }), true);
 });
 
+test('a direct Card visit puts project and reset choices after a waiting installation', t => {
+  const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../v3/lw-card.jsx', import.meta.url), 'utf8');
+  const choices = new Function('route', 'layoutWaiting', 'playbackHome', 'showPlayback', 'cardLifecycle',
+    'const showPublicWorkerStart = false, setupLoadOffer = false, installIntentOpen = false, cardRoute = new Map(), wiringTestActive = false, cardBlackedOut = false;'
+    + card.slice(card.indexOf('  const offerProjectStart ='), card.indexOf('  const canContinue ='))
+    + 'return { first: showProjectStart, below: choicesBelow };');
+  // Run the presentation handoff and its cleanups as Card Home updates.
+  const effects = [];
+  let index, waiting = false;
+  const React = { useLayoutEffect(run, deps) {
+    const slot = index++, previous = effects[slot];
+    if (previous && deps.every((value, i) => previous.deps[i] === value)) return;
+    previous?.cleanup?.();
+    effects[slot] = { deps, cleanup: run() };
+  } };
+  const notify = value => { waiting = value; };
+  const present = new Function('React', 'onLayoutWaitChange', 'layoutWait', 'autoPickupTarget', 'openingInstalled',
+    setup.slice(setup.indexOf('  const pendingTarget ='), setup.indexOf('  const identityStatus =')));
+  const report = streamReports(t);
+  const overview = (link, target = 'verified', opening = false) => {
+    index = 0;
+    present(React, notify, deferredLayoutNotice(link), target, opening);
+    return choices({ section: 'overview' }, waiting, false, false);
+  };
+  assert.deepEqual(overview(report(), 'verified', true), { first: true, below: false });
+  const active = report('writer', 'pattern');
+  assert.deepEqual(overview(active), { first: false, below: true });
+  assert.deepEqual(overview(report()), { first: false, below: true });
+  assert.deepEqual(overview(report(), 'verified', true), { first: false, below: true });
+  assert.deepEqual(overview(report(), 'another', true), { first: true, below: false });
+  assert.deepEqual(overview(report()), { first: true, below: false });
+  assert.deepEqual(choices({ section: 'setup' }, true, false, false), { first: false, below: false });
+  assert.deepEqual(choices({ section: 'overview' }, false, true, false), { first: false, below: true });
+  assert.deepEqual(choices({ section: 'overview' }, false, false, false, { state: 'update-recovering' }),
+    { first: false, below: false });
+});
+
 test('a visible viewer waits through the other editor’s screen change, then reads the same head once', async t => {
   const report = streamReports(t);
   const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });

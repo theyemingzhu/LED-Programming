@@ -188,6 +188,7 @@ export function SetupScreen({
   // as the typed-count form below; SetupScreen hands the editor up.
   onCountEditor = null,
   onLoadOfferChange,
+  onLayoutWaitChange,
   installAction = null,
   startOwnsPrimary = false,
   startActions = null,
@@ -1142,6 +1143,16 @@ export function SetupScreen({
       });
     });
   }, [autoPickupKey]);
+  // Keep project choices below a waiting card until that same pickup ends.
+  const pendingTarget = layoutWait || openingInstalled ? autoPickupTarget : '';
+  const layoutWaiting = Boolean(layoutWait);
+  React.useLayoutEffect(() => {
+    if (!pendingTarget || !onLayoutWaitChange) return;
+    return () => onLayoutWaitChange(false);
+  }, [pendingTarget, onLayoutWaitChange]);
+  React.useLayoutEffect(() => {
+    if (layoutWaiting) onLayoutWaitChange?.(true);
+  }, [layoutWaiting, pendingTarget, onLayoutWaitChange]);
   const identityStatus = finishingTest ? 'Checking card' : wiringTestActive
     ? 'Testing lights'
     : identityLifecycle.connectionLabel || identityLifecycle.label;
@@ -1595,6 +1606,7 @@ export function SetupScreen({
     // Identity row and phase ladder therefore spanned the whole window while
     // every other Studio screen sat in 720px. It is now the column.
     <div
+      key="journey"
       className="lw-setup-journey"
       hidden={switchingCard}
       data-testid="setup-journey"
@@ -1904,5 +1916,10 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
-  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled || Boolean(layoutWait) || switchingCard, Boolean(saveDeadline))}</>;
+  return <>
+    {layoutWaiting && panel}
+    {!openingInstalled && firstRunGuide}
+    {!layoutWaiting && panel}
+    {renderHomePanels?.(openingInstalled || Boolean(layoutWait) || switchingCard, Boolean(saveDeadline))}
+  </>;
 }
