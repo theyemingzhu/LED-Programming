@@ -206,7 +206,11 @@ test('the direct Card link puts the active editor before starter and reset choic
   await checkViewerDuringPreview(page, browser, baseURL, '/#screen=card');
 });
 
-async function checkViewerDuringPreview(page: Page, browser: Browser, baseURL: string | undefined, entry: string) {
+test('two clear replies during a Patterns to Layout handoff do not let a viewer take permission', async ({ page, browser, baseURL }) => {
+  await checkViewerDuringPreview(page, browser, baseURL, '/', true);
+});
+
+async function checkViewerDuringPreview(page: Page, browser: Browser, baseURL: string | undefined, entry: string, checkGap = false) {
   const { card, follows } = await tree(page, undefined, { packedHttpFrames: true });
   const other = await browser.newContext({ baseURL, serviceWorkers: 'block' });
   try {
@@ -267,10 +271,43 @@ async function checkViewerDuringPreview(page: Page, browser: Browser, baseURL: s
     await expect(viewer.getByTestId('installed-control-open')).toBeEnabled();
     const writer = card.httpLeaseLog.at(-1)?.windowId;
     expect(writer).toBeTruthy();
-    await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
-    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    // During a real screen switch the old stream is stopped before the new
+    // lease starts. Let the viewer see two ordinary, non-overlapping checks
+    // in that gap. Keep the simulator's actual card, boot and replies.
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    if (checkGap) await page.route('**/stream/lease', async route => {
+      if (route.request().method() === 'POST') await held;
+      await route.fallback();
+    });
+    const pending = checkGap && page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/stream/lease'));
+    try {
+      await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+      await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+      if (pending) {
+        await pending;
+        const recheck = async () => {
+          const next = viewer.waitForRequest(req => req.method() === 'GET' && req.url() === 'http://lightweaver.local/api/status');
+          await viewer.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+          const reply = await (await next).response();
+          expect(await reply?.json()).toMatchObject({
+            cardId: TREE_ID, bootId: card.state.bootId, studioStream: false, streamWindow: '', streamScreen: '',
+          });
+        };
+        // An ordinary poll may already have landed while Arrange was opening.
+        // Do not hold the writer for a whole UI assertion if the viewer took
+        // the grant already. Both status replies must be free of a stream.
+        await recheck();
+        expect(attempts).toEqual([]);
+        await expect(waiting).toHaveText('Waiting for the card to confirm the preview has stopped.', { timeout: 1_000 });
+        await recheck();
+      }
+    } finally {
+      release();
+    }
     await follows();
     await expect.poll(() => screens.has('layout'), { timeout: 30_000 }).toBe(true);
+    expect(attempts).toEqual([]);
     await expect(waiting).toHaveText('Another Studio window is sending from Layout. The saved layout check is waiting.');
     expect(card.httpLeaseLog.at(-1)).toMatchObject({ windowId: writer, screen: 'layout' });
     const frames = card.frames.length;
