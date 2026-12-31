@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { displayedPieceAfter } from '../components/projects/usePlaceSession.js';
 import { pieceFromReads, placeFeedback, reservePlace, sendSentence, sendToAll } from './placeSession.js';
 import { groupControlSummary, placeMemberAvailable } from './placeController.js';
-import { groupControlLine } from './placePlaying.js';
+import { groupControlLine, groupLookReport, pieceLookLine, reportedOff } from './placePlaying.js';
+import { sharedLook } from './placeSet.js';
+import { wallPreviews } from '../components/projects/useWallPicture.js';
 import { clockPlan, sendClock } from './placeClock.js';
 import { controllerLink, controllerRows, createCardController, getCardController, noteSeenCard, observeCardController, releaseCardControl } from './cardController.js';
 
@@ -71,6 +74,118 @@ async function releasedRoom(id) {
   const join = options => reservePlace([piece], { fetchImpl: r.fetchImpl, guardControllers: true, rejoin, ...options });
   return { ...r, join, piece, status: r.records[1].status };
 }
+
+async function peerLook(id, rejoin, change, previous = {}) {
+  const r = await releasedRoom(id);
+  const readPiece = ({ host, piece, status }, index) => pieceFromReads(
+    { cardId: piece.cardId, id: piece.artworkId, name: piece.name }, host, status,
+    { currentId: status.currentLookId, patterns: [
+      { id: 'aurora', label: 'Aurora' }, { id: 'plasma', label: 'Plasma' }, { id: 'fire-' + index, label: 'Fire' },
+    ] }, { blackout: status.blackout },
+  );
+  for (const [index, record] of r.records.entries()) {
+    const { piece, status } = record;
+    Object.assign(status, { currentLookId: 'aurora', currentPatternId: 'aurora', streaming: false, buildNumber: 3500 });
+    if (index === 1) Object.assign(status, previous);
+    Object.assign(piece, readPiece(record, index));
+  }
+  if (!previous.streaming && !previous.blackout) assert.equal(groupLookReport(r.pieces).playing, 'Aurora');
+  r.status.controller = { ...r.status.controller, active: true, generation: r.status.controller.generation + 1,
+    label: 'Stage PC', screen: 'Patterns' };
+  Object.assign(r.status, change);
+  for (const key of Object.keys(change)) if (change[key] === undefined) delete r.status[key];
+  const result = rejoin ? await r.join() : await r.send();
+  assert.equal(result.stopped, true);
+  const failure = (result.reservation || result).failures.get(r.piece.artworkId);
+  assert.equal(failure.reason, 'controller-held');
+  assert.equal(failure.label, 'Stage PC');
+  if (!rejoin) assert.deepEqual(result.summary, { discovered: 2, available: 1, accepted: 0, verified: 0 });
+  assert.deepEqual(r.calls.map(item => item.event), rejoin ? ['read'] : ['read', 'read']);
+  const pieces = [r.pieces[0], displayedPieceAfter(r.piece, rejoin ? failure : result.results[1])];
+  return { pieces, original: r.pieces, readAgain: () => r.records.map(readPiece) };
+}
+
+for (const rejoin of [true, false]) {
+  test(`a peer changing a look before ${rejoin ? 'rejoin' : 'All'} retires the old shared display`, async () => {
+    const { pieces, readAgain } = await peerLook(rejoin ? 430 : 431, rejoin, { currentLookId: 'plasma', currentPatternId: 'plasma' });
+    assert.equal(groupLookReport(pieces).playing, null);
+    assert.equal(pieceLookLine(pieces[0]), 'Aurora');
+    assert.equal(pieceLookLine(pieces[1]), 'Look not confirmed');
+    assert.equal(pieces[1].currentLookId, 'aurora', 'never adopt a different look as our own action');
+    assert.equal(pieceLookLine(readAgain()[1]), 'Plasma', 'Look again reports the freshly checked selection');
+  });
+}
+
+for (const [index, previous] of [{ streaming: true, studioStream: true }, { blackout: true }].entries()) {
+  test(`a new look with ${index ? 'blackout' : 'streaming'} omitted cannot confirm the old output`, async () => {
+    // Build 3500 reports blackout on /zones. The refusal checks only /status.
+    const omitted = index ? { blackout: undefined } : { streaming: undefined, studioStream: undefined };
+    const change = { currentLookId: 'plasma', currentPatternId: 'plasma' };
+    const { original, pieces } = await peerLook(480 + index, !index, { ...omitted, ...change }, previous);
+    assert.equal(groupLookReport(pieces).line, 'Mandala · Look not confirmed');
+    assert.equal(pieceLookLine(pieces[1]), 'Look not confirmed');
+    assert.equal(reportedOff(pieces[1]), false);
+    assert.equal(pieces[1].blackout, original[1].blackout);
+    assert.equal(pieces[1].stream, original[1].stream);
+    const neighbor = { ...pieces[0], stream: 'Live stream' };
+    assert.equal(groupLookReport([neighbor, pieces[1]]).line, 'Some looks are not confirmed.');
+    const matching = await peerLook(482 + index, !index, omitted, previous);
+    assert.equal(pieceLookLine(matching.pieces[1]), index ? 'off' : 'Studio stream');
+    const confirmed = await peerLook(484 + index, !index, change, previous);
+    assert.equal(pieceLookLine(confirmed.pieces[1]), index ? 'off' : 'Studio stream');
+  });
+
+  test(`a refused press retires the cached ${index ? 'blackout' : 'stream'} label when the card contradicts it`, async () => {
+    const { original, pieces, readAgain } = await peerLook(470 + index, !index, {
+      streaming: false, blackout: false, currentLookId: 'plasma', currentPatternId: 'plasma',
+    }, previous);
+    assert.equal(pieceLookLine(original[1]), index ? 'off' : 'Studio stream · card look Aurora');
+    assert.equal(pieceLookLine(pieces[1]), 'Look not confirmed');
+    assert.equal(groupLookReport(pieces).line, 'Mandala · Look not confirmed');
+    assert.equal(pieces[1].blackout, original[1].blackout, 'a refusal cannot change the power toggle');
+    assert.equal(reportedOff(pieces[1]), false);
+    const dimmed = displayedPieceAfter(pieces[1], { status: 'changed' }, { kind: 'brightness', value: 0.15 });
+    assert.equal(pieceLookLine(dimmed), 'Look not confirmed');
+    assert.equal(dimmed.brightness, 0.15);
+    const off = displayedPieceAfter(dimmed, { status: 'changed' }, { kind: 'power', on: false });
+    assert.equal(reportedOff(off), true);
+    assert.equal(pieceLookLine(off), 'off');
+    assert.equal(pieceLookLine(readAgain()[1]), 'Plasma');
+    const unchanged = await peerLook(472 + index, !index, {}, previous);
+    assert.equal(pieceLookLine(unchanged.pieces[1]), index ? 'off' : 'Studio stream');
+  });
+}
+
+test('a piece with a conflicting report cannot inherit its neighbor’s animation', async () => {
+  const { pieces, original } = await peerLook(433, true, { currentLookId: 'plasma', currentPatternId: 'plasma' });
+  const check = list => wallPreviews(list.map(piece => ({ id: piece.artworkId })), list, new Map(), 'one');
+  const before = check(original);
+  assert.ok(before.shared);
+  const after = check(pieces);
+  assert.equal(after.shared, null);
+  assert.deepEqual(after.pictures[0], before.pictures[0]);
+  assert.equal(after.pictures[1], null);
+  assert.equal(sharedLook(pieces), 'Aurora', 'the previous selections remain available for memory');
+});
+
+test('a blocked press preserves an identical report but never clears a previous warning', async () => {
+  let id = 440;
+  for (const rejoin of [true, false]) {
+    const same = await peerLook(id++, rejoin, {});
+    assert.equal(groupLookReport(same.pieces).playing, 'Aurora');
+    for (const evidence of [{ currentLookId: '' }, { currentPatternId: undefined }, { currentLookId: 'plasma' },
+      { currentPatternId: 'plasma' }, { streaming: true }, { streaming: undefined }, { blackout: true },
+      { commandReady: false }, { outputReady: false }, { outputSourceClass: 'artnet' }]) {
+      const { pieces } = await peerLook(id++, rejoin, evidence);
+      assert.equal(groupLookReport(pieces).playing, null, JSON.stringify(evidence));
+      const [left, right] = pieces;
+      const later = displayedPieceAfter(right, { status: 'failed', reason: 'controller-held' }, { kind: 'brightness', value: 0.3 });
+      assert.equal(pieceLookLine(later), 'Look not confirmed');
+      const confirmed = displayedPieceAfter(later, { status: 'changed' }, { kind: 'look-id', lookId: 'aurora' });
+      assert.equal(groupLookReport([left, confirmed]).playing, 'Aurora');
+    }
+  }
+});
 
 test('rejoining checks only the released card and claims without playing or taking over', async () => {
   const r = await releasedRoom(246);

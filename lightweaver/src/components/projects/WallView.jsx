@@ -9,7 +9,7 @@ import { PlaceControllers } from '../card/ControllerRows.jsx';
 import { moveCard } from '../../lib/linkPieces.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { controlFailureSentence, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { groupControlLine, groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { groupControlLine, groupLookReport, pieceLookLine, reportedOff } from '../../lib/placePlaying.js';
 import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
@@ -187,7 +187,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
 
         <div className="wall-stage" ref={boardRef}>
           {movable && <p className="wall-hint">Press a piece to choose it, drag it to say where it hangs</p>}
-          <WallBoard wall={wall} draw={draw} live dark={artworks.map(artwork => pieceOf(artwork)?.blackout === true)} className={all ? 'is-all' : ''}
+          <WallBoard wall={wall} draw={draw} live dark={artworks.map(artwork => reportedOff(pieceOf(artwork)))} className={all ? 'is-all' : ''}
             pieceProps={pieceProps}
             renderPiece={(piece, index) => (
               <span className="wall-label">

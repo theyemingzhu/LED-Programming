@@ -41,6 +41,37 @@ function blinkSentence(piece, status) {
   return `${piece.name} did not answer.`;
 }
 
+// What a piece shows once the card confirmed one write, without reading it again.
+function applied(piece, action) {
+  if (action.kind === 'look') {
+    const lookId = controlBody(piece, action)?.patternId;
+    return lookId ? applied(piece, { kind: 'look-id', lookId }) : piece;
+  }
+  if (action.kind === 'look-id') return {
+    ...piece, currentLookId: action.lookId, blackout: false, playing: false, stream: '',
+    lookConflict: false, blackoutUnconfirmed: false, streamUnconfirmed: false,
+  };
+  if (action.kind === 'power') return { ...piece, blackout: !action.on, blackoutUnconfirmed: false };
+  if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
+  if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };
+  return piece;
+}
+
+export function displayedPieceAfter(piece, result, action) {
+  if (result?.status === 'failed') {
+    if (result.reportedLookId) return applied(piece, { kind: 'look-id', lookId: result.reportedLookId });
+    if (result.reason === 'stream-active') return { ...piece, stream: 'Live stream', lookConflict: true, streamUnconfirmed: false };
+    if (result.reason?.startsWith('controller-')) return result.lookConflict ? {
+      ...piece, lookConflict: true,
+      streamUnconfirmed: result.streamUnconfirmed,
+      blackoutUnconfirmed: result.blackoutUnconfirmed,
+    } : piece;
+    return { ...piece, reachable: false, reason: result.reason };
+  }
+  if (result?.actions) return result.actions.reduce(applied, piece);
+  return action && result?.status === 'changed' ? applied(piece, action) : piece;
+}
+
 export function usePlaceSession({
   place, artworks, cards = [], connected = null, fetchImpl, scenes = null,
   secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions,
@@ -223,19 +254,6 @@ export function usePlaceSession({
   // Off while anything is lit; On only when every piece reached is dark.
   const allOff = reachable.length > 0 && reachable.every(piece => piece.blackout === true);
 
-  // What a piece shows once the card confirmed one write, without reading it again.
-  const applied = (piece, action) => {
-    if (action.kind === 'look') {
-      const lookId = controlBody(piece, action)?.patternId;
-      return lookId ? applied(piece, { kind: 'look-id', lookId }) : piece;
-    }
-    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId, blackout: false, playing: false, stream: '', lookConflict: false };
-    if (action.kind === 'power') return { ...piece, blackout: !action.on };
-    if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
-    if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };
-    return piece;
-  };
-
   // Shown at once, and read by what is sent next in the same press.
   const show = next => { piecesRef.current = next; setPieces(next); };
   // After a failed write the old discovery no longer proves what is there.
@@ -243,14 +261,7 @@ export function usePlaceSession({
   const apply = (results, action) => {
     const next = piecesRef.current.map(piece => {
       const result = results.find(item => item.artworkId === piece.artworkId);
-      if (result?.status === 'failed') {
-        if (result.reportedLookId) return applied(piece, { kind: 'look-id', lookId: result.reportedLookId });
-        if (result.reason === 'stream-active') return { ...piece, stream: 'Live stream', lookConflict: true };
-        if (result.reason?.startsWith('controller-')) return piece;
-        return { ...piece, reachable: false, reason: result.reason };
-      }
-      if (result?.actions) return result.actions.reduce(applied, piece);
-      return action && result?.status === 'changed' ? applied(piece, action) : piece;
+      return displayedPieceAfter(piece, result, action);
     });
     show(next);
     if (!action || choice !== choseRef.current || results.some(result => result.status === 'failed')) setSlider(levelOf(next));

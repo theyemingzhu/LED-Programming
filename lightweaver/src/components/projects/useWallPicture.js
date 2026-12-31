@@ -3,6 +3,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sharedLook, wallLayout } from '../../lib/placeSet.js';
 import { currentLook, lookPicture, pieceDrawing, wallColors } from '../../lib/wallPicture.js';
 
+// Keep the previous selection for recall, but an unconfirmed piece must
+// neither draw it nor inherit a neighboring piece's shared animation.
+export function wallPreviews(artworks, pieces, drawings, play) {
+  const pictures = artworks.map(artwork => {
+    const piece = pieces?.find(item => item.artworkId === artwork.id);
+    return piece?.lookConflict ? null : lookPicture(piece, currentLook(piece), drawings.get(artwork.id));
+  });
+  const shared = play && !pieces?.some(piece => piece.lookConflict) && sharedLook(pieces || [])
+    ? pictures.find(Boolean) || null : null;
+  return { pictures, shared };
+}
+
 // The wall of a place, ready to draw: where each piece sits with its real
 // lights, and the colors at a moment. `play` is how a locked wall plays, or null
 // when each piece plays on its own.
@@ -31,12 +43,7 @@ export function useWallPicture({ artworks, pieces, readProject, play }) {
   const order = artworks.map(artwork => artwork.id).join('|');
   const wall = useMemo(() => wallLayout(order.split('|').filter(Boolean).map(id => ({ id, ...drawings.get(id) }))), [order, drawings]);
 
-  const pictures = useMemo(() => artworks.map(artwork => {
-    const piece = pieces?.find(item => item.artworkId === artwork.id);
-    return lookPicture(piece, currentLook(piece), drawings.get(artwork.id));
-  }), [artworks, pieces, drawings]);
-  // Locked with one look on every piece: that look is drawn for every piece.
-  const shared = play && sharedLook(pieces || []) ? pictures.find(Boolean) || null : null;
+  const { pictures, shared } = useMemo(() => wallPreviews(artworks, pieces, drawings, play), [artworks, pieces, drawings, play]);
   const draw = useCallback(t => (shared
     ? wallColors(play === 'one' ? { wall, one: shared, t } : { wall, pictures: wall.pieces.map(() => shared), t })
     : wallColors({ wall, pictures, t })), [wall, pictures, shared, play]);

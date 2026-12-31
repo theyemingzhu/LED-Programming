@@ -47,12 +47,16 @@ export function playingAfter(before, { who, pieces }) {
 
 const wantedFor = (playing, piece) => playing?.own?.[piece.artworkId] || playing?.all || null;
 
+// A refused press can contradict a cached Off label without changing the power toggle.
+export const reportedOff = piece => piece?.blackout === true && !piece.blackoutUnconfirmed;
+const reportedStream = piece => piece.stream && !piece.streamUnconfirmed;
+
 // A card can report the installed selection even while a stream covers it.
 // Only the display changes here. The selection is still needed for recall.
 export function pieceLookLine(piece) {
-  if (piece.blackout) return 'off';
+  if (reportedOff(piece)) return 'off';
   const look = !piece.lookConflict && piece.looks.find(item => item.id === piece.currentLookId)?.name;
-  if (piece.stream) return look ? `${piece.stream} · card look ${look}` : piece.stream;
+  if (reportedStream(piece)) return look ? `${piece.stream} · card look ${look}` : piece.stream;
   const live = !piece.lookConflict && activeLivePattern(piece);
   if (live) return `${live.name} · Live only`;
   return look || (piece.lookConflict ? 'Look not confirmed' : 'its own look');
@@ -63,7 +67,7 @@ export function groupLookReport(heard) {
   const playing = uncertain.length || heard.some(piece => piece.blackout) ? null : sharedLook(heard);
   const line = !uncertain.length ? ''
     : uncertain.length === 1 ? `${uncertain[0].name} · ${pieceLookLine(uncertain[0])}`
-    : uncertain.every(piece => piece.stream) ? `${uncertain.length} pieces report live streams.` : 'Some looks are not confirmed.';
+    : uncertain.every(reportedStream) ? `${uncertain.length} pieces report live streams.` : 'Some looks are not confirmed.';
   return { playing, line };
 }
 
