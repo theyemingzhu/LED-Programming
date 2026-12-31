@@ -129,10 +129,10 @@ for (const [fault, entry] of [
   });
 }
 
-test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed', async ({ page }) => {
+async function delayedWifiReturn(page: Page, native: boolean) {
   // Opening even a read-only USB port may restart its board. Counting writes
   // alone misses this. The browser has one grant, for the *other* artwork.
-  const cable = await installCable(page, true);
+  const cable = await installCable(page, true, 'boot-matrix-1', native ? 'native-restart' : '');
   const id = 'lw-02a0b1c2d3e4';
   const address = '192.168.18.71';
   const wifi = createCardSimulator({
@@ -158,8 +158,12 @@ test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB
     }
     return route.fallback();
   });
-  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+  await page.goto(STUDIO_ORIGIN + (native ? '/#screen=layout' : '/'), { waitUntil: 'domcontentloaded' });
+  if (native) {
+    await expect(page.locator('.ct-tab[data-card="' + id + '"]')).toHaveAttribute('data-dot', 'on', { timeout: 12_000 });
+  } else {
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+  }
   await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
   expect(slowReplies).toBeGreaterThan(0);
   expect(await page.evaluate(() => (window as any).__firstUsb))
@@ -171,6 +175,14 @@ test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB
   await page.goto('about:blank', { waitUntil: 'commit' });
   await Promise.all([wifi.drainReplies(), cable.drainReplies()]);
   await page.unrouteAll({ behavior: 'wait' });
+}
+
+test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed', async ({ page }) => {
+  await delayedWifiReturn(page, false);
+});
+
+test('reopening Layout on slow Wi-Fi leaves the second card’s native USB serial port closed', async ({ page }) => {
+  await delayedWifiReturn(page, true);
 });
 
 test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
