@@ -274,7 +274,7 @@ function unavailablePiece(artwork, answer) {
   return { piece };
 }
 
-async function readArtwork(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+export async function readArtwork(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
   const hosts = candidateHosts(artwork, { cards, connected, found });
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
   if (answer && !answer.failed) return answer;
