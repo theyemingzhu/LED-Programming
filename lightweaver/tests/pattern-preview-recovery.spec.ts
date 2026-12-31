@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('a saved Layout starts its first renderer on the restored project, never the placeholder', async ({ page }) => {
+async function mountSavedLayout(page: Page) {
   await page.evaluate(async () => {
     const React = (await import('/node_modules/.vite/deps/react.js')).default;
     const client = await import('/node_modules/.vite/deps/react-dom_client.js');
@@ -44,13 +44,53 @@ test('a saved Layout starts its first renderer on the restored project, never th
         const pts = Array.from({ length: count }, (_, x) => ({ x, y: 1, p: x / (count - 1) }));
         return { options: { patternId: 'plasma', strips: [{ id: 'line', pts }] }, mapping: { renderSegments: [] } };
       }, [projectId]);
-      const { store } = usePlayingLayoutFrame(projectLoading ? null : inputs, { playing: false, lit: false, projectId });
-      return React.createElement('output', null, String(useFrameStore(store).get('line')?.leds.length ?? 0));
+      const { store, error } = usePlayingLayoutFrame(projectLoading ? null : inputs, { playing: false, lit: false, projectId });
+      const count = useFrameStore(store).get('line')?.leds.length ?? 0;
+      return React.createElement('output', { 'data-loaded': projectId === project.id && !projectLoading }, error?.message || String(count));
     }
     const root = (client.createRoot || client.default.createRoot)(host);
     root.render(React.createElement(ProjectProvider, null, React.createElement(Canvas)));
   });
+}
+
+test('a saved Layout starts its first renderer on the restored project, never the placeholder', async ({ page }) => {
+  await mountSavedLayout(page);
   await expect(page.locator('output')).toHaveText('553');
+  await expect(page.locator('[data-starts]')).toHaveAttribute('data-starts', '1');
+});
+
+test('an initially hidden Layout gets its first picture on activation without Retry', async ({ page }) => {
+  // A page can load from the address bar before the worker presses Enter.
+  // Model a suspended frame handshake without changing the real startup timer.
+  await page.evaluate(() => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value: true },
+      visibilityState: { configurable: true, value: 'hidden' },
+      prerendering: { configurable: true, value: true },
+    });
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        this.port1.addEventListener('message', event => {
+          if (document.hidden && event.data?.ready === true) event.stopImmediatePropagation();
+        });
+      }
+    };
+  });
+  await mountSavedLayout(page);
+  const picture = page.locator('output');
+  await expect(picture).toHaveAttribute('data-loaded', 'true');
+  await page.waitForTimeout(7358);
+  const before = await picture.textContent();
+  const starts = await page.locator('[data-starts]').count();
+  await page.evaluate(() => {
+    for (const name of ['hidden', 'visibilityState', 'prerendering']) Reflect.deleteProperty(document, name);
+    document.dispatchEvent(new Event('prerenderingchange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect.soft(before).toBe('0');
+  expect.soft(starts).toBe(0);
+  await expect(picture).toHaveText('553', { timeout: 6000 });
   await expect(page.locator('[data-starts]')).toHaveAttribute('data-starts', '1');
 });
 
