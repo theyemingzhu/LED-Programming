@@ -94,6 +94,17 @@ test('remembered cable and current boot suggestions stay separate from existing 
   assert.equal(chooseCheck([record('boot', 4, 'failed')], [cable]), 'boot');
 });
 
+test('save receipts choose the overlapping preview check without displacing transport or panel checks', () => {
+  const receipt = 'lightweaver/src/lib/cardActionTrail.js';
+  const transport = 'lightweaver/src/lib/cardFrameStream.js';
+  for (const file of [receipt, 'lightweaver/src/lib/cardActionTrail.test.js']) {
+    assert.equal(chooseCheck([], [file]), 'intervals', file);
+  }
+  assert.equal(chooseCheck([], [transport]), 'replies');
+  assert.equal(chooseCheck([], ['lightweaver/src/components/card/CardActionTrail.jsx']), 'pair');
+  assert.equal(chooseCheck([], [receipt, transport]), 'parallel');
+});
+
 test('the docked pattern preview has its own check separate from cold startup', () => {
   for (const path of ['lightweaver/src/v3/pane-dock.css', 'lightweaver/src/v3/PaneDock.jsx',
     'lightweaver/tests/patterns-panes.spec.ts']) assert.equal(chooseCheck([], [path]), 'panes', path);

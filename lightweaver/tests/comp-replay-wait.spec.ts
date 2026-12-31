@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { createProjectLifecycle, lifecycleRecordFromState, markPersisted } from '../src/lib/projectLifecycle.js';
 import { createDefaultCircleLayout } from '../src/lib/defaultCircleLayout.js';
 import { addColumn, selectColumn } from '../src/lib/compColumns.js';
 import { createDefaultPatchBoard } from '../src/lib/patchBoard.js';
@@ -44,7 +45,11 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
   project.layout.groupings = playWholeLook(normalizeGroupings({ activeId: 'g1', groupings: [
     { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: 's16' }] }] },
   ] }, project.layout.strips), 'g1', { swatchId: 'plasma' });
-  await page.addInitScript(({ project, identity }) => {
+  // The online swap starts from a saved browser project. Seeding only its
+  // recovery document makes it unsaved until Studio finishes another copy.
+  // Leave every draft-only test and the card installation record alone.
+  const saved = online ? lifecycleRecordFromState(markPersisted(createProjectLifecycle(), 'browser')) : null;
+  await page.addInitScript(({ project, identity, saved }) => {
     if (window !== window.top) return;
     (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 900;
     // A missing autosave or pairing after reload must stay missing.
@@ -54,6 +59,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
     localStorage.setItem('lw_card_host', identity.address);
     localStorage.setItem('lw_chip_card_host', identity.address);
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    if (saved) localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify(saved));
     localStorage.setItem('lw_layout_lights_down_v1', 'off');
     // Delay only one genuine 12-pixel worker response, never a card ACK.
     window.MessageChannel = class extends MessageChannel {
@@ -69,7 +75,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
         });
       }
     };
-  }, { project, identity: { version: 1, id: MATRIX_CARD_ID, address: MATRIX_HOST, exactWritesRequired: true,
+  }, { project, saved, identity: { version: 1, id: MATRIX_CARD_ID, address: MATRIX_HOST, exactWritesRequired: true,
     firmwareVersion: spec.firmwareVersion, buildId: spec.buildId } });
 
   if (online) {
@@ -130,6 +136,8 @@ test('saving an online ring from Card settings returns to a painted Aurora previ
   await projects.getByRole('button', { name: 'Online library', exact: true }).click();
   await projects.getByRole('button', { name: 'Open Mandala Test Copy', exact: true }).click();
   await expect(projects).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Replace current project?' })).toHaveCount(0);
+  expect(posts('/api/config')).toHaveLength(0);
   await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await expect.poll(async () => (await picture()).lit).toBeGreaterThan(12);
   await button('Card').first().click();

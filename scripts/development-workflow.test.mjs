@@ -70,6 +70,7 @@ test('quick runs isolate one failure or run the independent practice checks toge
 for (const [name, file, title] of [
   ['opening', 'pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry'],
   ['replies', 'comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again'],
+  ['intervals', 'comp-follow-recovery', 'Recent check retains earlier unconfirmed attempts when the first layout commit restarts the preview'],
   ['history', 'comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit'],
   ['cable', 'first-card-usb', 'a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed'],
   ['reload', 'first-card-usb', 'an unattended Studio update does not open an authorized USB cable absent from the card list'],

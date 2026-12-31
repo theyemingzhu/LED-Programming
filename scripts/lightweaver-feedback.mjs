@@ -58,6 +58,8 @@ export const quickCases = new Map([
     'Keep Layout hidden past startup. Check that the renderer starts once when the page becomes visible and draws all 553 lights without Retry.']],
   ['replies', ['comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again', /(?:^|[/\\])(?:cardFrameStream|previewRequestTiming|editorFrameDeadline)(?:\.test)?\.js$/,
     'Lose two replies with one confirmation between them. Check for one early timeout, one full wait for four quick replies and one quiet save.']],
+  ['intervals', ['comp-follow-recovery', 'Recent check retains earlier unconfirmed attempts when the first layout commit restarts the preview', /(?:^|[/\\])cardActionTrail(?:\.test)?\.js$/,
+    'Let the first layout finish after two unconfirmed frames. Check the earlier and final counts separately, then verify Aurora on the same card.']],
   ['history', ['comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit', /(?:^|[/\\])(?:useLayoutCanvasInteraction|layoutUndoExact|ControllerMenu)(?:\.test)?\.jsx?$/,
     'End Check colors and close Control. Expect no frames or saves while waiting. Undo should resume Ocean and save once on the same card without changing wiring.']],
   ['mixed', ['pattern-preview-recovery', 'a playing Forge and Ocean preview recovers after two attached stalls', /PatternPreview\.jsx$|pattern-preview-recovery\.spec\.ts$/,
@@ -162,7 +164,7 @@ export function chooseCheck(rows, changed = []) {
   const matched = new Set();
   for (const file of changed) {
     // Prefer an exact filename over broad matches on that file only.
-    const focused = ['opening', 'panes', 'replies', 'history', 'misses', 'memory', 'mood'].find(key => quickCases.get(key)[2].test(file));
+    const focused = ['opening', 'panes', 'replies', 'intervals', 'history', 'misses', 'memory', 'mood'].find(key => quickCases.get(key)[2].test(file));
     if (focused) matched.add(focused);
     else {
       for (const [key, [, , re]] of quickCases) if (re.test(file)) matched.add(key);

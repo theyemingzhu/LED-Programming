@@ -21,7 +21,8 @@ const TREE_ID = 'lw-012345667788';
 // real compositor, isolation service and HTTP frame protocol against a local
 // practice card. For the quiet-save checks, install the original on an
 // empty practice card so Studio has a real receipt for this exact drawing.
-export async function tree(page: Page, groupUrl?: string, { wholePlasma = false, firstSave = false, overlays = 'none', packedHttpFrames = false } = {}) {
+export async function tree(page: Page, groupUrl?: string, { wholePlasma = false, firstSave = false, overlays = 'none', packedHttpFrames = false } = {},
+  firstLayoutCommit?: Promise<void>) {
   const id = groupUrl ? 'lw-40402bad4f7c' : TREE_ID;
   const host = groupUrl ? '192.168.18.70' : 'lightweaver.local';
   const pins = [15, 16, 17, 18];
@@ -140,6 +141,16 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
     return route.fallback();
   });
   if (firstSave) {
+    if (firstLayoutCommit) {
+      let first = true;
+      await page.route(url => url.pathname.endsWith('/projects/commit'), async route => {
+        if (first && route.request().method() === 'POST') {
+          first = false;
+          await firstLayoutCommit;
+        }
+        await route.fallback();
+      });
+    }
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
     await expect.poll(() => page.evaluate(async () => {
       const { getSharedCardLink } = await import('/src/lib/cardLink.js');
@@ -959,17 +970,44 @@ test('Layout Undo keeps the elapsed quiet time across a brief frame gap and expl
   expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
 });
 
-test('Recent check separates two unconfirmed preview attempts without a timeout', async ({ page }) => {
+for (const [overlap, title] of [
+  [false, 'Recent check separates two unconfirmed preview attempts without a timeout'],
+  [true, 'Recent check retains earlier unconfirmed attempts when the first layout commit restarts the preview'],
+] as const) test(title, async ({ page }) => {
   test.setTimeout(defaultTimingName() === 'real' ? 160_000 : 90_000);
-  const { card, pick, follows } = await tree(page, undefined, { firstSave: true, wholePlasma: true, packedHttpFrames: true });
+  // The install can already be playing while its editable backup is pending.
+  // Exercise both orders explicitly, without changing any product deadline.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const { card, pick, follows } = await tree(page, undefined, {
+    firstSave: true, wholePlasma: true, packedHttpFrames: true,
+  }, overlap ? gate : undefined);
   const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  const copies = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/projects/commit');
   const boot = card.state.bootId;
+  const installed = async () => {
+    await expect.poll(async () => {
+      const head = card.state.projectStore?.head;
+      if (!head) return false;
+      return page.evaluate(async expected => {
+        const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+        const link = getSharedCardLink().getState();
+        return link.readiness?.cardId === expected.card && link.validatedBootId === expected.boot
+          && link.readiness?.projectHead === expected.head;
+      }, { card: TREE_ID, boot, head });
+    }, { timeout: 12_000 }).toBe(true);
+    expect(copies()).toHaveLength(1);
+    expect(copies()[0].exact).toEqual({ cardId: TREE_ID, bootId: boot });
+    expect(copies()[0].body).toMatchObject({ contentHash: card.state.projectStore!.head });
+  };
   expect(writes()).toHaveLength(1);
+  if (!overlap) await installed();
   await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 8000; });
   await pick('Aurora');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await follows();
   const start = card.frames.length;
-  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(start + 8);
+  await expect.poll(() => card.frames.length, { intervals: [50], timeout: 6000 }).toBeGreaterThan(start + 8);
   const attempts: Array<{ sequence: number; leaseId: string }> = [];
   await page.route('**/stream/frame', route => {
     if (route.request().method() !== 'POST' || attempts.length >= 4) return route.fallback();
@@ -981,10 +1019,21 @@ test('Recent check separates two unconfirmed preview attempts without a timeout'
       contentType: 'application/json', body: '{"ok":' });
     return route.fallback();
   });
-  await expect.poll(() => attempts.length).toBe(4);
+  try {
+    await expect.poll(() => attempts.length, { intervals: [50] }).toBe(4);
+    if (overlap) {
+      const frames = card.frames.length;
+      await expect.poll(() => card.frames.length, { intervals: [50] }).toBeGreaterThan(frames);
+      expect(copies()).toHaveLength(0);
+      expect(writes()).toHaveLength(1);
+    }
+  } finally {
+    release();
+  }
   const seq = attempts[0].sequence;
   expect(attempts.map(frame => frame.sequence)).toEqual([seq, seq, seq + 1, seq + 1]);
   expect(new Set(attempts.map(a => a.leaseId)).size).toBe(1);
+  if (overlap) await installed();
   await expect.poll(() => writes().length, { timeout: 20_000 }).toBe(2);
   expect(writes()[1].exact).toEqual({ cardId: TREE_ID, bootId: boot });
   expect(JSON.stringify(writes()[1].body)).toContain('aurora');
@@ -992,12 +1041,24 @@ test('Recent check separates two unconfirmed preview attempts without a timeout'
   await page.getByRole('button', { name: 'Card tools', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Recent check' }).click();
   const timing = page.getByTestId('save-timing');
-  await expect(timing).toContainText('2 unconfirmed · 0 timed out · 0 HTTP errors');
+  const history = page.getByTestId('card-action-text');
+  if (overlap) {
+    await expect(timing).toContainText('Save countdown restarted');
+    await expect(timing).toContainText(/Final preview · \d+ frames accepted · 0 unconfirmed/);
+    await expect(timing).toContainText(/Earlier preview · .*2 unconfirmed/);
+    await expect(history).toHaveValue(/Earlier preview · .*2 unconfirmed/);
+  } else {
+    await expect(timing).toContainText(/Final preview · \d+ frames accepted · 2 unconfirmed · 0 timed out · 0 HTTP errors/);
+    await expect(timing).not.toContainText('Earlier preview');
+  }
   await expect(timing).toContainText('0 long gaps');
   for (const detail of ['1 before a reply', '1 unreadable reply']) {
     await expect(timing).toContainText(detail);
-    await expect(page.getByTestId('card-action-text')).toHaveValue(new RegExp(detail));
+    await expect(history).toHaveValue(new RegExp(detail));
   }
+  expect(copies()).toHaveLength(2);
+  expect(copies()[1].exact).toEqual({ cardId: TREE_ID, bootId: card.state.bootId });
+  expect(copies()[1].body).toMatchObject({ contentHash: card.state.projectStore!.head });
   expect(writes()).toHaveLength(2);
 });
 

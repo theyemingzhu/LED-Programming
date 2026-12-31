@@ -113,6 +113,8 @@ If **Last reply is out of date** appears, wait for a fresh reading before compar
 
 An unconfirmed picture leaves delivery uncertain. **Before a reply** means Studio received no response headers. **Unreadable reply** means a response arrived but its contents could not be read as JSON. Older records may have only the count. Keep gaps between status readings separate from missed requests and from a stop in the lights.
 
+If **Save countdown restarted** appears, check the whole timeline for that selection. A previous save can finish its layout backup while a new look is playing. Studio checks the new saved copy and starts a fresh countdown. **Final preview** covers the last interval only. **Earlier preview** lists separate evidence from before the restart when Studio can match it to the same selection and connection. Treat unavailable counts as unknown. A clean final interval alone cannot establish that every frame arrived.
+
 ## Save and recovery boundaries
 
 A local draft, an online revision, a downloaded file, an accepted live picture and a stored card project are distinct. Automatic storage still waits for two quiet minutes and the normal eligibility checks. A manual save can change the card’s installed design and Timeline. A missing acknowledgement, blocked test, draft-only decision, controller change or preview failure must never become proof of a completed save.
