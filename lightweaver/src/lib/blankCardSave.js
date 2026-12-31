@@ -13,6 +13,7 @@ import { withStudioHardwareOperation } from './studioHardwareOperation.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
+import { holdUpdateForCardSave } from './keepOnPiece.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from './cardLayoutBackup.js';
 import { publishNotice } from './noticeLayer.js';
 import { normalizeReact } from './soundReaction.js';
@@ -96,13 +97,15 @@ export async function saveProjectToBlankCard({
       // the project already installed must stay read-only. Ask the store
       // directly here, never rely on a cached "empty" from before the save.
       if (selected && offlineProject) {
+        // Playback can proceed while the copy returns, but Studio must not reload.
+        const releaseUpdate = holdUpdateForCardSave();
         void saveInstalledLayoutBackup({
           host, prepared, session, project: offlineProject, previousStatus: link.readiness, firstInstall: status,
         }).then(result => {
           if (result.reason === 'too-big') publishNotice({
             key: 'first-install-backup', tone: 'info', title: LAYOUT_BACKUP_TOO_BIG_SENTENCE, source: 'blankCardSave',
           });
-        });
+        }).finally(releaseUpdate);
       }
       return { ...verification, project: {
         projectId: installedId, projectRevision: prepared.config.projectRevision, projectFingerprint: prepared.config.projectFingerprint,
