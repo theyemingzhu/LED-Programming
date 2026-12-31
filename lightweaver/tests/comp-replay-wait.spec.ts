@@ -103,7 +103,10 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
 
 test.use({ launchOptions: { ...guardLaunchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('saving an online ring from Card settings returns to a painted Aurora preview in Patterns', async ({ page, baseURL }) => {
+for (const [refuseRead, name] of [
+  [false, 'saving an online ring from Card settings returns to a painted Aurora preview in Patterns'],
+  [true, 'Patterns reports a refused offline copy after the automatic return from Card'],
+] as const) test(name, async ({ page, baseURL }) => {
   if (!baseURL || !isLoopbackHost(new URL(baseURL).hostname) || physicalCardAllowed) throw Error('Local practice cards only');
   await page.setViewportSize({ width: 1386, height: 1280 });
   await installHttpsStudio(page, baseURL);
@@ -161,6 +164,23 @@ test('saving an online ring from Card settings returns to a painted Aurora previ
     const report = await response.json().catch(() => null);
     if (report?.bootId && report.bootId !== before) reads.push(report);
   });
+  // A first read by the writer can finish after Card has yielded to Patterns.
+  // Let later ordinary reads succeed without rewriting the original receipt.
+  let layoutReads = 0;
+  await page.route('**/api/projects/read**', async route => {
+    const request = route.request();
+    if (request.method() !== 'GET' || !card.state.projectStore || !posts('/api/projects/commit').length) return route.fallback();
+    const headers = request.headers();
+    if (headers['x-lightweaver-expected-head'] !== card.state.projectStore.head) return route.fallback();
+    expect(headers['x-lightweaver-card-id']).toBe(MATRIX_CARD_ID);
+    expect(headers['x-lightweaver-boot-id']).toBe(card.state.bootId);
+    if (++layoutReads === 1 && refuseRead) {
+      await page.waitForURL(/#screen=pattern\b/, { timeout: 10_000 });
+      return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { ok: false, error: 'owner capability rejected' } });
+    }
+    return route.fallback();
+  });
   // This confirmation enters the replacement route and starts a single write.
   await save.click({ timeout: 8000 });
   await expect(page).toHaveURL(/#screen=pattern\b/, { timeout: 60_000 });
@@ -191,7 +211,53 @@ test('saving an online ring from Card settings returns to a painted Aurora previ
   const [commit] = posts('/api/projects/commit');
   expect(commit.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
   expect(commit.body).toMatchObject({ contentHash: card.state.projectStore!.head });
+  await expect.poll(() => layoutReads).toBeGreaterThan(0);
   expect((await picture()).lit).toBeGreaterThan(12);
+  const warning = page.getByTestId('card-layout-warning');
+  if (refuseRead) {
+    await expect(warning).toBeVisible({ timeout: 8000 });
+    await expect(warning).toContainText('Studio could not verify the offline layout copy.');
+  } else await expect(warning).toHaveCount(0);
+  await page.getByRole('button', { name: 'Card tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click();
+  const recent = page.getByRole('dialog', { name: 'Recent check' });
+  const result = refuseRead ? 'Playback saved. Offline layout · request refused · reading the copy back'
+    : 'Playback saved. Offline layout verified.';
+  await expect(recent.getByTestId('card-action-summary')).toContainText(result);
+  await recent.getByRole('button', { name: 'Close', exact: true }).click();
+  if (refuseRead) {
+    await expect(warning).toBeInViewport();
+    await expect(warning).toHaveRole('status');
+  } else await expect(warning).toHaveCount(0);
+  await expect(canvas).toBeInViewport();
+  await expect.poll(async () => (await picture()).lit).toBeGreaterThan(12);
+  if (refuseRead) {
+    // The title is portaled into the room header. The layer text can spill
+    // outside a shrunken target even when the two outer boxes do not overlap.
+    const target = page.getByTestId('patterns-target');
+    const layer = target.locator('.pl-target-layer');
+    const chip = page.getByTestId('installed-project-chip');
+    const tools = page.getByRole('button', { name: 'Card tools', exact: true });
+    for (const [width, height] of [[390, 844], [320, 680], [760, 900], [1280, 770]]) {
+      await page.setViewportSize({ width, height });
+      await expect(layer).toHaveText('Whole piece');
+      await expect(chip).toBeInViewport();
+      await expect(tools).toBeInViewport();
+      await expect.poll(async () => {
+        const layerText = await layer.evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect().toJSON();
+        });
+        const boxes = await Promise.all([chip.boundingBox(), tools.boundingBox()]);
+        return layerText.width > 0 && layerText.left >= 0 && layerText.right <= width
+          && boxes.every(box => box && (layerText.right <= box.x || layerText.left >= box.x + box.width
+            || layerText.bottom <= box.y || layerText.top >= box.y + box.height));
+      }, { message: 'Whole piece must stay separate from the install status and tools at ' + width, timeout: 3000 }).toBe(true);
+    }
+  }
+  expect(posts('/api/config')).toHaveLength(1);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
 });
 
 for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as const) {
