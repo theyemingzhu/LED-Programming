@@ -239,7 +239,13 @@ export function TimelineBar({ state, onOpenChange = null, shown = null, liveCard
 
   // A take keeps the clock running and the canvas on the Timeline while the sheet is open for cell clicks.
   useEffect(() => { if (sheetOpen) { setOpen(false); if (!recording) disengage(); } }, [sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleOpen = () => { if (open && !recording) { disengage(); } setOpen(value => !value); };
+  const toggleOpen = () => {
+    if (open && !recording) disengage();
+    // Show the first Add button at its final position. A height glide can
+    // move it off a stationary pointer between press and release.
+    if (!open && !hasMoments) skipGlide();
+    setOpen(value => !value);
+  };
   const select = useCallback((id, atMs) => {
     const moment = moments.find(item => item.id === id);
     setSelectedId(id);
