@@ -12,7 +12,8 @@ import { openCardFromBar } from './harness/cardTab';
 import { cardState, MATRIX_CARD_ID, MATRIX_HOST } from './harness/cardStates';
 import { guardLaunchOptions, isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
 
-async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false, online?: LibraryFixture) {
+async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false, online?: LibraryFixture,
+  packedHttpFrames = false) {
   test.setTimeout(restartOnSave ? 140_000 : 60_000);
   if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
   const spec = { ...cardState('playing'), pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true,
@@ -20,7 +21,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
       cardName: 'Spirit', projectName: 'Mandala Test' } : {}),
     exactWrites: true, ownerNoTouch: true, studioStreamPriority: true };
   const card = createCardSimulator(spec, { cardId: MATRIX_CARD_ID, previewPlayback: { syncZones: false, zones: [] },
-    independentLayoutHead,
+    independentLayoutHead, packedHttpFrames,
     initialOutputs: [{ id: 'out16', pin: 16, pixels: 12, segments: [{ id: 'run-s16', count: 12, direction: 'forward' }] }],
   });
   if (restartOnSave) card.setRestartSilence(process.env.LW_PRACTICE_TIMING === 'real' ? 14_000 : 900);
@@ -590,6 +591,48 @@ test('a separate comp says Live preview only and keeps the draft when the instal
   expect(card.frames.length).toBe(released);
   expect(persistent()).toEqual([]);
   expect(posts().filter(r => r.path === '/api/control')).toHaveLength(1);
+});
+
+test('one late acceptance on a moving 12-light preview does not strand the next picture', async ({ page }) => {
+  const { card, status } = await openSeparateDraft(page, true, true, undefined, true);
+  await page.getByTestId('pattern-tile-aurora').click();
+  await expect(status).toHaveAttribute('data-follow', 'follows', { timeout: 9000 });
+  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(14);
+  expect(card.frames.at(-1)).toHaveLength(12);
+  const leases = card.httpLeaseLog.length;
+  expect(leases).toBeGreaterThan(0);
+  const before = card.frames.length;
+  const frames: Array<{ at: number; sequence: number; leaseId: string; rgbBase64: string }> = [];
+  let release!: () => void;
+  const lost = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/stream/frame', async route => {
+    if (route.request().method() !== 'POST' || frames.length >= 3) return route.fallback();
+    const frame = route.request().postDataJSON();
+    frames.push({ ...frame, at: Date.now() });
+    if (frames.length === 1) await new Promise(resolve => setTimeout(resolve, 320));
+    if (frames.length === 2) {
+      await lost;
+      return route.abort('timedout');
+    }
+    return route.fallback();
+  });
+  try {
+    await expect.poll(() => frames.length, { timeout: 6000 }).toBe(3);
+    const [late, held, fresh] = frames;
+    expect(held.at - late.at).toBeGreaterThanOrEqual(300);
+    expect(held.rgbBase64).toHaveLength(48);
+    expect(fresh.rgbBase64).toHaveLength(48);
+    expect(held.leaseId).toBe(late.leaseId);
+    expect(held.sequence).toBe(late.sequence + 1);
+    expect(fresh.sequence).toBe(held.sequence);
+    expect(fresh.leaseId).toBe(held.leaseId);
+    expect(fresh.rgbBase64).not.toBe(held.rgbBase64);
+    expect(fresh.at - held.at).toBeLessThan(1500);
+  } finally { release(); }
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before + 2);
+  expect(card.httpLeaseLog).toHaveLength(leases);
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(?:exact\/v1\/)?(config|projects|wiring|control|update|wifi|reboot)\b/.test(r.path))).toEqual([]);
 });
 
 test('a resumed 12-light Plasma comp keeps its grant through one 800ms renderer delay', async ({ page }) => {
