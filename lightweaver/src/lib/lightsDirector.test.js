@@ -1083,9 +1083,10 @@ test('a reconnecting claim does not retry while its screen is behind, and retrie
 // ---- reconnect after the card restarted, and a refused permission ----
 import { ensureLiveStreamPermission } from './lightsDirector.js';
 
-// One exact on-air comp. A lost permission response does not take down
+// One exact editor stream. A lost permission response does not take down
 // its existing frame lease. Only the browser's 60 s permission expires.
-async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutError'), again = false } = {}) {
+async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutError'), again = false,
+  screen = 'pattern', missedCheck = 2 } = {}) {
   const cardId = 'lw-001122334455';
   const link = { host: 'card.local', transport: 'direct', state: 'connected-direct', card: { id: cardId },
     expectedCard: { id: cardId, pickerSelectionId: 'one' }, validatedBootId: 'boot-1', operationGeneration: 1, disconnectGeneration: 0,
@@ -1101,7 +1102,7 @@ async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutE
     async issueOwnerCapability({ expectedProjectHead }) {
       assert.equal(expectedProjectHead, 'head');
       calls.push(clock.now());
-      if (calls.length === 2 || (again && calls.length === 3)) {
+      if (calls.length === missedCheck || (again && calls.length === missedCheck + 1)) {
         await new Promise(resolve => clock.setTimeoutImpl(resolve, 2500));
         throw failure;
       }
@@ -1119,10 +1120,10 @@ async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutE
       reacquire: () => assert.fail('a renewal must not reopen a route'),
     }),
   } });
-  director.setFrontScreen('pattern');
+  director.setFrontScreen(screen);
   const target = { ...editorTarget, cardId, controllerGeneration: 3 };
   const claim = claimOf(director, 'comp', '#111111', { ...editorClaim, ...target,
-    getFrame: () => Array(12).fill('#111111'), screen: 'pattern', source: 'By GPIO · Aurora',
+    getFrame: () => Array(screen === 'layout' ? 553 : 12).fill('#111111'), screen, source: 'By GPIO · Plasma',
     validate: () => state.allowed });
   await director.whenSettled();
   const ack = () => {
@@ -1134,7 +1135,7 @@ async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutE
   };
   ack();
   clock.setIntervalImpl(ack, 500);
-  const proof = () => director.patternDelivery(target);
+  const proof = () => director.patternDelivery(target, screen);
   const first = proof().stream;
   await clock.advance(40000);
   assert.deepEqual(calls, [0, 40000]);
@@ -1151,16 +1152,29 @@ test('one lost 40 s renewal on the same healthy comp keeps the original stream b
   }
 });
 
-test('a missed renewal never retries across a handoff, lost proof, expiry or refusal', async () => {
+test('a missed renewal at 80 s leaves the same verified Layout preview live at 120 s', async () => {
+  const run = await runningCompRenewal({ screen: 'layout', missedCheck: 3 });
+  await run.clock.advance(41_000);
+  assert.deepEqual(run.calls, [0, 40_000, 80_000]);
+  assert.equal(run.proof().stream, run.first);
+  await run.clock.advance(40_000);
+  assert.equal(run.sessions.length, 1, 'a lost renewal must not discard the quiet time at 100 s');
+  assert.equal(run.proof().stream, run.first);
+  assert.deepEqual(run.calls, [0, 40_000, 80_000, 82_500, 120_000]);
+});
+
+for (const screen of ['pattern', 'layout']) test(screen + ' missed renewal never retries across a handoff, lost proof, expiry or refusal', async () => {
   for (const interrupt of [
     ({ claim }) => claim.release({ immediate: true }),
+    ({ director }) => director.suspend('save'),
     ({ claim }) => claim.setSource('By GPIO · Fire'),
-    ({ director }) => director.setFrontScreen('layout'),
+    ({ director }) => director.setFrontScreen(screen === 'layout' ? 'pattern' : 'layout'),
     ({ state }) => { state.allowed = false; },
     ({ state }) => { state.hidden = true; },
     ({ state }) => { state.frames = false; },
     ({ state }) => { state.expires = 44000; },
     ({ state }) => { state.grant = 'newer'; },
+    ({ state }) => { state.authority.revoked = true; },
     ({ state }) => { state.authority.readOnlyPermission = true; },
     ({ state }) => { state.authority.ownerCapabilityExpectedHead = 'earlier'; },
     ({ state }) => { state.authority = { ...state.authority }; },
@@ -1170,24 +1184,28 @@ test('a missed renewal never retries across a handoff, lost proof, expiry or ref
     ...[{ bootId: 'boot-2' }, { cardId: 'lw-other' }, { projectRevision: 1 }, { projectHead: 'new' }].map(patch =>
       ({ state, link }) => { state.link = { ...link, readiness: { ...link.readiness, ...patch } }; }),
   ]) {
-    const run = await runningCompRenewal();
-    interrupt(run);
+    const run = await runningCompRenewal({ screen });
+    await interrupt(run);
+    const expires = run.state.expires;
     await run.clock.advance(3500); // before the short grant's ordinary expiry
     assert.deepEqual(run.calls, [0, 40000], String(interrupt));
+    assert.equal(run.state.expires, expires);
   }
   for (const failure of [new DOMException('cancelled', 'AbortError'), new Error('unverified permission'),
     Object.assign(new TypeError('rejected'), { status: 403, reason: 'http' })]) {
-    const run = await runningCompRenewal({ failure });
+    const run = await runningCompRenewal({ screen, failure });
     await run.clock.advance(6000);
     assert.deepEqual(run.calls, [0, 40000]);
+    assert.equal(run.state.expires, 60000);
   }
 });
 
-test('a second missed renewal ends at the original expiry and requires a new session', async () => {
-  const run = await runningCompRenewal({ again: true });
+for (const screen of ['pattern', 'layout']) test(screen + ' ends a second missed renewal at the original expiry and requires a new session', async () => {
+  const run = await runningCompRenewal({ screen, again: true });
   await run.clock.advance(19999);
   assert.deepEqual(run.calls, [0, 40000, 42500]);
   assert.equal(run.state.expires, 60000);
+  assert.equal(run.state.authority.ownerCapabilityRemainingMs, 1);
   await run.clock.advance(1001);
   assert.equal(run.sessions.length, 2);
   assert.notEqual(run.proof().stream, run.first);

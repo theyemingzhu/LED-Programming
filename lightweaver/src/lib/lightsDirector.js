@@ -297,11 +297,14 @@ export function createLightsDirector({
     pumpTimer = setIntervalImpl(pushNow, Math.round(1000 / fps));
     renewTimer = setIntervalImpl(() => {
       const token = current;
-      const first = token && patternDelivery(token);
+      // A late reply can be retried only for the same foreground editor
+      // that was delivering frames when this renewal started.
+      const screen = frontScreen;
+      const first = token && patternDelivery(token, screen);
       const renewalCurrent = first?.delivered && (link => {
         if (token !== current || token.cardId !== link.card?.id || token.bootId !== link.validatedBootId
           || token.projectId !== link.readiness?.projectId || visibility?.isHidden()) return false;
-        const latest = patternDelivery(token);
+        const latest = patternDelivery(token, screen);
         return latest?.delivered && latest.stream === first.stream && latest.ackAt > first.ackAt;
       });
       void Promise.resolve().then(() => token === current && !token?.stopping && ensurePermission(host, { renewalCurrent }))
@@ -682,7 +685,7 @@ export function createLightsDirector({
   }
 
   // A delay can pause the active editor's quiet save only while its own
-  // picture is on the same live stream. Permission renewal is Patterns-only.
+  // picture is on the same live stream. Callers without a screen require Patterns.
   function patternDelivery({ host, cardId, bootId, projectId, controllerGeneration }, screen = 'pattern') {
     const driver = claims.get(snapshot.driver);
     if (!cardId || !bootId || !projectId || !Number.isSafeInteger(controllerGeneration)
