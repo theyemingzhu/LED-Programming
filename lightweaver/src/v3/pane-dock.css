@@ -3,7 +3,8 @@
 .pl-stage { display: contents; }
 
 .pm.pm-workspace.pm-studio[data-panes] { padding: 0; }
-.pm.pm-workspace.pm-studio[data-panes] .pm-grid { position: relative; display: block; background: var(--border-soft); }
+/* Until PaneDock resizes the absolute panes, their old bounds can trigger page scrollbars and resize the grid again. */
+.pm.pm-workspace.pm-studio[data-panes] .pm-grid { position: relative; display: block; overflow: clip; background: var(--border-soft); }
 .pm.pm-workspace.pm-studio[data-panes][data-layers] .pm-library-col { padding: 0; border: 0; }
 .pm.pm-workspace.pm-studio[data-panes] .pm-piece-col { display: contents; }
 .pm.pm-workspace.pm-studio[data-panes] :is(.pl-stage, .pl-comps, .pm-library-col, .pm-aside) { position: absolute; isolation: isolate; box-sizing: border-box; min-width: 0; max-height: none; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg-panel); }
