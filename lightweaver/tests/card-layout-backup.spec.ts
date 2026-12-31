@@ -71,6 +71,87 @@ test('Card Home opens the stored layout once before reconstructing straight stri
   expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
 });
 
+function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulator>, resetReason = 3) {
+  Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500,
+    independentLayoutHead: true, resetReason });
+  let bootAt = 0;
+  const asks: number[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (!bootAt && path.endsWith('/api/status')) {
+      bootAt = Date.now() - 4000;
+      Object.assign(card.state, { bootedAt: bootAt });
+    }
+    if (request.method() === 'POST' && path.endsWith('/owner/capability')) asks.push(Date.now() - bootAt);
+  });
+  const readings: number[] = [];
+  page.on('response', async response => {
+    if (new URL(response.url()).pathname.endsWith('/api/status') && response.request().method() === 'GET') {
+      const status = await response.json().catch(() => null);
+      if (status?.cardId === card.state.cardId) readings.push(status.uptimeMs);
+    }
+  });
+  return { asks, readings };
+}
+
+// A second profile can first see a software-restarted 3500 while the
+// original editor is still writing its layout. A list lookup also asks
+// for the one owner permission, even if the viewer never clicks anything.
+for (const previous of ['older', 'empty'] as const) {
+  test('a passive opening after a software restart leaves the layout writer alone with an ' + previous + ' store', async ({ page }) => {
+    const { card, backup } = curvedLayout();
+    const saved = card.state.projectStore!;
+    const prior = createCardSimulator(LAYOUT_BACKUP_CARD_STATE);
+    card.state.projectStore = previous === 'older' ? prior.state.projectStore : null;
+    const { asks, readings } = observeFreshBoot(page, card);
+    const visits = () => card.requests.filter(r => r.method === 'POST' || r.path.startsWith('/api/projects/'));
+    await openStudioOn(page, card);
+    await expect.poll(() => readings.length).toBeGreaterThan(0);
+    expect(readings[0]).toBeLessThan(12_000);
+    // Cross the normal pickup retry. This includes both the Card page and
+    // the background layout check that runs without user interaction.
+    await page.waitForTimeout(1800);
+    expect(visits().map(r => r.path)).toEqual([]);
+    const wait = page.getByTestId('card-layout-waiting');
+    await expect(wait).toHaveText('The card just restarted. The saved layout will be checked shortly.');
+    await expect(page.getByTestId('installed-project-open')).toBeEnabled();
+    await expect(page.getByTestId('fact-outputs')).toHaveCount(0);
+    // The other profile finishes with a different head on the same boot.
+    card.state.projectStore = saved;
+    await expect.poll(() => visits().map(r => r.path), { timeout: 11_000 }).toEqual([
+      '/api/owner/capability', '/api/projects/list', '/api/projects/read',
+    ]);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toBeGreaterThanOrEqual(12_000);
+    expect(readings.some(age => age >= 12_000)).toBe(true);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name))
+      .toBe(backup.name);
+    await expect(wait).toHaveCount(0);
+    expect(card.frames).toHaveLength(0);
+  });
+}
+
+for (const entry of ['manual open', 'power-on'] as const) {
+  test('an early ' + entry + ' still loads the correct installed copy', async ({ page }) => {
+    const { card, backup } = curvedLayout();
+    const { asks } = observeFreshBoot(page, card, entry === 'manual open' ? 3 : 1);
+    await openStudioOn(page, card);
+    if (entry === 'manual open') {
+      const open = page.getByTestId('installed-project-open');
+      await expect(open).toBeVisible({ timeout: 5000 });
+      expect(asks).toEqual([]);
+      await open.click();
+    }
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name),
+      { timeout: 6000 }).toBe(backup.name);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toBeLessThan(12_000);
+    expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(1);
+    expect(card.requests.some(r => r.path === '/api/config' && r.method === 'POST')).toBe(false);
+    expect(card.frames).toHaveLength(0);
+  });
+}
+
 for (const mode of ['hidden', 'prerender'] as const) {
   test('a ' + mode + ' opening waits for visibility before asking for the card layout', async ({ page }) => {
     const { card, backup } = curvedLayout();
