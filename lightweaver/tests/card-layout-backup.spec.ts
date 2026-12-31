@@ -369,10 +369,20 @@ for (const refused of [false, true]) {
     });
     await page.getByTestId('layout-send-to-card').click();
     await expect.poll(() => reads, { timeout: 30000 }).toBeGreaterThan(0);
-    await expect(page.getByText(/Installed revision .* on card/)).toBeVisible();
+    const install = page.getByText(/Installed revision .* on card/);
+    await expect(install).toBeVisible();
     const warning = page.getByText(/Studio could not verify the offline layout copy\./);
-    if (refused) await expect(warning).toBeVisible();
-    else await expect(warning).toHaveCount(0);
+    const caution = page.getByTestId('card-layout-warning');
+    if (refused) {
+      await expect(warning).toBeVisible();
+      await expect(install).not.toContainText('Studio could not verify');
+      await expect(caution).toHaveRole('status');
+      await expect(caution.locator('.lwui-card-warning')).toHaveText('Studio could not verify the offline layout copy.');
+      await expect(caution).toBeVisible();
+    } else {
+      await expect(warning).toHaveCount(0);
+      await expect(caution).toHaveCount(0);
+    }
     await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
     const result = refused ? 'Playback saved. Offline layout · request refused · reading the copy back'
       : 'Playback saved. Offline layout verified.';
