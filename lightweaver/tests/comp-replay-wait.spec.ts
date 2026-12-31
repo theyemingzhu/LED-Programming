@@ -1,12 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { createProjectLifecycle, lifecycleRecordFromState, markPersisted } from '../src/lib/projectLifecycle.js';
+import { createDefaultCircleLayout } from '../src/lib/defaultCircleLayout.js';
+import { addColumn, selectColumn } from '../src/lib/compColumns.js';
+import { createDefaultPatchBoard } from '../src/lib/patchBoard.js';
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
+import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { LibraryFixture } from './harness/libraryFixture';
 import { createCardSimulator } from './harness/cardSimulator';
 import { openCardFromBar } from './harness/cardTab';
 import { cardState, MATRIX_CARD_ID, MATRIX_HOST } from './harness/cardStates';
-import { isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
+import { guardLaunchOptions, isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
 
-async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false) {
+async function openSeparateDraft(page: Page, restartOnSave = false, independentLayoutHead = false, online?: LibraryFixture) {
   test.setTimeout(restartOnSave ? 140_000 : 60_000);
   if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
   const spec = { ...cardState('playing'), pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true,
@@ -39,7 +45,11 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
   project.layout.groupings = playWholeLook(normalizeGroupings({ activeId: 'g1', groupings: [
     { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: 's16' }] }] },
   ] }, project.layout.strips), 'g1', { swatchId: 'plasma' });
-  await page.addInitScript(({ project, identity }) => {
+  // The online swap starts from a saved browser project. Seeding only its
+  // recovery document makes it unsaved until Studio finishes another copy.
+  // Leave every draft-only test and the card installation record alone.
+  const saved = online ? lifecycleRecordFromState(markPersisted(createProjectLifecycle(), 'browser')) : null;
+  await page.addInitScript(({ project, identity, saved }) => {
     if (window !== window.top) return;
     (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 900;
     // A missing autosave or pairing after reload must stay missing.
@@ -49,6 +59,7 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
     localStorage.setItem('lw_card_host', identity.address);
     localStorage.setItem('lw_chip_card_host', identity.address);
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    if (saved) localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify(saved));
     localStorage.setItem('lw_layout_lights_down_v1', 'off');
     // Delay only one genuine 12-pixel worker response, never a card ACK.
     window.MessageChannel = class extends MessageChannel {
@@ -64,10 +75,22 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
         });
       }
     };
-  }, { project, identity: { version: 1, id: MATRIX_CARD_ID, address: MATRIX_HOST, exactWritesRequired: true,
+  }, { project, saved, identity: { version: 1, id: MATRIX_CARD_ID, address: MATRIX_HOST, exactWritesRequired: true,
     firmwareVersion: spec.firmwareVersion, buildId: spec.buildId } });
 
-  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  if (online) {
+    const copy = structuredClone(project);
+    copy.id = 'lwproj-mandala-test-copy';
+    copy.name = 'Mandala Test Copy';
+    const [ring] = createDefaultCircleLayout({ sectionCount: 1, totalPixels: 12 });
+    copy.layout.strips = [{ ...ring, id: 's16', name: 'Circle', generatedLayout: undefined }];
+    copy.layout.patchBoard = createDefaultPatchBoard(copy.layout.strips);
+    let comps = playWholeLook(copy.layout.groupings, 'g1', { swatchId: 'aurora' });
+    for (const name of ['TEST', 'Comp 2']) comps = addColumn(comps, 'g1', { name }).state;
+    copy.layout.groupings = selectColumn(comps, 'g1', 'c1');
+    online.seed(copy.name, { revisions: [copy] });
+  }
+  await page.goto((online ? STUDIO_ORIGIN : '') + '/#screen=pattern', { waitUntil: 'domcontentloaded' });
   const status = page.getByTestId('piece-status');
   const menu = page.getByTestId('controller-menu');
   await expect(menu).toHaveAttribute('data-card-id', MATRIX_CARD_ID, { timeout: 20_000 });
@@ -77,6 +100,99 @@ async function openSeparateDraft(page: Page, restartOnSave = false, independentL
   expect(card.frames).toHaveLength(0);
   return { card, status, menu };
 }
+
+test.use({ launchOptions: { ...guardLaunchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+test('saving an online ring from Card settings returns to a painted Aurora preview in Patterns', async ({ page, baseURL }) => {
+  if (!baseURL || !isLoopbackHost(new URL(baseURL).hostname) || physicalCardAllowed) throw Error('Local practice cards only');
+  await page.setViewportSize({ width: 1386, height: 1280 });
+  await installHttpsStudio(page, baseURL);
+  await allowLocalNetwork(page);
+  const online = new LibraryFixture('owner');
+  await online.install(page);
+  const { card, menu } = await openSeparateDraft(page, true, true, online);
+  const before = card.state.bootId;
+  const posts = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
+  const preview = page.getByTestId('pattern-piece-preview');
+  const canvas = preview.locator('canvas');
+  const picture = () => canvas.evaluate((node: HTMLCanvasElement) => {
+    const { width, height } = node.getBoundingClientRect();
+    if (!width || !height || !node.width || !node.height) return { width, height, lit: 0 };
+    const { data } = node.getContext('2d')!.getImageData(0, 0, node.width, node.height);
+    let lit = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      // The walnut alone has substantial color variation. Require Aurora's
+      // blue or green against red so a bare wooden disk cannot pass.
+      if (data[i + 3] && Math.max(g, b) - r > 20) lit++;
+    }
+    return { width, height, lit };
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByTestId('menu-button').click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open…', exact: true }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+  await projects.getByRole('button', { name: 'Open Mandala Test Copy', exact: true }).click();
+  await expect(projects).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Replace current project?' })).toHaveCount(0);
+  expect(posts('/api/config')).toHaveLength(0);
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  await expect.poll(async () => (await picture()).lit).toBeGreaterThan(12);
+  await button('Card').first().click();
+  // A different project can open Card directly in settings.
+  const review = page.getByTestId('installed-draft-review');
+  const settings = button('Card settings');
+  await expect(review.or(settings).first()).toBeVisible({ timeout: 12_000 });
+  if (!await review.isVisible()) await settings.click({ timeout: 5000 });
+  await review.click({ timeout: 8000 });
+  await expect(page.getByTestId('card-save-summary')).toBeVisible();
+  const save = page.getByTestId('replace-card-project');
+  await expect(save).toHaveText('Save to card');
+  await expect(save).toBeEnabled();
+  await menu.click({ timeout: 8000 });
+  await page.getByTestId('controller-panel').getByRole('button', { name: 'Close', exact: true }).click({ timeout: 8000 });
+  expect(posts('/api/config')).toHaveLength(0);
+  const reads: { bootId: string }[] = [];
+  page.on('response', async response => {
+    const url = new URL(response.url());
+    if (url.hostname !== MATRIX_HOST || url.pathname !== '/api/firmware-info' || response.request().method() !== 'GET') return;
+    const report = await response.json().catch(() => null);
+    if (report?.bootId && report.bootId !== before) reads.push(report);
+  });
+  // This confirmation enters the replacement route and starts a single write.
+  await save.click({ timeout: 8000 });
+  await expect(page).toHaveURL(/#screen=pattern\b/, { timeout: 60_000 });
+  // Opening Card tools can wake a blank stage. Leave the page untouched.
+  await expect(preview).toHaveAttribute('data-preview-led-count', '12');
+  await expect(preview).toHaveAttribute('data-preview-patterns', 'aurora');
+  await expect(canvas).toBeInViewport();
+  await expect.poll(async () => (await picture()).lit).toBeGreaterThan(12);
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(250);
+    const frame = await picture();
+    expect(frame.width).toBeGreaterThan(100);
+    expect(frame.height).toBeGreaterThan(100);
+    expect(frame.lit).toBeGreaterThan(12);
+  }
+  expect(posts('/api/config')).toHaveLength(1);
+  const [write] = posts('/api/config');
+  expect(write.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: before });
+  const config = write.body as any;
+  expect(config.piece.id).toBe('lwproj-mandala-test-copy');
+  expect(config.projectFingerprint).toBeTruthy();
+  await expect.poll(() => reads.find(r => r.bootId === card.state.bootId)).toMatchObject({
+    cardId: MATRIX_CARD_ID, projectId: config.piece.id, projectRevision: config.projectRevision, projectFingerprint: config.projectFingerprint,
+  });
+  expect(card.state.explicitOutputs).toMatchObject([{ pin: 16, pixels: 12 }]);
+  await expect.poll(() => card.state.projectStore?.projectId, { timeout: 20_000 }).toBe(config.piece.id);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
+  const [commit] = posts('/api/projects/commit');
+  expect(commit.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
+  expect(commit.body).toMatchObject({ contentHash: card.state.projectStore!.head });
+  expect((await picture()).lit).toBeGreaterThan(12);
+});
 
 for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as const) {
   test('after a deliberate comp save only a verified return permits the next quiet save · ' + proof, async ({ page }) => {

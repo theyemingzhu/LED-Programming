@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCardActionTrail, formatCardActionTrail, frameCountDelta, recentSaveTiming } from './cardActionTrail.js';
+import { createCardActionTrail, createFrameCountSnapshot, formatCardActionTrail, frameCountDelta, recentSaveTiming, startPreviewCounts } from './cardActionTrail.js';
 
 function bench() {
   let at = 1700000000000, raw = '';
@@ -112,7 +112,7 @@ test('timer durations are bounded numbers on the deadline only', () => {
   }
 });
 
-function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, composition = false, pause = false, layoutEdit = false } = {}) {
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, earlierCounts, betweenCounts, composition = false, pause = false, layoutEdit = false } = {}) {
   const b = bench(), t = b.trail;
   const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
   if (layoutEdit) target.screen = 'layout';
@@ -132,8 +132,14 @@ function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, ot
     t.timer(pattern, 'frame-wait');
     t.timer(pattern, 'frame-resume');
   }
+  if (earlierCounts !== undefined) {
+    b.advance(3000);
+    t.timer(pattern, 'timer-restart');
+    b.advance(250);
+    t.timer(pattern, 'preview-ready');
+  }
   b.advance(145476);
-  t.timer(pattern, 'timer-due', 25_476, counts);
+  t.timer(pattern, 'timer-due', 25_476, counts, earlierCounts, betweenCounts);
   if (otherPress) t.finish(t.begin('switch'), 'ok');
   b.advance(delay);
   const save = t.begin('save', { ...target, code: manual ? 'manual-save' : 'quiet-save', ...changed });
@@ -437,6 +443,132 @@ test('interrupted frame replies stay distinct from timeouts on the same preview 
   for (const conflict of [{ httpErrors: 1 }, { timeouts: 1 }]) {
     const changed = quietSave({ counts: { ...counts, ...conflict } });
     assert.doesNotMatch(formatCardActionTrail(changed), /mismatch|interrupted frame/);
+  }
+});
+
+test('a quiet restart reports the earlier measured misses apart from its clean final preview after reload', () => {
+  const counts = { accepted: 48, missed: 0, timeouts: 0, httpErrors: 0, gaps: 0 };
+  const earlier = { ...counts, accepted: 19, missed: 2, beforeReplyErrors: 1, unreadableReplies: 1 };
+  const log = quietSave({ counts, earlierCounts: { ...earlier, source: 'private', driver: 'private' } });
+  assert.deepEqual(recentSaveTiming(log).counts, counts);
+  assert.deepEqual(recentSaveTiming(log).earlierCounts, earlier);
+  const report = formatCardActionTrail(log);
+  assert.match(report, /Earlier preview · 19 frames accepted · 2 unconfirmed · 0 timed out · 0 HTTP errors · 1 before a reply · 1 unreadable reply/);
+  assert.match(report, /Final preview · 48 frames accepted · 0 unconfirmed/);
+  assert.doesNotMatch(JSON.stringify(log), /private/);
+  for (const bad of [null, 'private', { ...earlier, missed: -1 }, { ...earlier, accepted: 1_000_001 }]) {
+    const incomplete = quietSave({ counts, earlierCounts: bad });
+    assert.match(formatCardActionTrail(incomplete), /Earlier preview counts unavailable\./);
+    assert.doesNotMatch(formatCardActionTrail(incomplete), /1 unreadable reply|private/);
+    assert.deepEqual(recentSaveTiming(incomplete).counts, counts);
+  }
+  assert.doesNotMatch(formatCardActionTrail(quietSave({ counts, pause: true })), /Earlier preview/);
+});
+
+test('a missed reply or long gap between release and resumption belongs to neither preview', () => {
+  for (const [missed, gaps] of [[1, 0], [0, 1], [1, 1], [0, 0]]) {
+    const snapshot = createFrameCountSnapshot();
+    const sample = (accepted, missed, gaps) => snapshot({ accepted, missed, gaps, httpErrors: 0, timeouts: 0 }, 0);
+    const selection = {}, receipt = {};
+    startPreviewCounts(receipt, {}, { stream: { turn: 2 }, counts: sample(1, 0, 0) }, selection);
+    const earlier = { turn: 2, counts: sample(20, 0, 0) };
+    const resumed = { stream: { turn: 4, earlier }, counts: sample(21, missed, gaps) };
+    startPreviewCounts(receipt, {}, resumed, selection);
+    const counts = frameCountDelta(receipt.startCounts, sample(105, missed, gaps));
+    const log = quietSave({ counts, earlierCounts: receipt.earlierCounts, betweenCounts: receipt.betweenCounts });
+    const timing = recentSaveTiming(log);
+    assert.deepEqual(timing.betweenCounts, frameCountDelta(earlier.counts, resumed.counts));
+    const report = formatCardActionTrail(log);
+    assert.match(report, /Earlier preview · 19 frames accepted · 0 unconfirmed .* 0 long gaps/);
+    assert.match(report, /Final preview · 84 frames accepted · 0 unconfirmed .* 0 long gaps/);
+    if (missed || gaps) {
+      assert.deepEqual(report.split('\n').filter(line => line.startsWith('Between previews')),
+        ['Between previews · ' + missed + ' unconfirmed · ' + gaps + (gaps === 1 ? ' long gap' : ' long gaps')]);
+    } else assert.doesNotMatch(report, /Between previews|unavailable/);
+  }
+});
+
+test('the interval between previews needs both measured sides and a fresh confirmation', () => {
+  const counts = { accepted: 12, missed: 0, gaps: 0, timeouts: 0, httpErrors: 0 };
+  const interval = { ...counts, accepted: 1, missed: 1, gaps: 1, source: 'private' };
+  const pair = { counts, earlierCounts: counts, betweenCounts: interval };
+  assert.doesNotMatch(JSON.stringify(quietSave(pair)), /private/);
+  for (const betweenCounts of [undefined, null, { ...interval, gaps: 2 }, { ...interval, accepted: 0, gaps: 0 },
+    { ...interval, missed: -1 }, { ...interval, missed: 1_000_001 }]) {
+    const report = formatCardActionTrail(quietSave({ ...pair, betweenCounts }));
+    assert.match(report, /Counts between previews unavailable\./);
+    assert.doesNotMatch(report, /Between previews ·|private/);
+  }
+  for (const change of [{ earlierCounts: null }, { counts: null }, { layoutEdit: true }, { manual: true },
+    { changed: { bootId: 'other' } }, { otherPress: true }]) {
+    assert.doesNotMatch(formatCardActionTrail(quietSave({ ...pair, ...change })), /Between previews ·/);
+  }
+});
+
+test('earlier counts require one measured session, the same selection, and an adjacent interval', () => {
+  const snapshot = createFrameCountSnapshot();
+  const sample = (n, missed, measure = snapshot) => measure({ accepted: n, missed, timeouts: 0, httpErrors: 0, gaps: 0 }, 0);
+  const selection = {};
+  const initial = { stream: { turn: 2 }, counts: sample(2, 0) };
+  const earlier = { turn: 2, counts: sample(20, 2) };
+  const resumed = { stream: { turn: 4, earlier }, counts: sample(21, 2) };
+  for (const [next, edit] of [
+    [resumed, {}], [resumed, null],
+    [{ ...resumed, counts: sample(21, 2, createFrameCountSnapshot()) }, selection],
+    [{ ...resumed, counts: { ...resumed.counts } }, selection],
+    [{ ...resumed, stream: { turn: 4 } }, selection],
+    [{ ...resumed, stream: { turn: 6, earlier } }, selection],
+    [{ ...resumed, stream: { turn: 4, earlier: { turn: 2, counts: sample(22, 2) } } }, selection],
+    [{ ...resumed, stream: { turn: 6, earlier: { ...earlier, turn: 4 } } }, selection],
+    [{ ...resumed, stream: { turn: 4, earlier: { ...earlier, counts: { ...earlier.counts } } } }, selection],
+  ]) {
+    const receipt = {};
+    startPreviewCounts(receipt, {}, initial, selection);
+    startPreviewCounts(receipt, {}, next, edit);
+    assert.equal(receipt.earlierCounts, null);
+    assert.equal(receipt.betweenCounts, null);
+    assert.equal(receipt.startCounts, next.counts);
+  }
+  const anotherPress = {};
+  startPreviewCounts(anotherPress, {}, resumed, selection);
+  assert.equal(anotherPress.earlierCounts, undefined);
+  for (const lostTurn of [2, 4]) {
+    const receipt = {};
+    startPreviewCounts(receipt, {}, { ...initial, stream: { turn: 2, permissionLost: lostTurn === 2 } }, selection);
+    startPreviewCounts(receipt, {}, { ...resumed, stream: { turn: 4, earlier, permissionLost: lostTurn === 4 } }, selection);
+    assert.equal(receipt.betweenCounts, null);
+  }
+});
+
+test('the final preview counts only the measured interval before a reply or on unreadable JSON', () => {
+  const start = { accepted: 4, missed: 5, timeouts: 0, httpErrors: 0, gaps: 0,
+    beforeReplyErrors: 3, unreadableReplies: 2, interruptedReplies: 0, sequenceRecoveries: 0 };
+  const end = { ...start, accepted: 1975, missed: 7, beforeReplyErrors: 4, unreadableReplies: 3 };
+  const counts = frameCountDelta(start, end);
+  const log = quietSave({ counts: { ...counts, sequenceRecoveries: 1, message: 'private' } });
+  assert.deepEqual(recentSaveTiming(log).counts, { accepted: 1971, missed: 2, timeouts: 0, httpErrors: 0, gaps: 0,
+    beforeReplyErrors: 1, unreadableReplies: 1 });
+  const report = formatCardActionTrail(log);
+  assert.match(report, /1971 frames accepted · 2 unconfirmed · 0 timed out · 0 HTTP errors/);
+  assert.match(report, /1 before a reply/);
+  assert.match(report, /1 unreadable reply/);
+  assert.doesNotMatch(report, /interrupted frame|mismatch resolved|unclassified|private/);
+});
+
+test('unclassified deliveries exclude observations already counted and never reclassify an old receipt', () => {
+  const old = { accepted: 20, missed: 7, timeouts: 1, httpErrors: 1, interruptedReplies: 1, gaps: 0 };
+  const measured = { ...old, beforeReplyErrors: 1, unreadableReplies: 2 };
+  const report = formatCardActionTrail(quietSave({ counts: measured }));
+  assert.match(report, /1 interrupted frame reply/);
+  assert.match(report, /1 before a reply/);
+  assert.match(report, /2 unreadable replies/);
+  assert.match(report, /1 unclassified/);
+  assert.match(formatCardActionTrail(quietSave({ counts: { ...old, beforeReplyErrors: 0, unreadableReplies: 0 } })), /4 unclassified/);
+  for (const invalid of [old, { ...old, beforeReplyErrors: 1 }, { ...old, unreadableReplies: 1 },
+    ...[-1, 0.5, 'private', 1_000_001, 3].map(beforeReplyErrors => ({ ...measured, beforeReplyErrors }))]) {
+    const log = quietSave({ counts: invalid });
+    assert.deepEqual(recentSaveTiming(log).counts, old);
+    assert.doesNotMatch(formatCardActionTrail(log), /before a reply|unreadable|unclassified|private/);
   }
 });
 

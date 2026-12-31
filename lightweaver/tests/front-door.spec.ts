@@ -844,6 +844,35 @@ test('opening saved work cancels a pending card search without interrupting the 
   expect(fixture.emailCodeRequests).toEqual([]);
 });
 
+test('the first Projects frame keeps a worker typing after leaving Find my card', async ({ page }) => {
+  await page.clock.install();
+  const { find, fixture } = await holdFirstPortChoice(page);
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await expect(find).toHaveAttribute('aria-busy', 'true');
+  const open = page.getByRole('button', { name: 'Open saved work' });
+  await open.press('Enter');
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  const email = projects.getByRole('textbox', { name: 'Email address' });
+  await email.fill('example@studio.invali');
+  await expect(email).toBeFocused();
+  // Return the abandoned USB choice after typing starts but before Projects
+  // gets its first frame. The next keystroke must reach the same field.
+  await page.evaluate(() => (window as any).__firstVisit.finish());
+  await page.clock.runFor(34);
+  await expect(email).toBeFocused();
+  // Only the opening frame is controlled. Restore normal frames before
+  // Escape schedules the return to the button that opened Projects.
+  await page.clock.resume();
+  await page.keyboard.type('d');
+  await expect(email).toHaveValue('example@studio.invalid');
+  expect(await page.evaluate(() => (window as any).__firstVisit.opens)).toBe(0);
+  await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(projects).toHaveCount(0);
+  await expect(open).toBeFocused();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
 test('Escape while finding a first card cancels a pending chooser without a second request', async ({ page }) => {
   const { find } = await holdFirstPortChoice(page);
   await find.press('Enter');

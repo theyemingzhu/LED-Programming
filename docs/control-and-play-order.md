@@ -1,8 +1,10 @@
 # Who has control and what plays
 
-A card can have one active Studio controller. Each artwork can have many pattern rows. Answer the two questions in that order. Changing an effect on GPIO 16 does not give its window control of the card.
+First check which window can send to the selected card. Then check which pattern rows contribute to the picture. Changing an effect on GPIO 16 in a draft does not give its window control of the card.
 
-**Compatibility** · This describes the local candidate. Public Studio 3511 and card software 1.9.1 build 3500 predate these controls. A new Studio on an older card can coordinate windows that share browser storage. It cannot enforce a handoff with another PC. Look for **This browser only**. Cross-computer enforcement requires support on each card.
+**On firmware 1.9.1 build 3500**, use one computer and one regular browser profile to control an installation. Studio can coordinate its windows when they share browser storage. **This browser only** means another computer, another profile or a Guest window could still send commands. Hand off deliberately. Let saves finish, release control and close the old session before starting the new one. The rules below that require support on the card apply only to firmware that reports that capability.
+
+On build 3500, wait before opening the card’s copy in a different profile, even to look at it. The card gives out one permission for project access at a time. Fetching the layout can replace the permission used by a save in progress. An existing preview can still play. Check the playback and offline layout results before handing the card over.
 
 ## Start here
 
@@ -103,9 +105,23 @@ If an artwork is reassigned, its previous card drops out of the verified list. S
 
 On public Studio 3511, avoid **Find my strips** on an installed artwork. In a separate practice test of that path, the old setup flow could clear a saved card program after the user answered a light question. It could also undo a trial from another window. Use a backed-up disposable board when qualifying the replacement flow.
 
+## Check what happened after a return
+
+Open **Control → Recent check** on Card or Layout. In Patterns use **Card tools → Recent check**. Confirm the selected card ID, boot and installed project. On a new tab the action list can be empty even though the card is playing. If the boot changed unexpectedly, record the reported reset reason and uptime before another action. **Unknown (code 0)** leaves the cause open.
+
+In a group, read each piece separately. A first failed Wi-Fi lookup can be followed by fresh replies. **Before first reading** records those earlier attempts when available. A green status now cannot prove that the first try succeeded.
+
+If **Last reply is out of date** appears, wait for a fresh reading before comparing boots. **Action history** can contain a save from before a project swap. **Earlier save** flags a known difference between the final save receipt and a newer reading. A missing flag alone cannot prove they match.
+
+An unconfirmed picture leaves delivery uncertain. **Before a reply** means Studio received no response headers. **Unreadable reply** means a response arrived but its contents could not be read as JSON. Older records may have only the count. Keep gaps between status readings separate from missed requests and from a stop in the lights.
+
+If **Save countdown restarted** appears, check the whole timeline for that selection. A previous save can finish its layout backup while a new look is playing. Studio checks the new saved copy and starts a fresh countdown. **Final preview** covers the last interval only. **Earlier preview** lists separate evidence from before the restart when Studio can match it to the same selection and connection. **Between previews** shows measured misses or long gaps after the earlier check ended and through the first confirmation in the next one. Treat unavailable counts as unknown. A clean final interval alone cannot establish that every frame arrived.
+
 ## Save and recovery boundaries
 
 A local draft, an online revision, a downloaded file, an accepted live picture and a stored card project are distinct. Automatic storage still waits for two quiet minutes and the normal eligibility checks. A manual save can change the card’s installed design and Timeline. A missing acknowledgement, blocked test, draft-only decision, controller change or preview failure must never become proof of a completed save.
+
+Leave Studio open while the save finishes. **Playback saved. Offline layout verified.** confirms both the running copy and the editable layout were checked. A partial copy may still lack the original drawing. Keep the separate project file. If storage is uncertain, read the installed copy again before considering another write.
 
 When the controller changes, look at the fresh card status. Reopening, relabeling a window and loading a project are not takeover actions. Renewals carry short display-only descriptions of a confirmed source. **Last reported** can be older than the latest edit. It is separate from **Last frame accepted**, **Picture changed**, and the project revision. None proves an LED turned on.
 

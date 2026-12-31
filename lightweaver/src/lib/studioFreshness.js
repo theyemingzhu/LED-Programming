@@ -1,5 +1,5 @@
 import { STUDIO_BUILD_GRAPH_PATH, parseStudioBuildGraph } from './productionDeploymentCheck.js';
-import { parseStudioRelease } from './studioRelease.js';
+import { assertStudioSourceRevision, parseStudioRelease } from './studioRelease.js';
 import { STUDIO_HARDWARE_OPERATION_EVENT } from './studioHardwareOperation.js';
 
 export const STUDIO_RELEASE_PATH = '/studio-release.json';
@@ -38,6 +38,19 @@ function bytesToHex(bytes) {
 async function sha256Hex(cryptoImpl, bytes) {
   if (!cryptoImpl?.subtle?.digest) throw new Error('Web Crypto SHA-256 is unavailable');
   return bytesToHex(new Uint8Array(await cryptoImpl.subtle.digest('SHA-256', bytes)));
+}
+
+// Read the monitor's loop guard without consuming it. A normal visit can
+// inherit session storage, and a failed refresh can still be on the old build.
+export function isStudioReleaseReload(release, page = globalThis.window) {
+  try {
+    if (page?.performance?.getEntriesByType?.('navigation')?.[0]?.type !== 'reload') return false;
+    const attempt = JSON.parse(page.sessionStorage.getItem(STUDIO_REFRESH_ATTEMPT_KEY));
+    if (!attempt || Object.keys(attempt).length !== 2) return false;
+    const from = assertStudioSourceRevision(attempt.from);
+    const to = assertStudioSourceRevision(attempt.to);
+    return from !== to && to === release?.sourceRevision;
+  } catch { return false; }
 }
 
 function sameAttempt(value, from, to) {

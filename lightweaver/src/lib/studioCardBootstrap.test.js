@@ -70,6 +70,57 @@ function hostedCable(t) {
   return { options, calls, paired, other, remember, port, serial, flush, next, reply, storage };
 }
 
+test('a Studio release reload lets slow Wi-Fi restore the saved card without opening a lone grant to another card', async t => {
+  const { options, calls, paired, flush } = hostedCable(t);
+  options.afterReleaseReload = true;
+  options.readCardInventory = () => ({ session: { status: 'unauthenticated' }, cards: [], artworks: [] });
+  options.probeTransport = async ({ host, expectedCardId }) => {
+    calls.push(host);
+    assert.equal(expectedCardId, paired.id);
+    await new Promise(resolve => setTimeout(resolve, 680));
+    return { connected: true, host, card: paired, readiness: { cardId: paired.id, bootId: 'wifi-A' } };
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  t.mock.timers.tick(360);
+  await flush();
+  t.mock.timers.tick(320);
+  assert.equal((await restoring).host, paired.address);
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
+test('a Studio release reload retries a dropped Wi-Fi reply without a cable', async t => {
+  const { options, calls, paired, flush } = hostedCable(t);
+  options.afterReleaseReload = true;
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    if (calls.length === 1) return { connected: false, reason: 'direct-unavailable', cause: new TypeError('reset') };
+    return { connected: true, host, card: paired, readiness: { cardId: paired.id, bootId: 'wifi-A' } };
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  t.mock.timers.tick(90);
+  assert.equal((await restoring).host, paired.address);
+  assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
+test('a manual reload retains USB recovery of a changed address with a matching boot', async () => {
+  const { options, calls, paired, next } = changedAddress({ afterReleaseReload: false });
+  assert.equal((await bootstrapStudioCardConnection(options)).host, next);
+  assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
+});
+
+test('a missed live route after a Studio release reload is a new recovery attempt', async () => {
+  const { options, calls, paired, next } = changedAddress({ afterReleaseReload: true });
+  options.getLinkState = () => ({
+    state: 'reconnecting', reason: 'card-stopped-answering', transport: 'direct', host: paired.address,
+    expectedCard: paired, validatedBootId: 'wifi-A', operationGeneration: 1, disconnectGeneration: 0,
+  });
+  options.reconnectSignal = new AbortController().signal;
+  assert.equal((await bootstrapStudioCardConnection(options)).host, next);
+  assert.deepEqual(calls, ['grant', 'hello', next, 'save ' + next]);
+});
+
 function accountCable(t) {
   const cable = hostedCable(t);
   const inventory = {

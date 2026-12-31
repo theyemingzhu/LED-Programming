@@ -12,6 +12,8 @@ export const quickCases = new Map([
     'Separate port, chip, boot, Wi-Fi and project. Delay the final read without repeating a write.']],
   ['cable', ['first-card-usb', 'a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed', /(?:^|[/\\])studioCardBootstrap(?:\.test)?\.js$/,
     'Delay the selected practice card’s Wi-Fi reply. Verify its ID and require zero USB opens on the other card, including read-only opens.']],
+  ['reload', ['first-card-usb', 'an unattended Studio update does not open an authorized USB cable absent from the card list', /(?:^|[/\\])studioFreshness(?:\.test)?\.js$/,
+    'Reload into the new Studio build with one remembered practice card. Check Wi-Fi returns without opening the other board’s previously authorized cable.']],
   ['boot', ['card-home-crash', 'Recent check separates this boot from an older crash without taking control', /(?:^|[/\\])(?:cardCrashReport(?:\.test)?\.js|card-home-crash\.spec\.ts)$/,
     'Reopen Recent check after a new boot of the same card. Verify the current reset reason and uptime separately from the last crash without taking control.']],
   ['switch', ['cards-bar', 'five switches from Patterns send each look', /CardTabs|cardSwitch|cardLink|cardTransport/i,
@@ -48,12 +50,16 @@ export const quickCases = new Map([
     'Change both cards. Drop one reply when remembering the new look. Keep the earlier group choice and verify the other card separately.']],
   ['mood', ['cards-bar', 'All refuses a live-only mood after Look again when the cards share a saved look', /(?:^|[/\\])placeLivePatterns(?:\.test)?\.js$/,
     'Save an installed look, then look again while a card plays a temporary pattern. Only the installed mood should be kept.']],
+  ['panes', ['patterns-panes', 'the wood preview stays painted after the dock loses one scrollbar of height', /(?:^|[/\\])(?:pane-dock\.css|PaneDock\.jsx|patterns-panes\.spec\.ts)$/,
+    'Shorten the docked Patterns window once. Check that the pane sizes settle and the wood preview stays painted without opening a menu.']],
   ['preview', ['layout-cold-preview', 'a restored paused 12-light Layout survives its first slow picture', /previewRecovery|patternFrameIsolation|layoutFrameOwner|layout-cold-preview/i,
     'Delay the first picture on a paused piece. Reopen it and check it stays paused without taking control.']],
   ['opening', ['pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry', /(?:^|[/\\])(?:useIsolatedLayoutFrame|layoutOpeningRestore)(?:\.test)?\.js$/,
     'Keep Layout hidden past startup. Check that the renderer starts once when the page becomes visible and draws all 553 lights without Retry.']],
   ['replies', ['comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again', /(?:^|[/\\])(?:cardFrameStream|previewRequestTiming|editorFrameDeadline)(?:\.test)?\.js$/,
     'Lose two replies with one confirmation between them. Check for one early timeout, one full wait for four quick replies and one quiet save.']],
+  ['intervals', ['comp-follow-recovery', 'Recent check retains earlier unconfirmed attempts when the first layout commit restarts the preview', /(?:^|[/\\])cardActionTrail(?:\.test)?\.js$/,
+    'Let the first layout finish after two unconfirmed frames. Check the earlier and final counts separately, then verify Aurora on the same card.']],
   ['history', ['comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit', /(?:^|[/\\])(?:useLayoutCanvasInteraction|layoutUndoExact|ControllerMenu)(?:\.test)?\.jsx?$/,
     'End Check colors and close Control. Expect no frames or saves while waiting. Undo should resume Ocean and save once on the same card without changing wiring.']],
   ['mixed', ['pattern-preview-recovery', 'a playing Forge and Ocean preview recovers after two attached stalls', /PatternPreview\.jsx$|pattern-preview-recovery\.spec\.ts$/,
@@ -158,7 +164,7 @@ export function chooseCheck(rows, changed = []) {
   const matched = new Set();
   for (const file of changed) {
     // Prefer an exact filename over broad matches on that file only.
-    const focused = ['opening', 'replies', 'history', 'misses', 'memory', 'mood'].find(key => quickCases.get(key)[2].test(file));
+    const focused = ['opening', 'panes', 'replies', 'intervals', 'history', 'misses', 'memory', 'mood'].find(key => quickCases.get(key)[2].test(file));
     if (focused) matched.add(focused);
     else {
       for (const [key, [, , re]] of quickCases) if (re.test(file)) matched.add(key);

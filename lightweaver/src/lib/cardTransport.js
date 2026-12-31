@@ -393,12 +393,18 @@ export function createTransportAuthority({
     const observe = request.init.method !== 'POST' ? null
       : path === '/api/stream/frame' ? observePreviewRequest('frame', immutableSnapshot)
         : path === '/api/owner/capability' ? observePreviewRequest('permission', immutableSnapshot) : null;
-    let outcome, response, requestError;
+    let outcome, response, requestError, awaitingFrameReply = false;
     try {
       const exactFrame = exactWrite && path === '/api/stream/frame' && request.init.method === 'POST';
       const clearWait = exactFrame && typeof newerFrame === 'function' && waitForFrameHeaders(request.init, newerFrame);
-      try { response = await doFetch(request.url, request.init); }
-      finally { if (clearWait) clearWait(); }
+      try {
+        const pending = doFetch(request.url, request.init);
+        // Only a rejection while awaiting this exact frame counts. A
+        // synchronous setup failure says nothing about a missing reply.
+        awaitingFrameReply = exactFrame;
+        response = await pending;
+        awaitingFrameReply = false;
+      } finally { if (clearWait) clearWait(); }
       if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const result = exactFrame && response?.ok
         ? await readFrameReply(response, request.init.signal)
@@ -437,7 +443,7 @@ export function createTransportAuthority({
       }
       throw error;
     } finally {
-      observe?.(requestError, !!response, request.init.signal);
+      observe?.(requestError, !!response, request.init.signal, awaitingFrameReply);
       finish?.(outcome);
       if (layoutCommit) layoutCommit(outcome, liveLink());
     }

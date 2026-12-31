@@ -1,12 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { waitForSavedRings } from './helpers/saved-rings';
+import { guardLaunchOptions } from './harness/networkGuard';
 
 // The panels of the Patterns page: the line between two sizes both, a bar carries a panel somewhere else.
 const PARTS = { library: '.pm-library-col', piece: '.pl-stage', plays: '.pl-comps', adjust: '.pm-aside' };
 const box = async (page: Page, id: keyof typeof PARTS) => (await page.locator(PARTS[id]).boundingBox())!;
 
-async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 860 });
+async function open(page: Page, viewport = { width: 1440, height: 860 }) {
+  await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
+  await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('lw_layout_owner_mode', '1'); });
@@ -20,12 +22,81 @@ async function open(page: Page) {
   await expect(page.getByTestId('adjust-rows')).toBeVisible();
 }
 
+// Use the same space-taking scrollbars as a normal desktop window. The
+// default headless switch hides the feedback between the two axes.
+test.use({ launchOptions: { ...guardLaunchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+test('the wood preview stays painted after the dock loses one scrollbar of height', async ({ page }) => {
+  await open(page, { width: 1386, height: 1290 });
+  const picture = page.getByTestId('pattern-piece-preview').locator('canvas').first();
+  const painted = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!
+    .getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0;
+  await expect.poll(() => picture.evaluate(painted)).toBe(true);
+  const overflows = await picture.evaluateHandle((canvas: HTMLCanvasElement) => {
+    const scroll = canvas.closest<HTMLElement>('.screen-scroll')!;
+    const grid = canvas.closest<HTMLElement>('.pm-grid')!;
+    const seen: string[] = [];
+    const watch = new ResizeObserver(() => {
+      if (scroll.scrollWidth > scroll.clientWidth || scroll.scrollHeight > scroll.clientHeight) {
+        seen.push([scroll.clientWidth, scroll.clientHeight, scroll.scrollWidth, scroll.scrollHeight].join('x'));
+      }
+    });
+    watch.observe(grid);
+    watch.observe(scroll);
+    return { seen, watch };
+  });
+  // A one-axis change leaves the old pane boxes in place until the next
+  // resize delivery. Their overflow must not resize the parent again.
+  await page.setViewportSize({ width: 1386, height: 1280 });
+  const sizes = await picture.evaluate(async (canvas: HTMLCanvasElement) => {
+    const scroll = canvas.closest<HTMLElement>('.screen-scroll')!;
+    const frames = new Set<string>();
+    for (let frame = 0; frame < 28; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (frame >= 8) frames.add([scroll.clientWidth, scroll.clientHeight, canvas.width, canvas.height].join('x'));
+    }
+    return [...frames];
+  });
+  expect(await overflows.evaluate(({ seen, watch }) => { watch.disconnect(); return seen; })).toEqual([]);
+  expect(sizes).toHaveLength(1);
+  await expect.poll(() => picture.evaluate(painted)).toBe(true);
+});
+
 async function carry(page: Page, handle: string, to: { x: number; y: number }) {
   const at = (await page.locator(handle).boundingBox())!;
   await page.mouse.move(at.x + 60, at.y + 12);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 6 });
 }
+
+test('carrying What plays to any corner keeps its label inside the dock', async ({ page }) => {
+  await open(page);
+  const dock = page.getByTestId('pane-dock');
+  const label = dock.locator('.pdk-ghost');
+  const rect = (await dock.boundingBox())!;
+  const left = rect.x + 3, right = rect.x + rect.width - 3;
+  const top = rect.y + 4, bottom = rect.y + rect.height - 4;
+  const before = await box(page, 'plays');
+  await carry(page, '[data-testid="comps-grid-bar"]', { x: right, y: top });
+  try {
+    await expect(page.getByTestId('pane-drop')).toBeVisible();
+    await expect(label).toContainText(/What plays/i);
+    for (const [x, y] of [[right, top], [right, bottom], [left, bottom], [left, top]]) {
+      await page.mouse.move(x, y, { steps: 3 });
+      await expect(label).toBeInViewport({ ratio: 0.99, timeout: 2000 });
+      const at = (await label.boundingBox())!;
+      expect(at.x + at.width).toBeLessThanOrEqual(rect.x + rect.width);
+      expect(at.y + at.height).toBeLessThanOrEqual(rect.y + rect.height);
+      expect(at.x).toBeGreaterThanOrEqual(rect.x);
+      expect(at.y).toBeGreaterThanOrEqual(rect.y);
+    }
+  } finally {
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  }
+  await expect(label).toHaveCount(0);
+  expect(await box(page, 'plays')).toEqual(before);
+});
 
 test('What plays goes all the way across the bottom, the others sit above it, and it stays so', async ({ page }) => {
   await open(page);

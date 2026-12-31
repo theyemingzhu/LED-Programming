@@ -173,7 +173,17 @@ export function createLightsDirector({
     const tick = now();
     // A new session, claim or picture source must earn its own receipt,
     // even when the driver name and the card did not change.
-    if (token.delivery?.turn !== turn) token.delivery = { turn };
+    if (token.delivery?.turn !== turn) {
+      const released = token.releasedPreview;
+      token.releasedPreview = null;
+      token.delivery = { turn };
+      // A re-render can release and reclaim the same editor before Stop
+      // runs. Keep only the counts up to release, never its permission.
+      if (released && released.turn + 2 === turn && released.driver === snapshot.driver
+        && tag.following && tag.screen === 'pattern' && tag.source === acknowledged?.source) {
+        token.delivery.earlier = { turn: released.turn, counts: released.counts };
+      }
+    }
     const changed = !picture || acknowledged.cardId !== token.cardId || acknowledged.bootId !== token.bootId
       || acknowledged.projectId !== token.projectId || picture.length !== tag.pixels.length
       || picture.some((pixel, index) => pixel !== tag.pixels[index]);
@@ -598,6 +608,13 @@ export function createLightsDirector({
     const { id } = entry;
     if (claims.get(id) !== entry) return;
     claims.delete(id);
+    if (snapshot.driver === id && snapshot.state === 'live' && current?.delivery?.turn === turn
+      && !parked && !current.stopping && entry.editorFollow && entry.livePreview && entry.level === LIGHTS_LEVEL.screen
+      && entry.source && acknowledged?.screen === 'pattern' && acknowledged.source === entry.source && !pickWinner()) {
+      try {
+        current.releasedPreview = { turn, driver: id, counts: session?.deliveryStats?.() };
+      } catch { /* Missing diagnostics must never block release. */ }
+    }
     statusCache.delete(id);
     tails.add(id);
     const moved = syncDriver();

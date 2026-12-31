@@ -272,6 +272,7 @@ async function restoreStudioCardConnection({
   locationHash = typeof window === 'undefined' ? '' : window.location.hash,
   readUpdateSession = readFirmwareUpdateSession,
   readCardInventory,
+  afterReleaseReload = false,
   grantedPort = 'serial' in (globalThis.navigator || {}) ? opts => singleGrantedEspPort(undefined, opts) : null,
   hello = helloUsbCard,
   onOtherUsbCard,
@@ -289,7 +290,9 @@ async function restoreStudioCardConnection({
   const installing = /(?:^|[&#])(?:section=install|screen=flash|mode=install)(?:&|$)/.test(String(locationHash || ''));
   // Forgetting another card mid-lookup cannot make this USB check safe.
   // Skip the registry entirely on unpaired visits and without Web Serial.
-  const paired = !installing && grantedPort && readIdentity()?.id;
+  // A release can reopen an unattended tab. Opening a granted cable can
+  // restart the board. Keep Wi-Fi retries and later link recovery independent.
+  const paired = !installing && (!afterReleaseReload || reconnectSignal) && grantedPort && readIdentity()?.id;
   const usbTarget = paired && passiveUsbInventory(paired, readCardInventory) !== 'blocked' ? paired : null;
   const bridgeState = reconnectSignal ? start : await bootstrapLink();
   if (disconnectedSinceStart(getLinkState())) return getLinkState();

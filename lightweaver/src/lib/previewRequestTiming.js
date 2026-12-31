@@ -5,6 +5,10 @@ const timeouts = new WeakMap();
 const advanced = new WeakSet();
 const waitReasons = new WeakMap();
 const interrupted = new WeakSet();
+// Diagnostics only. Neither condition is evidence of a lost acceptance
+// and neither may grant a stream sequence recovery.
+const replyFailures = new WeakMap();
+export const frameReplyFailure = error => replyFailures.get(error);
 
 // A connection can break after HTTP 200 while Chromium is still reading
 // the JSON. Keep that exact error distinct from a timeout, cancellation,
@@ -16,7 +20,10 @@ export async function readFrameReply(response, signal) {
   try {
     return await response.json();
   } catch (error) {
-    if (fresh && response.bodyUsed && signal?.aborted === false && error instanceof TypeError) interrupted.add(error);
+    if (fresh && response.bodyUsed && signal?.aborted === false) {
+      if (error instanceof TypeError) interrupted.add(error);
+      else if (error instanceof SyntaxError) replyFailures.set(error, 'unreadable');
+    }
     throw error;
   }
 }
@@ -74,7 +81,7 @@ export function observePreviewRequest(kind, { host, cardId, bootId, operationGen
     if (check.kind === 'permission') frame.withPermission = true;
   }
   pending.add(current);
-  return (error, afterHeaders, signal) => {
+  return (error, afterHeaders, signal, awaitingFrameReply = false) => {
     pending.delete(current);
     // A deadline while reading the JSON body can surface as AbortError
     // in Chromium. Consult only the exact request, without changing its
@@ -86,6 +93,9 @@ export function observePreviewRequest(kind, { host, cardId, bootId, operationGen
         ...(advanced.has(signal) ? { newerFrame: true }
           : !afterHeaders ? { waitReason: waitReasons.get(signal) || 'not-eligible' } : {}),
         withStatus: !!current.withStatus, withPermission: !!current.withPermission });
+    } else if (kind === 'frame' && awaitingFrameReply && !afterHeaders
+      && signal?.aborted === false && error instanceof TypeError) {
+      replyFailures.set(error, 'before-reply');
     }
   };
 }
