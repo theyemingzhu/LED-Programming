@@ -71,23 +71,23 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
  * `lit` false shows the still of a dark canvas. `covered()` true means something else is on the
  * canvas (the Timeline), so the clock runs on but no frame is made for nobody.
  */
-export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, projectId = null }) {
+export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, projectId = null, projectGeneration = 0 }) {
   // The unlit canvas samples a different time. Never show those pixels as
   // the first paused Light frame while the renderer answers. Play and Pause
   // still share a store, so pausing holds the last picture.
-  const store = useMemo(() => createFrameStore(new Map()), [lit, projectId]);
+  const store = useMemo(() => createFrameStore(new Map()), [lit, projectId, projectGeneration]);
   const [error, setError] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
   const ownerRef = useRef(null);
-  // A duplicate of the first unlit picture can arrive during restore. It
-  // gets a fresh owner and all the same source and visibility checks.
-  const opening = useRef(true);
+  // A restored copy can replace another with the same ID. Give each load
+  // its own first picture, without rearming on edits or toggling Light.
+  const opening = useMemo(() => ({ current: true }), [projectId, projectGeneration]);
   const identity = useMemo(() => ({
     inputs, sourceRevision, projectId, animated: playing && lit,
     openingStill: !lit && !playing
       && (opening.current === true || sameOpeningStill(opening.current, { inputs, sourceRevision, projectId })),
-  }), [inputs, sourceRevision, projectId, playing, lit]);
+  }), [inputs, sourceRevision, projectId, playing, lit, opening]);
   const identityRef = useRef(identity);
   identityRef.current = identity;
   const visibility = useRef(0);
@@ -111,7 +111,7 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
     });
     ownerRef.current = owner;
     return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
-  }, [store]);
+  }, [store, opening]);
   const requestRef = useRef(null);
   // The provider's placeholder is never a picture of the restored project.
   requestRef.current = () => inputs && ownerRef.current?.request(
