@@ -1,5 +1,8 @@
 # Checking a card repair
 
+Use the [two-artwork release plan](card-reliability.md) to match an engineering
+check to the original worker action and its required real-card evidence.
+
 Start with the action that went wrong. Record the first result, make the
 smallest change that addresses its cause, and repeat the same action. Keep
 a failed first attempt on the record even after the repair succeeds.
