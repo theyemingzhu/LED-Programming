@@ -1105,6 +1105,7 @@ export function CardPushControl({
     let confirmedAttempt = null;
     let finishingActivity = null;
     let confirmedSample = null;
+    let layoutReport;
     await withCardWriteOwnership('finish-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('finish-wiring', async () => {
     if (!wiringCandidate) return;
     setWiringTestState(visible ? 'confirming' : 'rolling-back');
@@ -1149,7 +1150,7 @@ export function CardPushControl({
         setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
         confirmedSample = sample;
-        storedByCard(saveAction, verification.cardId, sample.status, sample.status.bootId);
+        layoutReport = storedByCard(saveAction, verification.cardId, sample.status, sample.status.bootId);
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
         // The rollback speaks for itself if the card cannot be read here.
@@ -1190,7 +1191,7 @@ export function CardPushControl({
       recordInstallerWiringConfirmation({ cardId: prepared.cardId, projectId: confirmedAttempt.projectId, wiring: mediaProject?.wiring, confirmedRunIds });
       recordArtworkVersion({ cardId: prepared.cardId });
       onInstalled?.();
-      void writeOfflineBackup(confirmedAttempt);
+      void writeOfflineBackup(confirmedAttempt, layoutReport);
     } catch (error) {
       dispatchAction({ type: 'fail', error: 'The confirmed card status did not reach Studio.' });
       setPushStatus(error.message || 'The wiring is confirmed, but Studio could not refresh the card. Read this card again before opening Patterns.');
