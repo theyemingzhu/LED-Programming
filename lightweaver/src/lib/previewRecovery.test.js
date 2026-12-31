@@ -287,6 +287,53 @@ test('a playing Forge and Ocean comp backs off after two attached stalls and sam
   }
 });
 
+test('a Forge base with Ocean on the first three strips checks the collector’s exact source order', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const look = { patternId: 'lw2-forge', strips: Array.from({ length: 12 }, (_, i) => ({
+    id: 'strip' + i, patternId: i < 3 ? 'ocean' : 'lw2-forge',
+    pts: Array.from({ length: i ? 46 : 47 }, (_, x) => ({ x, y: i, p: x / 46 })),
+  })) };
+  const owner = {}, frame = { owner, currentOwner: owner, hidden: false };
+  let now = 0, job;
+  const isolated = { render(request) { job = request; return new Uint8Array(request.samples.length * 3); } };
+  await renderIsolatedPixelFrame({ ...look, t: 0 }, isolated);
+  assert.equal(job.samples.length, 553);
+  assert.deepEqual(job.descriptors, [['ocean', 0], ['lw2-forge', 1]]);
+  const timeout = (changes = {}) => {
+    let error;
+    const budget = frameBudget({ ...plasma, ...job, ...changes });
+    startFrameDeadline(budget, reason => { error = reason; }, null, () => true);
+    t.mock.timers.tick(2200);
+    return error;
+  };
+  const started = () => {
+    const recovery = createPreviewRecovery({ now: () => now });
+    recovery.painted(1, owner, look);
+    assert.equal(recovery.takeRetry(1, timeout(), look, frame), true);
+    return recovery;
+  };
+  const recovery = started();
+  assert.equal(recovery.takeRetry(1, timeout(), look, frame), true, 'the first strip overrides the base');
+  assert.equal(recovery.readyToSample(1), false);
+  now += 1100;
+  assert.equal(recovery.readyToSample(1), true);
+  assert.equal(recovery.rendererFor(1, isolated, owner), isolated);
+  assert.equal(recovery.fresh(1, { ...frame, hidden: true }), false);
+  assert.equal(recovery.fresh(1, frame), true);
+  recovery.painted(1, owner, look);
+  assert.equal(recovery.takeRetry(1, timeout(), look, frame), false, 'a third stall stops');
+  assert.equal(started().takeRetry(1, timeout(), look, { ...frame, hidden: true }), false);
+  const [ocean, forge] = job.descriptors;
+  const switched = { ...look, strips: [...look.strips].reverse() };
+  assert.equal(started().takeRetry(1, timeout({ descriptors: [forge, ocean] }), switched, frame), false,
+    'a different strip order cannot inherit the first timeout');
+  for (const changes of [
+    { descriptors: [forge, ocean] }, { descriptors: [ocean, ocean, forge] },
+    { descriptors: [ocean], sources: [job.sources[0]] }, { descriptors: [ocean] },
+    { sources: [job.sources[0], 'return [1,2,3]'] },
+  ]) assert.equal(started().takeRetry(1, timeout(changes), look, frame), false);
+});
+
 test('signature backoff requires two distinct trusted deadlines for the same visible, attached and painted sources', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const owner = {}, visible = { owner, currentOwner: owner, hidden: false };

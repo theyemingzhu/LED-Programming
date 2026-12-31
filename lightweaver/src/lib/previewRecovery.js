@@ -74,7 +74,7 @@ function previewIds(options, stripsFirst = false) {
   if (!options?.patternId) return [];
   const base = [options.patternId, options.blendPatternId, options.blendSourcePatternId];
   const strips = (options.strips || []).map(strip => strip?.patternId);
-  // Layout's isolated collector registers strip overrides before the base,
+  // The isolated collector registers strip overrides before the base,
   // even when every strip uses the same Whole piece override.
   return [...new Set((stripsFirst ? strips.concat(base) : base.concat(strips)).filter(Boolean))];
 }
@@ -123,16 +123,16 @@ export function stockPreviewKey(strips, selection) {
 // its sandbox, so allow one last isolated sample after a quiet interval.
 export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
-  let signatureOwner = null, resumeAt = 0;
+  let signatureRetry = null, resumeAt = 0;
   let supersededOpening = null;
   let paintedOwner = null, paintedIds = [];
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
   const recentDelays = [];
   let fixedGeneration = null, fixed = null, retryIds = [], coldOwner = null;
-  function spendRetry(generation, ids, owner = null) {
+  function spendRetry(generation, ids, signature = null) {
     retriedGeneration = generation;
     retryIds = ids;
-    signatureOwner = owner;
+    signatureRetry = signature;
     resumeAt = 0;
     recoveredFrames = 0;
     // The replacement still has to deliver a fresh frame. Count consecutive
@@ -237,8 +237,10 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
       }
       const attachedIds = attachedTimeouts.get(error);
       const ids = previewIds(options);
+      // The painted look starts with the base pattern. The isolated job
+      // starts with its first strip override. Check each in its own order.
       const signature = attachedIds && frame?.owner && frame.owner === frame.currentOwner
-        && frame.hidden === false && !frame.layoutPreview && sameIds(ids, attachedIds)
+        && frame.hidden === false && !frame.layoutPreview && sameIds(previewIds(options, true), attachedIds)
         && sameIds(ids, paintedIds) && stockSignaturePreview(ids);
       if (retriedGeneration === generation) {
         if (!attachedIds) return false;
@@ -246,14 +248,15 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
         // Both the running worker and its replacement must have expired
         // while attached to this same visible preview. Spend the allowance
         // before waiting. Only fresh frames can rearm it.
-        if (!signature || signatureOwner !== frame.owner || !sameIds(ids, retryIds)) return false;
+        if (!signature || signatureRetry?.owner !== frame.owner || !sameIds(ids, retryIds)
+          || !sameIds(attachedIds, signatureRetry.sourceIds)) return false;
         spendRetry(generation, ids);
         resumeAt = now() + SIGNATURE_BACKOFF_MS;
         return true;
       }
       if (error?.message !== 'Pattern execution deadline exceeded.') return false;
       if (signature) attachedTimeouts.delete(error);
-      spendRetry(generation, ids, signature ? frame.owner : null);
+      spendRetry(generation, ids, signature ? { owner: frame.owner, sourceIds: attachedIds } : null);
       return true;
     },
   };
