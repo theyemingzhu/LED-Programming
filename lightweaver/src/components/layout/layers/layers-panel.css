@@ -248,6 +248,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 /* Illustrator's bottom bar: the layer count on the left, four icon buttons on the right. */
 .lyr-foot { container-type: inline-size; position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 var(--space-2) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel); }
 .lyr-foot-count { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-lo); font-size: var(--text-caption); white-space: nowrap; }
+.lyr-foot-count.lyr-comp-name { display: block; overflow: hidden; text-overflow: ellipsis; }
 .lyr-foot-leds { flex: none; width: 64px; height: 22px; padding: 0 var(--space-1); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: var(--text-small) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; -moz-appearance: textfield; }
 .lyr-foot-leds::-webkit-outer-spin-button, .lyr-foot-leds::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .lyr-foot-leds:hover { border-color: var(--text-lo); }
