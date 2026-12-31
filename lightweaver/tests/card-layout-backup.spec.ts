@@ -412,9 +412,14 @@ for (const refused of [false, true]) {
       await expect(caution).toHaveRole('status');
       await expect(caution.locator('.lwui-card-warning')).toHaveText('Studio could not verify the offline layout copy.');
       await expect(caution).toBeVisible();
+      // A verified playback install cannot also vouch for a refused layout.
+      const identity = page.getByTestId('setup-identity-installed');
+      await expect(identity).toBeVisible();
+      await expect(identity).toContainText('Playback matches. Keep the original project until the layout is verified.');
     } else {
       await expect(warning).toHaveCount(0);
       await expect(caution).toHaveCount(0);
+      await expect(page.getByTestId('setup-identity-installed')).toHaveText('The open project matches the card.');
     }
     await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
     const result = refused ? 'Playback saved. Offline layout · request refused · reading the copy back'
