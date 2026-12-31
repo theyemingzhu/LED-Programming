@@ -99,7 +99,7 @@ import { deriveCardAccess } from '../lib/cardAccess.js';
 import { evaluateCardInstallGate, STAGED_WIRING_CONFLICT_MESSAGE } from '../lib/cardInstallGate.js';
 import { currentInstallation, lifecycleLabel, sameLiveProject, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
 import { sanitizeProjectId } from '../lib/projectIdentity.js';
-import { mergeCardLooksIntoController, noteLooksRemovedByOwner, readCardLooksController } from '../lib/lookLossGuard.js';
+import { clearLooksRemovedByOwner, mergeCardLooksIntoController, noteLooksRemovedByOwner, readCardLooksController } from '../lib/lookLossGuard.js';
 import {
   clearPendingCardSave, newSaveAttemptId, pendingDraftFingerprint, pendingSaveHeldByCard, readPendingCardSave, writePendingCardSave,
 } from '../lib/pendingCardSave.js';
@@ -631,6 +631,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       projectName,
       projectRevision,
       projectLifecycle,
+      readProjectLifecycle,
       layoutHasLights,
       strips,
       layoutLayers: layers,
@@ -2429,7 +2430,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setFailedLookSave(null);
         for (const id of pendingLookSave.clearDraftIds) clearProjectStackDraft(projectId, id);
         if (pendingLookSave.resetActiveDraft) setDraftLooks({});
-      } else setFailedLookSave(pendingLookSave);
+      } else {
+        clearLooksRemovedByOwner(pendingLookSave.removedPlaylist);
+        setFailedLookSave(pendingLookSave);
+      }
       const message = verified ? pendingLookSave.message : 'Could not save this project in browser storage. Retry after freeing space.';
       if (pendingLookSave.sectionFix) {
         setSectionFixFeedback({ ...pendingLookSave.sectionFix, projectId, message });
@@ -3320,7 +3324,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // screen's look effects, which clear `status`, and the confirmation
     // vanished the moment it was set (L1, GitHub run 45270603214).
     const [lookKeepOutcome, setLookKeepOutcome] = useState(null);
-    const allowLookRemovalRef = useRef(false);
     const openCardProject = useOpenCardProject();
     // Keep the card's looks: re-read them from the card and add the ones this
     // draft lacks, keeping every other edit. The owner then saves again (L1).
@@ -3351,7 +3354,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       currentQuietEdit.current = quietEdit;
       return () => { currentQuietEdit.current = null; };
     }, [quietEdit]);
-    const savePreviewToCard = async ({ byItself = false } = {}) => {
+    const savePreviewToCard = async ({ byItself = false, replaceLooks } = {}) => {
       if (!layoutHasLights || installPreparing || cardSwitchPending()) return;
       const saveAction = beginEditorSave(cardLink, 'pattern', byItself);
       if (staleCardConflict) setStaleCardConflict(false);
@@ -3372,7 +3375,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           return reportStoppedSave(byItself);
         }
         if (compHoldingLights.current) await suspendLights('save');
-        await savePreviewToCardRun(byItself === true, stillOurs, saveAction);
+        await savePreviewToCardRun(byItself === true, stillOurs, saveAction, byItself ? undefined : replaceLooks);
       } catch (error) {
         finishCardAction(saveAction, 'blocked', { code: 'denied' });
         if (!byItself) return reportStoppedSave(false, error.message);
@@ -3396,7 +3399,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setStatusKind('err');
       setStatus(message);
     };
-    const savePreviewToCardRun = async (byItself, stillOurs, saveAction) => {
+    const savePreviewToCardRun = async (byItself, stillOurs, saveAction, replaceLooks) => {
       if (editingProjectOnly) {
         setStatusKind('info');
         setStatus('This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.');
@@ -3555,7 +3558,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             reboot: 'if-needed',
             allowLayoutChange: undefined,
             allowProjectChange: undefined,
-            allowLookRemoval: allowLookRemovalRef.current === true,
+            replaceLooks,
+            lookEdit: { playlist: requestedController?.playlist, projectId, generation: requestedGeneration, revision: requestedRevision,
+              selection: quietEdit, isCurrent: () => stillOurs() && editCurrent() },
           });
         } catch (pushError) {
           // The sender also reads before dispatch. Only retire our own
@@ -3731,7 +3736,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           setStatus(error.message);
           return;
         }
-        if (error?.reason === 'restart-timeout') {
+        if (error?.reason === 'restart-timeout' || error?.reason === 'looks-unreadable') {
           setStatusKind('err');
           setStatus(error.message);
           return;
@@ -3759,7 +3764,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           setStatus(`Not saved to the card: ${String(error.message).replace(/^Stopped before saving:\s*/i, '')}`);
         }
       } finally {
-        allowLookRemovalRef.current = false;
         if (restartPlanned) {
           restartingSave.current = null;
           setRestartPick(pick => pick?.verifiedBoot ? pick : null);
@@ -3820,6 +3824,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setPendingLookSave(saveReceipt(next, `Saved in project: ${projectName || 'this project'}.`, { clearDraftIds: [], resetActiveDraft: false }));
       setLookSaveState('Saving…');
     };
+    const rememberRemoval = (after, removedIds) => noteLooksRemovedByOwner({
+      before: standaloneController.playlist, after, removedIds, projectId, lifecycle: projectLifecycle,
+      readLifecycle: readProjectLifecycle, readLink: getCardLinkState,
+    });
     const deleteLook = (savedLook = editingSavedLook) => {
       if (!savedLook) return;
       const next = deleteSavedLookFromController(standaloneController, savedLook.id);
@@ -3828,14 +3836,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setLookSaveState('Could not delete this look. Check the project and try again.');
         return;
       }
-      // A deliberate delete: the save guard lets this one look go (L1).
-      noteLooksRemovedByOwner(1);
+      rememberRemoval(next.playlist, derivePlaylistLookIds(playlist.filter(item => item.type === 'combo' && item.lookId === savedLook.id)));
       setDeletedLook({
         projectId, previous: lookDeletionState(standaloneController), next: lookDeletionState(next),
         label: savedLook.label, wasActive,
       });
       if (wasActive) { setDraftLooks({}); setMixName(''); }
-      setPendingLookSave(saveReceipt(next, `Deleted from ${projectName || 'this project'}.`, { clearDraftIds: [savedLook.id], resetActiveDraft: wasActive }));
+      setPendingLookSave({ ...saveReceipt(next, `Deleted from ${projectName || 'this project'}.`, { clearDraftIds: [savedLook.id], resetActiveDraft: wasActive }),
+        removedPlaylist: next.playlist });
       setLookSaveState('Saving…');
     };
     const undoDeleteLook = () => {
@@ -3857,6 +3865,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setLookSaveState('Could not restore this look. Check the project and try again.');
         return;
       }
+      clearLooksRemovedByOwner(standaloneController.playlist);
       if (deletedLook.wasActive) setMixName(deletedLook.label);
       setDeletedLook(null);
       setPendingLookSave(saveReceipt(restored, `Restored in ${projectName || 'this project'}.`, { clearDraftIds: [], resetActiveDraft: false }));
@@ -3997,13 +4006,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const writePlaylist = (nextItems) => {
       const normalized = patternPickerPlaylist(nextItems, pickerOptions);
-      // Entries the owner took out of the playlist leave the card too (L1).
-      const removed = derivePlaylistLookIds(playlist).length - derivePlaylistLookIds(normalized).length;
-      if (removed > 0) noteLooksRemovedByOwner(removed);
-      updateController({
+      const edited = updateController({
         playlist: normalized,
         controls: { encoder: { patternCycleIds: derivePlaylistLookIds(normalized) } },
       });
+      if (!edited?.ok) return;
+      const kept = new Set(derivePlaylistLookIds(nextItems));
+      rememberRemoval(normalized, derivePlaylistLookIds(playlist).filter(id => !kept.has(id)));
       setStatusKind('');
       setStatus('');
     };
@@ -4994,7 +5003,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <p className="hh">The card holds: {lookLoss.cardIds.join(', ')}. This save would send: {lookLoss.sentIds.join(', ') || 'no looks'}.</p>
                     <div className="lw-setup-banner-actions">
                       <button type="button" className="btn primary" data-testid="look-loss-keep" onClick={() => void keepCardLooks()}>Keep the card&rsquo;s looks</button>
-                      <button type="button" className="btn" data-testid="look-loss-replace" onClick={() => { allowLookRemovalRef.current = true; setLookLoss(null); savePreviewToCard(); }}>Replace anyway</button>
+                      <button type="button" className="btn" data-testid="look-loss-replace" onClick={() => savePreviewToCard({ replaceLooks: lookLoss })}>Replace anyway</button>
                     </div>
                   </div>
                 }

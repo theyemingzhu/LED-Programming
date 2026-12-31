@@ -208,7 +208,7 @@ export function CardPushControl({
   children,
 }) {
   const openCardProject = useOpenCardProject();
-  const { projectLifecycle, readProjectLifecycle, markProjectInstalled, markCardLookConfirmed,
+  const { projectLifecycle, readProjectLifecycle, markProjectInstalled, markCardLookConfirmed, standaloneController: editorController,
     wiring, layoutLayerGroups, sectionFamilies, palette, hidden, bpm,
     gammaEnabled, gammaValue, symSettings, sidesMirrored, sectionTargets, setStandaloneController, layoutGroupings, serializeProject, commitProjectStateWithoutEdit } = useProject();
   const cloudSession = useOptionalCloudLibrary()?.session;
@@ -266,7 +266,6 @@ export function CardPushControl({
   };
   // L1: a save that would remove looks from the card stops and asks.
   const [lookLoss, setLookLoss] = useState(null);
-  const allowLookRemovalRef = useRef(false);
   const keepCardLooks = async () => {
     try {
       const cardController = await readCardLooksController({
@@ -444,12 +443,13 @@ export function CardPushControl({
   // Another window saved to this card since this window last saw it.
   const [staleCardConflict, setStaleCardConflict] = useState(false);
   const saveAnywayRef = useRef(false);
-  const pushToCard = async (retryAttempt = null, { readOnlyCandidate = false } = {}) => {
+  const pushToCard = async (retryAttempt = null, { readOnlyCandidate = false, replaceLooks } = {}) => {
     setStaleCardConflict(false);
     // Auto-start and a click can land before React paints `pushing`. The
     // cross-tab lease deliberately permits nesting in this tab, so block a
     // second install synchronously at this component's entry point.
     if (installInFlightRef.current) return;
+    setLookLoss(null);
     setStaleLookIds([]);
     const cleanHost = retryAttempt?.host || pushHost.trim().toLowerCase() || 'lightweaver.local';
     installInFlightRef.current = true;
@@ -706,7 +706,12 @@ export function CardPushControl({
                 canApply,
                 checkWiringTarget: checkCountingTarget,
                 allowLayoutChange: true, allowProjectChange: attempt.replaceProjectIntent === true,
-                allowLookRemoval: allowLookRemovalRef.current === true,
+                replaceLooks,
+                lookEdit: { playlist: editorController?.playlist, projectId: attempt.projectId, generation: attempt.generation, revision: attempt.revision,
+                  isCurrent: () => {
+                    const live = readProjectLifecycle();
+                    return live.generation === attempt.generation && live.editedRevision === attempt.revision && (!stillOurs || stillOurs());
+                  } },
                 mediaVerified: Boolean(attempt.pkg?.mediaAssets?.length) });
             },
           },
@@ -947,7 +952,6 @@ export function CardPushControl({
       setPushStatus(current => (current === 'Checking card…' ? '' : current));
       installInFlightRef.current = false;
       saveAnywayRef.current = false;
-      allowLookRemovalRef.current = false;
     }
   };
 
@@ -1434,7 +1438,7 @@ export function CardPushControl({
           <p className="hh">The card holds: {lookLoss.cardIds.join(', ')}. This save would send: {lookLoss.sentIds.join(', ') || 'no looks'}.</p>
           <div className="lw-setup-banner-actions">
             <button type="button" className="btn primary" title="Read the card's looks again and add the ones this project is missing. Nothing is sent until you save." data-tooltip="Read the card's looks again and add the ones this project is missing. Nothing is sent until you save." data-testid="look-loss-keep" onClick={() => void keepCardLooks()}>Keep the card&rsquo;s looks</button>
-            <button type="button" className="btn" title="Save this project as it is, removing the listed looks from the card." data-tooltip="Save this project as it is, removing the listed looks from the card." data-testid="look-loss-replace" onClick={() => { allowLookRemovalRef.current = true; setLookLoss(null); void pushToCard(null); }}>Replace anyway</button>
+            <button type="button" className="btn" title="Save this project as it is, removing the listed looks from the card." data-tooltip="Save this project as it is, removing the listed looks from the card." data-testid="look-loss-replace" onClick={() => void pushToCard(null, { replaceLooks: lookLoss })}>Replace anyway</button>
           </div>
         </div>
       )}

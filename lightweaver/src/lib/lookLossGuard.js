@@ -11,10 +11,16 @@
 // no id mapping is needed. If the save would drop looks the owner did not
 // remove themselves in this tab, the save stops (nothing is sent) and the
 // owner chooses: keep the card's looks (re-read and merge), or replace anyway.
-// An owner who deliberately deleted looks is never walled: each deliberate
-// removal in this tab is counted and allowed.
+// Deliberate removals belong only to the resulting edit and its installation.
 
-const REMOVED_KEY = 'lw_looks_removed_by_owner_v1';
+import { stillHoldsDesign } from './keepOnPiece.js';
+
+// Playlist objects are local to an open document. Neither reopening a saved
+// file nor duplicating a tab can copy this one-use permission.
+const removals = new WeakMap();
+// Only the alert produced by a complete comparison can authorize its one
+// replacement. Keep the binding out of the error, logs and browser storage.
+const reviews = new WeakMap();
 // Card entries that are not looks the owner made.
 const NOT_LOOKS = new Set(['blackout', '']);
 // Studio writes this look itself from the layers of the open design
@@ -22,25 +28,97 @@ const NOT_LOOKS = new Set(['blackout', '']);
 // Nobody made it, and the next save with layers writes it again.
 const WRITTEN_BY_STUDIO = /^lightweaver-section-layout(-\d+)?$/;
 
-function sessionStore(storage) {
-  if (storage) return storage;
-  try { return globalThis.sessionStorage || null; } catch { return null; }
+// Called only after the controller accepts the edit. Track only enabled
+// runtime IDs explicitly removed, never incidental playlist normalization.
+export function noteLooksRemovedByOwner({ before, after, removedIds, projectId, lifecycle, readLifecycle, readLink }) {
+  const previous = removals.get(before);
+  removals.delete(before);
+  if (!Array.isArray(before) || !Array.isArray(after) || before === after || !removedIds.length) return;
+  const remaining = new Set(ids(after));
+  const removed = new Set(ids(before.filter(item => item?.enabled !== false))
+    .filter(id => removedIds.includes(id) && !remaining.has(id)));
+  if (!removed.size) return;
+  const { generation, editedRevision, installation } = lifecycle;
+  const link = readLink();
+  if (!Number.isSafeInteger(generation) || !Number.isSafeInteger(editedRevision)
+      || !Number.isSafeInteger(link?.operationGeneration) || !Number.isSafeInteger(link?.disconnectGeneration)
+      || !installation?.projectFingerprint || !link?.host || !['direct', 'bridge'].includes(link.transport)
+      || !stillHoldsDesign(link, installation, projectId)) return;
+  const { host, transport, validatedBootId, operationGeneration, disconnectGeneration } = link;
+  const revision = editedRevision + 1;
+  const current = (expectedRevision, ...reports) => {
+    const live = readLink();
+    const editor = readLifecycle();
+    return editor.generation === generation && editor.editedRevision === expectedRevision
+      && live?.state === 'connected-' + transport && live.host === host && live.transport === transport
+      && (!live.expectedCard?.id || live.expectedCard.id === installation.cardId)
+      && live.validatedBootId === validatedBootId && live.operationGeneration === operationGeneration
+      && live.disconnectGeneration === disconnectGeneration
+      && stillHoldsDesign(live, editor.installation, projectId)
+      && stillHoldsDesign(live, installation, projectId, ...reports);
+  };
+  if (!current(editedRevision)) return;
+  // Chain consecutive deletes only when the previous result was exactly
+  // this edit's input, with no intervening edit, undo or card change.
+  if (previous && !previous.used && previous.projectId === projectId && previous.revision === editedRevision
+      && previous.readLifecycle === readLifecycle && previous.current(editedRevision)) {
+    for (const id of previous.removed) if (!remaining.has(id)) removed.add(id);
+  }
+  removals.set(after, { projectId, generation, revision, readLifecycle, host, transport, removed, current });
 }
 
-/** The owner removed `count` looks on purpose (Patterns delete, playlist removal). */
-export function noteLooksRemovedByOwner(count = 1, { storage } = {}) {
-  const store = sessionStore(storage);
-  if (!store || !(Number(count) > 0)) return;
-  try { store.setItem(REMOVED_KEY, String(looksRemovedByOwner({ storage: store }) + Math.trunc(Number(count)))); } catch { /* storage refused */ }
+export function clearLooksRemovedByOwner(playlist) {
+  removals.delete(playlist);
 }
 
-export function looksRemovedByOwner({ storage } = {}) {
-  const store = sessionStore(storage);
-  try { return Math.max(0, Math.trunc(Number(store?.getItem(REMOVED_KEY)) || 0)); } catch { return 0; }
+export function takeLookRemoval(edit, { host, transport, projectId }) {
+  const playlist = edit?.playlist;
+  const record = removals.get(playlist);
+  if (!record || record.used || record.projectId !== edit.projectId || record.generation !== edit.generation
+      || record.revision !== edit.revision) return null;
+  // Consume at the start of a save. Keep it revocable if the edit is undone
+  // or its local save fails while the card is still being checked.
+  record.used = true;
+  if (projectId !== record.projectId || host !== record.host || transport !== record.transport
+      || !record.current(record.revision)) return null;
+  return (evidence, patterns) => {
+    if (removals.get(playlist) !== record || !record.current(record.revision, evidence)) return null;
+    // Older pattern lists carry no identity. Do not ignore a contradiction
+    // when they do carry it, or when both project ID fields are present.
+    if ([evidence, patterns].some(report => (report?.piece?.id != null && report.piece.id !== projectId)
+        || (report?.projectId != null && report.projectId !== projectId))) return null;
+    if (['cardId', 'bootId', 'projectRevision', 'projectFingerprint']
+      .some(key => patterns?.[key] != null && patterns[key] !== evidence[key])) return null;
+    return record.removed;
+  };
 }
 
-export function clearLooksRemovedByOwner({ storage } = {}) {
-  try { sessionStore(storage)?.removeItem(REMOVED_KEY); } catch { /* storage refused */ }
+export function takeLookReview(offer) {
+  const review = reviews.get(offer);
+  reviews.delete(offer);
+  return review;
+}
+
+export function reviewedLookLoss(dropped, review, { edit, host, transport, projectId, current }) {
+  if (!edit || edit.projectId !== projectId || !Number.isSafeInteger(edit.generation)
+      || !Number.isSafeInteger(edit.revision) || !current?.cardId || !current.bootId
+      || (current.projectId ?? current.piece?.id) !== projectId) return false;
+  const key = JSON.stringify([host, transport, projectId, edit.generation, edit.revision,
+    current.cardId, current.bootId, current.projectRevision, current.projectFingerprint,
+    dropped.cardIds, dropped.sentIds, dropped.missing]);
+  if (review?.key === key && review.playlist === edit.playlist && review.selection === edit.selection
+      && (!edit.isCurrent || edit.isCurrent())) return true;
+  reviews.set(dropped, { key, count: dropped.cardIds.length, playlist: edit.playlist, selection: edit.selection });
+  return false;
+}
+
+// Firmware counts the entire installed table, including stock and generated
+// entries. A blackout control cannot fill a missing slot in that table.
+export function completeCardLooks(patterns, counts) {
+  if (!Array.isArray(patterns)) return false;
+  const rows = patterns.filter(row => row?.id !== 'blackout');
+  return rows.every(row => typeof row?.id === 'string' && row.id.trim() !== '')
+    && ids(rows).length === rows.length && counts.every(count => count === rows.length);
 }
 
 function ids(list) {
@@ -75,8 +153,8 @@ export function looksDroppedBySave(cardPatterns, runtimePackage) {
 }
 
 /** True when the save must stop and ask. */
-export function saveWouldLoseLooks(dropped, { removedByOwner = 0 } = {}) {
-  return Boolean(dropped && dropped.missing.length > 0 && dropped.missing.length > removedByOwner);
+export function saveWouldLoseLooks(dropped, { removedByOwner } = {}) {
+  return Boolean(dropped?.missing.some(id => !(removedByOwner instanceof Set) || !removedByOwner.has(id)));
 }
 
 export function lookLossMessage(dropped) {

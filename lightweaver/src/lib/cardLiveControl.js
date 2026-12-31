@@ -2314,7 +2314,7 @@ export async function repairMirroredLedOutputOnCard(runtimePackage = {}, options
     // (tests/card-live-preview.mjs). It replaces the card's looks by design,
     // so the look-loss read (L1) does not belong here. No screen calls it
     // today; one that does must confirm the replacement with the owner.
-    allowLookRemoval: true,
+    fixedMirroredRepair: true,
   });
   return {
     ...response,

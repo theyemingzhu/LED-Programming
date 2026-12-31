@@ -97,9 +97,21 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
       wiringRevision: config.wiringRevision,
       wiringDigest: config.wiringDigest,
       outputs: config.led.outputs,
+      lookCount: config.looks.length,
     };
   };
   await page.route('**/api/firmware-info', route => route.fulfill({ json: runtimeIdentity() }));
+  // The save comparison must see this card's actual running list, including
+  // any staged candidate. A refused network request is a different failure.
+  await page.route('**/api/patterns', route => {
+    const config = running();
+    return route.fulfill({ json: {
+      currentId: config.startupPatternId,
+      patterns: config.looks.map((look: any) => ({
+        ...look, mode: look.mode || 'procedural', runtimePatternId: look.preset || look.id,
+      })),
+    } });
+  });
   await page.route('**/api/status', route => route.fulfill({
     json: {
       ...runtimeIdentity(),
@@ -549,6 +561,10 @@ test('a pattern on the starter illustration cannot install preview pixels on the
 
 test('Pattern card write is pending, disables conflicts, and exposes retry after failure', async ({ page }) => {
   await mockConnectedCard(page);
+  let compared = false;
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/patterns' && response.ok()) compared = true;
+  });
   // The same card can answer under two names. After its server error let
   // the other address answer a discovery first. Losing that race must
   // neither replay the write nor turn the 503 into a wait for a reboot.
@@ -580,6 +596,7 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
   await save.click();
   try {
     await expect.poll(() => writes).toBe(1);
+    expect(compared, 'the practice card answered the look comparison before the write').toBe(true);
     await expect(save).toBeDisabled();
     await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();
   } finally {
