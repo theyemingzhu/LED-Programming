@@ -3,6 +3,7 @@
 const pending = new Set();
 const timeouts = new WeakMap();
 const advanced = new WeakSet();
+const waitReasons = new WeakMap();
 const interrupted = new WeakSet();
 
 // A connection can break after HTTP 200 while Chromium is still reading
@@ -29,11 +30,33 @@ export const interruptedFrameReply = error => interrupted.has(error);
 export function waitForFrameHeaders(init, newerFrame) {
   const deadline = new AbortController();
   init.signal = AbortSignal.any([init.signal, deadline.signal]);
-  const timer = setTimeout(() => {
-    if (init.signal.aborted || !newerFrame()) return;
+  // A held picture may start moving just after one second. Recheck only
+  // those waits, at most twice, without extending the original deadline.
+  const start = Date.now();
+  let at = 1000;
+  let timer = setTimeout(check, at);
+  function check() {
+    const elapsed = Date.now() - start;
+    if (init.signal.aborted || elapsed < 0 || elapsed > 1250) return;
+    let reason = 'not-eligible';
+    const advance = newerFrame(value => {
+      if (['same-picture', 'not-queued', 'changed-owner', 'link-not-warm'].includes(value)) reason = value;
+    });
+    if (!advance) {
+      waitReasons.set(init.signal, reason);
+      // Skip missed checks and leave the final timer 25 ms of scheduling
+      // slack. The hard cutoff above still applies if it runs too late.
+      const observed = Math.max(at, elapsed);
+      const next = observed < 1125 ? 1125 : 1225;
+      if (observed < next && (reason === 'same-picture' || reason === 'not-queued')) {
+        at = next;
+        timer = setTimeout(check, at - elapsed);
+      }
+      return;
+    }
     advanced.add(init.signal);
     deadline.abort(new DOMException('No reply to the previous preview frame.', 'TimeoutError'));
-  }, 1000);
+  }
   return () => clearTimeout(timer);
 }
 
@@ -60,7 +83,8 @@ export function observePreviewRequest(kind, { host, cardId, bootId, operationGen
       && signal?.aborted && signal.reason?.name === 'TimeoutError');
     if (kind === 'frame' && expired) {
       timeouts.set(error, { afterHeaders: !!afterHeaders,
-        ...(advanced.has(signal) ? { newerFrame: true } : {}),
+        ...(advanced.has(signal) ? { newerFrame: true }
+          : !afterHeaders ? { waitReason: waitReasons.get(signal) || 'not-eligible' } : {}),
         withStatus: !!current.withStatus, withPermission: !!current.withPermission });
     }
   };

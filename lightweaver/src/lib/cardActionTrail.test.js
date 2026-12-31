@@ -322,6 +322,62 @@ test('show only the measured early frame deadlines, bounded by missing headers',
   }
 });
 
+test('the last check counts only this countdown, even with overlapping requests and no long gap', () => {
+  const start = { accepted: 80, missed: 8, timeouts: 8, httpErrors: 0, gaps: 1,
+    frameTimeouts: 8, afterHeaders: 1, withStatus: 0, withPermission: 0, newerFrameTimeouts: 1,
+    samePictureTimeouts: 3, noQueuedPictureTimeouts: 1, changedOwnerTimeouts: 1, linkNotWarmTimeouts: 0, ineligibleTimeouts: 1 };
+  const end = { ...start, accepted: 2011, missed: 16, timeouts: 16, frameTimeouts: 16,
+    afterHeaders: 2, withStatus: 2, withPermission: 1, newerFrameTimeouts: 2,
+    samePictureTimeouts: 5, noQueuedPictureTimeouts: 2, changedOwnerTimeouts: 2, linkNotWarmTimeouts: 1, ineligibleTimeouts: 2 };
+  const counts = frameCountDelta(start, end);
+  assert.deepEqual(counts, { accepted: 1931, missed: 8, timeouts: 8, httpErrors: 0, gaps: 0,
+    frameTimeouts: 8, afterHeaders: 1, withStatus: 2, withPermission: 1, newerFrameTimeouts: 1,
+    samePictureTimeouts: 2, noQueuedPictureTimeouts: 1, changedOwnerTimeouts: 1, linkNotWarmTimeouts: 1, ineligibleTimeouts: 1 });
+  const reloaded = quietSave({ counts });
+  assert.deepEqual(recentSaveTiming(reloaded).counts, counts);
+  const report = formatCardActionTrail(reloaded);
+  assert.match(report, /8 frame timeouts · 1 after headers · 2 overlapped a status check · 1 overlapped a permission request/);
+  assert.match(report, /At the last check before timeout · 2 unchanged pictures · 1 with no picture queued · 1 with a changed source or control · 1 while waiting for four quick replies · 1 needing the full wait/);
+
+  // Never carry a previous reason across a restart or a missing older baseline.
+  for (const initial of [undefined, -1, 'private', 6]) {
+    const delta = frameCountDelta({ ...start, samePictureTimeouts: initial }, end);
+    assert.equal(delta.frameTimeouts, 8);
+    assert.doesNotMatch(formatCardActionTrail(quietSave({ counts: delta })), /last check|private/);
+  }
+});
+
+test('first timeout names only the observed last check, and older or invalid groups add no report text', () => {
+  const base = { accepted: 1931, missed: 1, timeouts: 1, httpErrors: 0, gaps: 1,
+    frameTimeouts: 1, afterHeaders: 0, withStatus: 0, withPermission: 0 };
+  const counts = { ...base, samePictureTimeouts: 1, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0, linkNotWarmTimeouts: 0, ineligibleTimeouts: 0 };
+  const sample = quietSave({ counts: { ...counts, waitReason: 'private', host: 'private' } });
+  const report = formatCardActionTrail(sample);
+  assert.match(report, /At the last check before timeout · 1 unchanged picture(?!s)/);
+  assert.doesNotMatch(report, /queued|changed source|quick replies|full wait|private/);
+  assert.doesNotMatch(JSON.stringify(sample), /private|waitReason/);
+  for (const invalid of [base, ...[-1, 0, 1.5, 'private', undefined, 1_000_001].map(samePictureTimeouts => ({ ...counts, samePictureTimeouts })),
+    { ...counts, noQueuedPictureTimeouts: 1 }, { ...counts, newerFrameTimeouts: 1 }, { ...counts, afterHeaders: 1 }]) {
+    const log = quietSave({ counts: invalid });
+    assert.match(formatCardActionTrail(log), /1 frame timeout/);
+    assert.doesNotMatch(formatCardActionTrail(log), /last check|private/);
+    assert.equal(recentSaveTiming(log).counts.samePictureTimeouts, undefined);
+  }
+  sample.recent.find(e => e.saveReason === 'timer-due').counts.changedOwnerTimeouts = 'private';
+  assert.doesNotMatch(formatCardActionTrail(sample), /last check|private/);
+});
+
+test('an early timeout and a full wait can share one interval without assigning either to a particular gap', () => {
+  const counts = { accepted: 1200, missed: 2, timeouts: 2, httpErrors: 0, gaps: 1, timeoutGaps: 1, longestGapMs: 2300,
+    frameTimeouts: 2, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 1,
+    samePictureTimeouts: 0, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0, linkNotWarmTimeouts: 1, ineligibleTimeouts: 0 };
+  const report = formatCardActionTrail(quietSave({ counts }));
+  assert.match(report, /1 gap with a timeout · Longest gap 2\.3 s/);
+  assert.match(report, /1 timed out early with a newer picture ready/);
+  assert.match(report, /At the last check before timeout · 1 while waiting for four quick replies/);
+  assert.doesNotMatch(report, /unchanged picture|queued|changed source|needing the full wait/);
+});
+
 test('only count confirmed frame number recoveries inside the measured timeout interval', () => {
   const start = { accepted: 1, missed: 1, timeouts: 1, httpErrors: 0, gaps: 0,
     frameTimeouts: 1, afterHeaders: 0, withStatus: 0, withPermission: 0, sequenceRecoveries: 1 };

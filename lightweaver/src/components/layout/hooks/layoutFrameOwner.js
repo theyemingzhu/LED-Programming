@@ -1,5 +1,7 @@
 import { createPreviewRecovery } from '../../../lib/previewRecovery.js';
 
+const interruptedOpening = new Error('The preview was interrupted.');
+
 // Project restoration can rebuild the unlit canvas's immutable input objects
 // after its first picture. Compare only that still, never animation ticks.
 // JSON alone would lose per-strip palettes, typed gamma values and undefined.
@@ -30,6 +32,7 @@ export function sameOpeningStill(first, { inputs, sourceRevision, projectId }) {
 // A worker can return arbitrary text. Display only known local failure
 // categories, also on devices where the title is never shown.
 export function layoutPreviewNotice(error) {
+  if (error === interruptedOpening) return { detail: interruptedOpening.message };
   if (error?.message === 'Pattern execution deadline exceeded.') {
     return { title: 'Pattern execution deadline exceeded.', detail: 'The picture took too long.' };
   }
@@ -44,7 +47,7 @@ export function layoutPreviewNotice(error) {
  * identity owns a fresh isolated service; late promises can never publish.
  * Failures leave the consumer's last valid frame intact until retry/change.
  */
-export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting, isPreviewCurrent }) {
+export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting, isPreviewCurrent, onOpeningDiscarded }) {
   const recovery = createPreviewRecovery();
   let disposed = false, generation = 0, identity, service = null;
   let running = false, stopped = false, latest = null, queued = false;
@@ -52,10 +55,13 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
   function ready() {
     if (waiting) { waiting = false; onWaiting?.(false); }
   }
-  function reset() {
+  function cancel() {
     generation += 1;
     service?.dispose(); service = null;
     running = false; stopped = false; queued = false;
+  }
+  function reset() {
+    cancel();
     ready();
     onError(null);
   }
@@ -63,7 +69,7 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     if (disposed || running || stopped || !queued) return;
     queued = false;
     const currentGeneration = generation, input = latest;
-    const openingStill = identity?.openingStill === true && isPreviewCurrent?.(identity, input) === true;
+    const openingStill = identity?.openingStill === true;
     const owner = identity?.animated || openingStill ? identity : null;
     const visible = () => !owner || isPreviewCurrent?.(owner, input) === true;
     if (!visible()) return;
@@ -99,7 +105,16 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     Promise.resolve(result).then(frame => {
       if (disposed || currentGeneration !== generation) return;
       running = false;
-      if (!visible()) { ready(); drain(); return; }
+      if (!visible()) {
+        ready();
+        // An opening still has no next tick. Never publish these pixels.
+        // Only a current opening that cannot defer needs a manual Retry.
+        if (openingStill && onOpeningDiscarded?.(owner, service?.canDeferOpening?.()) === false) {
+          fail(interruptedOpening);
+          return;
+        }
+        drain(); return;
+      }
       try {
         if (owner?.animated && !recovery.fresh(currentGeneration, { ...context(), delayed, look, retire: service?.retirePreview })) {
           queued = false; return;
@@ -110,13 +125,28 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     }, fail);
   }
   return {
+    deferOpening(target) {
+      if (disposed || !running || identity !== target || !identity?.openingStill || !service?.canDeferOpening?.()) return false;
+      cancel();
+      return true;
+    },
     request(input, nextIdentity) {
       if (disposed) return;
       latest = input;
       if (identity !== nextIdentity) { identity = nextIdentity; reset(); }
       queued = true; drain();
     },
-    retry() { if (!disposed && latest) { reset(); queued = true; drain(); } },
+    retry(target, visibility) {
+      if (disposed || !latest) return;
+      if (target) {
+        // A manual retry belongs to the current visible canvas, even if
+        // the failed request began before a tab switch.
+        const request = { ...latest, visibility };
+        if (!stopped || identity !== target || !isPreviewCurrent?.(target, request)) return;
+        latest = request;
+      }
+      reset(); queued = true; drain();
+    },
     dispose() { disposed = true; generation += 1; service?.dispose(); service = null; latest = null; queued = false; },
   };
 }

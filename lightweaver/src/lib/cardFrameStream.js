@@ -1170,11 +1170,21 @@ export function createCardFrameStream({
       try {
         // Leave a slow link its full deadline. Only abandon the wait for
         // a stale picture on a warm, responsive link with a newer one ready.
-        const newerFrame = quickReplies >= 4 && frameTag?.following && !frameTag.press
-          ? () => latestDirty && latestTag?.screen === frameTag.screen && latestTag.source === frameTag.source
-            && latest?.length === frame.length && isCurrent() && frameTag.following()
-            && latestTag.valid?.() && latest.some((pixel, i) => pixel !== frame[i])
-          : undefined;
+        const warm = quickReplies >= 4;
+        const newerFrame = frameTag?.following && !frameTag.press ? note => {
+          if (!latestTag) return false;
+          if (latestTag.screen !== frameTag.screen || latestTag.source !== frameTag.source) {
+            note?.('changed-owner');
+            return false;
+          }
+          if (!isCurrent() || !frameTag.following()) return false;
+          if (!warm) { note?.('link-not-warm'); return false; }
+          if (!latestDirty) { note?.('not-queued'); return false; }
+          if (latest?.length !== frame.length || !latestTag.valid?.()) return false;
+          if (latest.some((pixel, i) => pixel !== frame[i])) return true;
+          note?.('same-picture');
+          return false;
+        } : undefined;
         const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder, newerFrame });
         // A newer same-host stream may claim ownership while this send is in
         // flight. Its acknowledgement must not revive or mark this stream

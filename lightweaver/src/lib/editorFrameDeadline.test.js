@@ -3,13 +3,13 @@ import test from 'node:test';
 import { createTransportAuthority } from './cardTransport.js';
 import { createCardFrameStream } from './cardFrameStream.js';
 import { createLightsDirector } from './lightsDirector.js';
-import { interruptedFrameReply, readFrameReply } from './previewRequestTiming.js';
+import { frameTimeoutDetails, interruptedFrameReply, readFrameReply } from './previewRequestTiming.js';
 import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.js';
 
 // Run the actual director, pump, lease and exact-write path against a local
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
-  at = 9, body = false, interruption = '', moving = true, priority = true, editorFollow = true,
+  at = 9, body = false, interruption = '', moving = true, pauseAfter = Infinity, priority = true, editorFollow = true,
   conflict = 'sequence is not nextSequence', refusal = null, takeAfterStatus = '', repeatRefusal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
@@ -33,7 +33,7 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     physicalFrameOrder: { version: 1 }, studioStreamPriority: priority ? 1 : 0 } };
   const calls = [], frames = [], states = [];
   let replacement = false, tookAt = 0;
-  let leases = 0, next = 1, waiting, session, ready = true, value = 0;
+  let leases = 0, next = 1, waiting, session, ready = true, value = 0, samples = 0;
   const fetchImpl = async (url, { body: data, headers, signal }) => {
     const path = new URL(url).pathname;
     calls.push(path);
@@ -97,6 +97,7 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
         const response = result || success();
         resolve(body ? response : Response.json(response));
       } };
+      if (!body) waiting.headers = () => { body = true; resolve({ ok: true, json: hold }); };
       signal.addEventListener('abort', () => reject(body
         ? new DOMException('Reading the response was aborted', 'AbortError') : signal.reason), { once: true });
     });
@@ -113,11 +114,12 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   director.subscribe(() => states.push(director.getState()));
   const claim = director.claim({ ...target, screen, id: 'edit', source: 'example', level, livePreview: true,
     editorFollow, validate: () => ready,
-    getFrame: () => Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
+    getFrame: () => ++samples > pauseAfter ? null : Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
   await director.whenSettled();
   for (let n = 0; frames.length < at && n < 100; n++) await tick(10);
   assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
   return { tick, frames, calls, states, waiting, status, claim, session, director,
+    resumeMotion: () => { value = 1; moving = true; },
     tookAt: () => tookAt, invalidate: () => { ready = false; }, leases: () => leases };
 }
 
@@ -276,6 +278,106 @@ for (const applied of [false, true]) {
     assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
   });
 }
+
+for (const applied of [false, true]) {
+  test('a warm editor can move past a held picture that changes just after one second, applied=' + applied, async t => {
+    useFrameDeadlines(t);
+    const { tick, frames, waiting, leases, session, states, resumeMotion } = await preview(t, { moving: false, applied });
+    const delay = applied ? 1160 : 1050;
+    let abortedAt;
+    waiting.signal.addEventListener('abort', () => { abortedAt = Date.now() - frames[8].time; }, { once: true });
+    await tick(delay);
+    assert.equal(waiting.signal.aborted, false, 'the queued picture was identical at the first check');
+    assert.equal(frames.length, 9);
+    resumeMotion();
+    await tick(1400 - delay);
+    assert.equal(waiting.signal.aborted, true, 'a different picture is now queued behind the unanswered frame');
+    assert.ok(abortedAt > delay && abortedAt <= 1250, 'only recheck inside the short window');
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.equal(frameTimeoutDetails(waiting.signal.reason).waitReason, undefined);
+    assert.ok(frames[9].value > frames[8].value);
+    assert.ok(frames[9].time - frames[7].time < LEAN_STALL_MS);
+    assert.equal(leases(), 1);
+    assert.deepEqual(frames.slice(8, 11).map(frame => frame.seq), [9, 9, 10]);
+    const stats = session.deliveryStats();
+    assert.equal(stats.newerFrameTimeouts, 1);
+    assert.equal(stats.sequenceRecoveries, applied ? 1 : 0);
+    assert.equal(stats.missed, 1);
+    assert.equal(stats.gaps, 0);
+    assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
+    assert.ok(states.every(state => !state.stalledMs));
+  });
+}
+
+for (const late of [1, 15, 25, 26]) {
+  test('the last moving-picture check tolerates timer jitter only through 1250 ms, late by ' + late, async t => {
+    useFrameDeadlines(t);
+    const { tick, waiting, resumeMotion, frames } = await preview(t, { moving: false });
+    await tick(1160);
+    resumeMotion();
+    await tick(60);
+    assert.equal(waiting.signal.aborted, false);
+    // Let the event loop wake up late for the final check at 1225 ms.
+    t.mock.timers.tick(5 + late);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(Date.now() - frames[8].time, 1225 + late);
+    // A timer scheduled at the cutoff would instead run at 1250 + late.
+    t.mock.timers.tick(25);
+    assert.equal(waiting.signal.aborted, late <= 25);
+    await tick(150);
+    assert.equal(waiting.signal.aborted, late <= 25, 'no late catch-up');
+  });
+}
+
+for (const [condition, reason, options] of [
+  ['unchanged', 'same-picture'], ['changed too late', 'same-picture'],
+  ['no further samples', 'not-queued', { pauseAfter: 9 }],
+  ['not warm', 'link-not-warm', { at: 3, moving: true }], ['first picture', 'not-eligible', { at: 1 }],
+  ['strip check', 'not-eligible', { level: 'test' }], ['older firmware', 'not-eligible', { priority: false }],
+]) {
+  test('the full pre-header timeout records only the last bounded check for ' + condition, async t => {
+    useFrameDeadlines(t);
+    const { tick, frames, waiting, resumeMotion } = await preview(t, { moving: false, ...options });
+    const sent = frames.length;
+    await tick(1300);
+    if (condition === 'changed too late') resumeMotion();
+    await tick(800);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(frames.length, sent);
+    await tick(100);
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.equal(frameTimeoutDetails(waiting.signal.reason).waitReason, reason);
+  });
+}
+
+test('a different source after the initial wait cannot advance the old picture', async t => {
+  useFrameDeadlines(t);
+  const { tick, frames, waiting, resumeMotion, claim } = await preview(t, { moving: false });
+  await tick(1050);
+  claim.setSource('different');
+  resumeMotion();
+  await tick(1050);
+  assert.equal(waiting.signal.aborted, false);
+  assert.equal(frames.length, 9);
+  await tick(100);
+  assert.equal(frameTimeoutDetails(waiting.signal.reason).waitReason, 'changed-owner');
+});
+
+test('headers arriving between checks protect the entire response body', async t => {
+  useFrameDeadlines(t);
+  const { tick, frames, waiting, resumeMotion, session } = await preview(t, { moving: false });
+  await tick(1050);
+  waiting.headers();
+  resumeMotion();
+  await tick(1050);
+  assert.equal(waiting.signal.aborted, false);
+  assert.equal(frames.length, 9);
+  await tick(100);
+  const stats = session.deliveryStats();
+  assert.equal(stats.newerFrameTimeouts, 0);
+  assert.equal(stats.afterHeaders, 1);
+  assert.equal(frameTimeoutDetails(session.status().error).waitReason, undefined);
+});
 
 for (const [label, options] of [
   ['first request', { at: 1 }], ['strip check', { level: 'test' }], ['other tool', { editorFollow: false }],

@@ -65,6 +65,8 @@ export function createLeanLightsSession({
   let slowSends = 0, lateStarts = 0;
   let timeoutGaps = 0, timeoutSinceDelivery = false, interruptedReplies = 0, sequenceRecoveries = 0;
   let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0, newerFrameTimeouts = 0;
+  const waits = { samePictureTimeouts: 0, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0,
+    linkNotWarmTimeouts: 0, ineligibleTimeouts: 0 };
   let recentGaps = Object.freeze([]);
   let lastError = null;
   let restored = null;
@@ -201,6 +203,17 @@ export function createLeanLightsSession({
         if (detail.afterHeaders) afterHeaders++;
         if (detail.withStatus) withStatus++;
         if (detail.withPermission) withPermission++;
+        // Count only the last local observation for an unanswered full
+        // wait. Never carry request text or the number of probes forward.
+        if (!detail.afterHeaders && !detail.newerFrame) {
+          switch (detail.waitReason) {
+            case 'same-picture': waits.samePictureTimeouts++; break;
+            case 'not-queued': waits.noQueuedPictureTimeouts++; break;
+            case 'changed-owner': waits.changedOwnerTimeouts++; break;
+            case 'link-not-warm': waits.linkNotWarmTimeouts++; break;
+            case 'not-eligible': waits.ineligibleTimeouts++; break;
+          }
+        }
       }
     } else if (interruptedFrameReply(lastError)) interruptedReplies++;
     else if (lastError.reason === 'http-frame-failed') httpErrors++;
@@ -297,7 +310,7 @@ export function createLeanLightsSession({
     // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
       return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
-        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, interruptedReplies, sequenceRecoveries };
+        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, ...waits, interruptedReplies, sequenceRecoveries };
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

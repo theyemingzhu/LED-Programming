@@ -71,37 +71,50 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
  * `lit` false shows the still of a dark canvas. `covered()` true means something else is on the
  * canvas (the Timeline), so the clock runs on but no frame is made for nobody.
  */
-export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, projectId = null }) {
+export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, projectId = null, projectGeneration = 0 }) {
   // The unlit canvas samples a different time. Never show those pixels as
   // the first paused Light frame while the renderer answers. Play and Pause
   // still share a store, so pausing holds the last picture.
-  const store = useMemo(() => createFrameStore(new Map()), [lit, projectId]);
+  const store = useMemo(() => createFrameStore(new Map()), [lit, projectId, projectGeneration]);
   const [error, setError] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
   const ownerRef = useRef(null);
-  // A duplicate of the first unlit picture can arrive during restore. It
-  // gets a fresh owner and all the same source and visibility checks.
-  const opening = useRef(true);
+  // A restored copy can replace another with the same ID. Give each load
+  // its own first picture, without rearming on edits or toggling Light.
+  const opening = useMemo(() => ({ current: true }), [projectId, projectGeneration]);
   const identity = useMemo(() => ({
     inputs, sourceRevision, projectId, animated: playing && lit,
     openingStill: !lit && !playing
       && (opening.current === true || sameOpeningStill(opening.current, { inputs, sourceRevision, projectId })),
-  }), [inputs, sourceRevision, projectId, playing, lit]);
+  }), [inputs, sourceRevision, projectId, playing, lit, opening]);
   const identityRef = useRef(identity);
   identityRef.current = identity;
   const visibility = useRef(0);
   const timeRef = useRef(0);
+  const requestRef = useRef(null);
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
+  const resumeOpening = useCallback(() => {
+    if (opening.pending !== identityRef.current || document.hidden || coveredRef.current?.()) return;
+    opening.pending = null;
+    requestRef.current();
+  }, [opening]);
   useEffect(() => {
-    const changed = () => { visibility.current++; opening.current = false; };
     setWaiting(false);
-    document.addEventListener('visibilitychange', changed);
     const owner = createLayoutFrameOwner({
       createService: createPatternFrameService,
       isPreviewCurrent: (target, input) => target === identityRef.current && !document.hidden
         && input.visibility === visibility.current && !coveredRef.current?.(),
+      onOpeningDiscarded: (target, canDefer) => {
+        if (target !== identityRef.current) return;
+        if (!canDefer || opening.current !== true) return false;
+        // Timeline can acquire the canvas between submission and reply.
+        // Share the one fresh sample already allowed for a tab switch.
+        opening.current = target;
+        opening.pending = target;
+        return true;
+      },
       renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
       onFrame: (frame, owner) => {
         if (frame.size && opening.current === true) opening.current = owner?.openingStill ? owner : false;
@@ -110,9 +123,22 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
       onError: setError, onWaiting: setWaiting,
     });
     ownerRef.current = owner;
+    const changed = () => {
+      visibility.current++;
+      const current = identityRef.current;
+      if (!current.inputs) return;
+      if (document.hidden) {
+        // Retire at most one unfinished, verified opening. Remember its
+        // identity so an edit, different source or load cannot inherit it.
+        if (opening.current === true && owner.deferOpening(current)) {
+          opening.current = current;
+          opening.pending = current;
+        } else opening.current = false;
+      } else resumeOpening();
+    };
+    document.addEventListener('visibilitychange', changed);
     return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
-  }, [store]);
-  const requestRef = useRef(null);
+  }, [store, opening, resumeOpening]);
   // The provider's placeholder is never a picture of the restored project.
   requestRef.current = () => inputs && ownerRef.current?.request(
     { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current, visibility: visibility.current }, identity,
@@ -120,8 +146,19 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
   useEffect(() => {
     // Also when play stops: the picture that stays is the one at the paused time.
     if (!identity.openingStill) opening.current = false;
+    // Chrome can prepare the page before navigation commits. Start the
+    // first isolated job, with its own full deadline, only on activation.
+    if (!playing && !lit && (document.hidden || coveredRef.current?.()) && (identity.openingStill || opening.pending)) {
+      opening.pending = identity;
+      return;
+    }
+    opening.pending = null;
     requestRef.current();
-  }, [identity]);
+  }, [identity, opening, playing, lit]);
+  // LayoutScreen re-renders when Timeline acquires or releases its picture.
+  // An unlit canvas has no clock tick to request a deferred opening.
+  const coveredStill = !playing && !lit && Boolean(covered?.());
+  useEffect(() => { if (!coveredStill) resumeOpening(); }, [coveredStill, resumeOpening]);
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;
@@ -141,6 +178,6 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
   }, [playing]);
-  const retry = useCallback(() => ownerRef.current?.retry(), []);
+  const retry = useCallback(() => ownerRef.current?.retry(identity, visibility.current), [identity]);
   return { store, error: error || (waiting ? { waiting: true } : null), retry };
 }
