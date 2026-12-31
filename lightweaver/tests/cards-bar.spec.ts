@@ -2163,6 +2163,55 @@ test('a change still waiting is never stored on its card after that card was era
   expect(cards.mandala.requests.filter((request: any) => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
 });
 
+test('Control remembers failed inactive tab lookups before the first reading without granting control', async ({ page, baseURL }, info) => {
+  const { cards } = await studio(page, baseURL!, { linked: true, installedTogether: true, spiritJoining: true });
+  const other = tab(page, MANDALA_CARD);
+  const panel = page.getByTestId('controller-panel');
+  const row = (id: string) => panel.locator(`[data-testid="controller-row"][data-card-id="${id}"]`);
+  const read = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(other.locator('.ct-main')).toHaveAttribute('aria-label', /Still joining Wi-Fi/);
+  await page.getByTestId('controller-menu').click();
+  await expect(row(TREE_CARD)).toBeVisible();
+  await expect(row(MANDALA_CARD)).toHaveCount(0);
+  cards.mandala.goOffline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'off');
+  await expect(row(MANDALA_CARD)).toHaveCount(0);
+  cards.mandala.state.wifiHandoffGeneration = 0;
+  cards.mandala.goOnline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'on');
+  const early = row(MANDALA_CARD).getByTestId('before-first-status');
+  await expect(early).toContainText(/Before first reading · 1 failed lookup · Wi-Fi pending × [1-9]/);
+  await expect(row(TREE_CARD).getByTestId('before-first-status')).toHaveCount(0);
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-stale', 'false');
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-owned', 'false');
+  await early.scrollIntoViewIfNeeded();
+  await expect(early).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('control-first-lookup.png') });
+  cards.mandala.goOffline();
+  await read();
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-stale', 'true');
+  await expect(early).toContainText('1 failed lookup');
+  cards.mandala.goOnline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'on');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+  await projects.getByRole('button', { name: 'All together' }).click();
+  const list = page.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  const returned = list.locator(`[data-card-id="${MANDALA_CARD}"]`);
+  await expect(returned.getByTestId('before-first-status')).toContainText('1 failed lookup');
+  await expect(returned.getByTestId('status-samples')).toContainText('1 missed lookup');
+  await returned.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('group-first-lookup.png') });
+  expect(cards.mandala.requests.filter(r => r.method === 'POST')).toEqual([]);
+  expect(configWrites(cards.tree)).toEqual([]);
+});
+
 test('a late alternate-card poll cannot replace a newer offline answer or hide recovery', async ({ page, baseURL }) => {
   const { cards } = await studio(page, baseURL!, { realTiming: true });
   const spirit = tab(page, MANDALA_CARD);

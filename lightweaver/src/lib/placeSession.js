@@ -266,11 +266,19 @@ function firstPiece(attempts) {
   });
 }
 
+// A missing route has no lookup to count. Several addresses tried together
+// still produce just one result for the intended card.
+function unavailablePiece(artwork, answer) {
+  const piece = notFound(artwork, answer?.failed || 'not-found');
+  if (answer?.failed) piece.lookupAttempted = true;
+  return { piece };
+}
+
 async function readArtwork(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
   const hosts = candidateHosts(artwork, { cards, connected, found });
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
   if (answer && !answer.failed) return answer;
-  return { piece: notFound(artwork, answer?.failed || 'not-found') };
+  return unavailablePiece(artwork, answer);
 }
 
 export async function findPiece(artwork, options) {
@@ -284,7 +292,7 @@ export async function readCardTab(artwork, { found, fetchImpl = globalThis.fetch
   const until = performance.now() + timeoutMs;
   const hosts = candidateHosts(artwork, { found });
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs }, true)));
-  if (!answer || answer.failed) return { piece: notFound(artwork, answer?.failed || 'not-found') };
+  if (!answer || answer.failed) return unavailablePiece(artwork, answer);
   const { piece, status } = answer;
   const remaining = until - performance.now();
   if (remaining <= 0 || !piece.projectId || !piece.bootId) return answer;

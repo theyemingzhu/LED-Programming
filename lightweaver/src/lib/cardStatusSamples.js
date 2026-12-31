@@ -68,7 +68,12 @@ export function createCardStatusSamples() {
   function missed(piece) {
     if (counted.has(piece)) return false;
     counted.add(piece);
-    values.missed++;
+    if (!values.count && piece.lookupAttempted) {
+      const early = values.beforeFirst ??= { notFound: 0, wrongCard: 0, wifiPending: 0 };
+      if (piece.reason === 'wrong-card') early.wrongCard++;
+      else if (piece.reason === 'wifi-pending') early.wifiPending++;
+      else early.notFound++;
+    } else values.missed++;
     return true;
   }
 
@@ -86,5 +91,6 @@ export function createCardStatusSamples() {
   }
 
   return { record, missed, connection, summary: () => values.count
-    ? { ...values, ...(values.output && { output: { ...values.output } }) } : undefined };
+    ? { ...values, ...(values.beforeFirst && { beforeFirst: { ...values.beforeFirst } }),
+      ...(values.output && { output: { ...values.output } }) } : undefined };
 }

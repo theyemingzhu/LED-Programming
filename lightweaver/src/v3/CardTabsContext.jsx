@@ -48,7 +48,10 @@ function OpeningCard({ label }) {
   );
 }
 
-const tabAnswer = piece => ({ reachable: piece?.reachable === true, reason: piece?.reason, piece: piece?.reachable ? piece : null });
+const tabAnswer = piece => ({
+  reachable: piece?.reachable === true, reason: piece?.reason, piece: piece?.reachable ? piece : null,
+  ...(piece?.lookupAttempted && !piece.reachable && { failedLookup: piece }),
+});
 
 function useOtherCards(cards, liveId, searchRows) {
   const turns = useMemo(createCardReadTurns, []);
@@ -59,7 +62,9 @@ function useOtherCards(cards, liveId, searchRows) {
     // Only display committed poll results. A setup at a new address can
     // supersede an outstanding poll, even when the physical ID is the same.
     for (const [cardId, answer] of Object.entries(answers)) {
-      if (!answer.cached && answer !== latestAnswers.current[cardId]) noteSeenCard(answer.piece || { cardId, reachable: false });
+      if (!answer.cached && answer !== latestAnswers.current[cardId]) {
+        noteSeenCard(answer.piece || answer.failedLookup || { cardId, reachable: false });
+      }
     }
     latestAnswers.current = answers;
   }, [answers]);
