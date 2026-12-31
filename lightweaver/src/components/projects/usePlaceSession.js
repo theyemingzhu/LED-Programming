@@ -22,7 +22,7 @@ import {
   controlBody, controlFailureSentence, currentPlacePieces, placeFeedback, placeMembershipKey, reservePlace, sceneActions, sceneMembers, sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
 import { ALL_PIECES, sharedLook, wallClockPlan, wallSentence } from '../../lib/placeSet.js';
-import { activeLivePattern } from '../../lib/placeLivePatterns.js';
+import { livePatternBlocksMood } from '../../lib/placeLivePatterns.js';
 
 function pendingJoinMessage(pieces) {
   const pending = pieces.filter(piece => piece.reason === 'wifi-pending');
@@ -519,7 +519,7 @@ export function usePlaceSession({
   const saveScene = async (name, existing) => {
     const api = scenesRef.current;
     if (!api || sceneBusy) return false;
-    if (together(piecesRef.current).some(activeLivePattern)) {
+    if (together(piecesRef.current).some(livePatternBlocksMood)) {
       setSentence('Built-in patterns are live only. Choose a saved look before saving a mood.');
       return false;
     }
