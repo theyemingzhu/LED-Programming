@@ -417,8 +417,27 @@ function otherEditorStreaming(link) {
 // On build 3500 a software restart can precede the writer's first layout
 // commit. Even asking to list an empty store would replace its permission.
 const LAYOUT_STARTUP_MS = 12000;
+const layoutDeadlineByBoot = new WeakMap();
 const layoutStartup = new WeakMap();
 const resumedLayout = new WeakMap();
+
+// An upload cannot start before the station is reachable. Build 3500
+// reports the start of its Wi-Fi phase in the same clock as uptimeMs.
+// Freeze the first deadline for this boot, even across another Wi-Fi join.
+function layoutStartupDeadline({ bootFirmware, readiness: { uptimeMs, wifi } }) {
+  if (layoutDeadlineByBoot.has(bootFirmware)) return layoutDeadlineByBoot.get(bootFirmware);
+  const { phaseStartedMs, phase, transition = phase } = wifi || {};
+  const station = wifi?.transport === 'station' && wifi.transitionPending === false
+    && transition === 'station' && (phase === undefined || phase === transition)
+    && Number.isInteger(phaseStartedMs) && phaseStartedMs > 0 && phaseStartedMs <= uptimeMs;
+  // Without station timing, only an early sighting justifies extra time.
+  const settle = station ? Math.min(22000, phaseStartedMs + 9000)
+    : uptimeMs < LAYOUT_STARTUP_MS ? Math.min(18000, uptimeMs + 6000) : 0;
+  const deadline = Math.max(LAYOUT_STARTUP_MS, settle);
+  layoutDeadlineByBoot.set(bootFirmware, deadline);
+  return deadline;
+}
+
 function pendingLayoutStartup(link) {
   const wait = layoutStartup.get(link?.readiness);
   return wait && exactLegacyDirect(link) && sameLayoutBackupSelection(link, wait) ? wait : null;
@@ -446,16 +465,18 @@ function trackLayoutStartup(link, event, before) {
   if (sameLayoutBackupSelection(link, previous)) {
     const fresh = status === event.readiness && ['direct-status', 'direct-ping-ok'].includes(event.type)
       && statusReadAfter(status, previous.observedAt);
-    if (fresh && validUptime && status.uptimeMs >= LAYOUT_STARTUP_MS) {
+    if (fresh && validUptime && status.uptimeMs >= previous.deadline) {
       if (!event.explicitRecheck && status.buildId === before.readiness.buildId) resumedLayout.set(status, previous);
     } else if (held) layoutStartup.set(status, previous);
     return;
   }
-  if (!validUptime || status.uptimeMs >= LAYOUT_STARTUP_MS) return;
+  if (!validUptime || !link.bootFirmware) return;
+  const deadline = layoutStartupDeadline(link);
+  if (status.uptimeMs >= deadline) return;
   const { cardId, bootId, projectId, projectRevision, projectFingerprint } = status;
   layoutStartup.set(status, { cardId, bootId, projectId, projectRevision, projectFingerprint,
     host: link.host, operationGeneration: link.operationGeneration, disconnectGeneration: link.disconnectGeneration,
-    observedAt: performance.now(), delayMs: LAYOUT_STARTUP_MS - status.uptimeMs, checked: false });
+    observedAt: performance.now(), deadline, delayMs: deadline - status.uptimeMs, checked: false });
 }
 
 // A screen change briefly releases the stream. Wait for two ordinary,

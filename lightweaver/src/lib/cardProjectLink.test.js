@@ -120,6 +120,33 @@ for (const projectHead of ['', 'previous']) {
   });
 }
 
+const station = phaseStartedMs => ({ transport: 'station', transition: 'station', phase: 'station',
+  transitionPending: false, phaseStartedMs });
+
+for (const [network, wifi, deadline] of [
+  ['without a phase timestamp', undefined, 16860],
+  ['with a confirmed station', station(7800), 16800],
+]) {
+  test('a late Wi-Fi return does not ask for layout permission during the writer’s last chunks ' + network, async t => {
+    const report = streamReports(t);
+    const sample = (uptimeMs, projectHead = '', at) => report('', '', { at, patch: { ...restarting, uptimeMs, wifi, projectHead } });
+    const first = sample(10860);
+    const p = passivePickup(t, { initial: first, misses: 0 });
+    assert.equal(deferPassiveLayoutRead(first, { starter: true, savedMatch: true }), false);
+    p.render(sample(12105));
+    await p.flush();
+    assert.deepEqual(p.requested, [], 'a second viewer must not displace the upload permission');
+    p.render(sample(deadline - 1, 'committed'));
+    p.render(sample(18000, 'committed', -1));
+    await p.flush();
+    assert.deepEqual(p.requested, [], 'neither an advancing head nor an old request releases the hold');
+    p.render(sample(deadline, 'committed'));
+    await p.flush();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+    p.cleanup();
+  });
+}
+
 function restartHeartbeat(t, uptime) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 1000;
@@ -142,6 +169,49 @@ function restartHeartbeat(t, uptime) {
   const tick = async ms => { now += ms; t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
   return { link, page, requests, tick, report };
 }
+
+for (const [first, wifi, deadline] of [
+  [10860, station(7800), 16800],
+  [10860, station(2300), 12000],
+  [10860, undefined, 16860],
+  [11999, station('7800'), 17999],
+  [12200, { ...station(7800), phase: undefined }, 16800],
+  [12300, { ...station(8200), transition: undefined }, 17200],
+  [14300, station(14000), 22000],
+]) {
+  test(`restart at ${first} ms keeps one status check at ${deadline} ms despite phase changes`, async t => {
+    const { link, requests, tick, report } = restartHeartbeat(t, now => first + now - 1000);
+    report({ uptimeMs: first, wifi });
+    await tick(100);
+    report({ uptimeMs: first + 100, wifi: station(2000) });
+    await tick(100);
+    report({ uptimeMs: first + 200, wifi: station(first + 150) });
+    await tick(deadline - first - 201);
+    assert.deepEqual(requests, []);
+    assert.equal(deferPassiveLayoutRead(link.getState()), true);
+    await tick(1);
+    assert.deepEqual(requests, [1000 + deadline - first]);
+    assert.equal(deferPassiveLayoutRead(link.getState()), false);
+    report({ uptimeMs: deadline + 1, wifi: station(deadline), projectHead: 'updated' });
+    assert.equal(deferPassiveLayoutRead(link.getState()), false, 'a later network transition cannot rearm startup');
+    await tick(9000);
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('only verified station evidence extends an initial sighting at or after twelve seconds', t => {
+  for (const wifi of [
+    station(null), station(-1), station('7800'), station(7800.5), station(12001),
+    { ...station(7800), transport: 'ap' }, { ...station(7800), transitionPending: true },
+    { ...station(7800), transition: 'handoff-ready' }, { ...station(7800), phase: 'reconnecting' },
+    { ...station(7800), transition: null }, { ...station(7800), phase: null },
+  ]) {
+    const report = streamReports(t);
+    const sample = (uptimeMs, wifi) => report('', '', { patch: { ...restarting, uptimeMs, wifi } });
+    assert.equal(deferPassiveLayoutRead(sample(12000, wifi)), false);
+    assert.equal(deferPassiveLayoutRead(sample(12500, station(12300))), false);
+  }
+});
 
 test('a restarted layout brings forward one ordinary status only for the remaining uptime', async t => {
   const { link, requests, tick, report } = restartHeartbeat(t, (_, i) => i === 1 ? 11999 : 12000);
