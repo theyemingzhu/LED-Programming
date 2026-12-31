@@ -94,6 +94,13 @@ function streamReports(t) {
   };
 }
 
+// A normal connected viewer schedules its next request after the prior reply.
+function nextStreamPoll(t) {
+  let time = 0;
+  t.mock.method(performance, 'now', () => ++time);
+  return () => { time += 5000; };
+}
+
 const restarting = { buildNumber: 3500, resetReason: 3, uptimeMs: 4000 };
 
 for (const projectHead of ['', 'previous']) {
@@ -271,6 +278,7 @@ test('a restarted layout wait is confined to the verified legacy software boot a
 });
 
 test('a restarted layout does not interrupt a local writer or bypass a named preview', async t => {
+  const advance = nextStreamPoll(t);
   const report = streamReports(t);
   const p = passivePickup(t, { initial: report('', '', { patch: restarting }), writing: true, misses: 0 });
   const live = report('writer', 'pattern', { patch: restarting });
@@ -281,6 +289,7 @@ test('a restarted layout does not interrupt a local writer or bypass a named pre
   const first = clear();
   assert.match(deferredLayoutNotice(first), /confirm the preview has stopped/);
   p.render(first);
+  advance();
   p.render(clear());
   await p.tick();
   assert.deepEqual(p.requested, []);
@@ -291,6 +300,7 @@ test('a restarted layout does not interrupt a local writer or bypass a named pre
 });
 
 test('Card Home identifies a preview wait without disclosing window or unknown screen labels', t => {
+  const advance = nextStreamPoll(t);
   const report = streamReports(t);
   assert.equal(deferredLayoutNotice(report('other-window', 'layout')),
     'Another Studio window is sending from Layout. The saved layout check is waiting.');
@@ -299,6 +309,7 @@ test('Card Home identifies a preview wait without disclosing window or unknown s
   const clear = report();
   assert.equal(deferredLayoutNotice(clear), 'Waiting for the card to confirm the preview has stopped.');
   assert.equal(deferredLayoutNotice({ ...clear, operationGeneration: 9 }), '');
+  advance();
   assert.equal(deferredLayoutNotice(report()), '');
   assert.equal(deferredLayoutNotice(report(studioWindowId(), 'pattern')), '');
   assert.equal(deferredLayoutNotice(report('', '', { patch: { studioStream: true } })), '');
@@ -306,6 +317,7 @@ test('Card Home identifies a preview wait without disclosing window or unknown s
 });
 
 test('Card Home hides idle starter settings through a preview wait and pickup, keeping hardware operations mounted', t => {
+  const advance = nextStreamPoll(t);
   const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../v3/lw-card.jsx', import.meta.url), 'utf8');
   const showFacts = new Function('openingInstalled', 'hardwareActionState',
@@ -336,12 +348,15 @@ test('Card Home hides idle starter settings through a preview wait and pickup, k
   assert.equal(facts(active, { untouched: false }), true);
   assert.equal(facts(active, { ready: false }), true);
   assert.equal(facts(report()), false, 'first clear still waits');
+  advance();
   const stopped = report();
+  assert.equal(deferPassiveLayoutRead(stopped), false);
   assert.equal(facts(stopped), false, 'ordinary pickup is now opening');
   assert.equal(facts(stopped, { finished: stopped.card.id + ':' + stopped.validatedBootId }), true);
 });
 
 test('a direct Card visit puts project and reset choices after a waiting installation', t => {
+  const advance = nextStreamPoll(t);
   const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../v3/lw-card.jsx', import.meta.url), 'utf8');
   const choices = new Function('route', 'layoutWaiting', 'playbackHome', 'showPlayback', 'cardLifecycle',
@@ -370,6 +385,7 @@ test('a direct Card visit puts project and reset choices after a waiting install
   const active = report('writer', 'pattern');
   assert.deepEqual(overview(active), { first: false, below: true });
   assert.deepEqual(overview(report()), { first: false, below: true });
+  advance();
   assert.deepEqual(overview(report(), 'verified', true), { first: false, below: true });
   assert.deepEqual(overview(report(), 'another', true), { first: true, below: false });
   assert.deepEqual(overview(report()), { first: true, below: false });
@@ -379,7 +395,67 @@ test('a direct Card visit puts project and reset choices after a waiting install
     { first: false, below: false });
 });
 
+test('two clear polls during a Patterns to Layout handoff cannot take the writer’s permission', async t => {
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const report = streamReports(t);
+  const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
+  t.after(p.cleanup);
+  const clear = (at, received) => {
+    time = received;
+    p.render(report('', '', { at }));
+  };
+  // Relative to the writer stopping Patterns. Its Layout lease is still in flight.
+  clear(1745, 1824);
+  clear(4333, 4412);
+  await p.flush();
+  assert.deepEqual(p.requested, []);
+  time = 4765;
+  const layout = report('writer', 'layout', { at: 4686 });
+  p.render(layout);
+  assert.match(deferredLayoutNotice(layout), /from Layout/);
+  clear(5600, 5700);
+  clear(7000, 7080); // Beyond the original clear, not the new one.
+  clear(10699, 10820); // Started too early, even though it arrived after the cutoff.
+  await p.flush();
+  assert.deepEqual(p.requested, []);
+  clear(10900, 10980);
+  await p.flush();
+  assert.deepEqual(p.requested, [[p.cardId, true]]);
+});
+
+test('an idle editor releases the passive reader at the next five-second poll without another probe', async t => {
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const report = streamReports(t);
+  const p = passivePickup(t, { initial: report('writer', 'layout'), misses: 0 });
+  t.after(p.cleanup);
+  time = 1200;
+  p.render(report('', '', { at: 1100 }));
+  time = 6200;
+  await p.tick();
+  assert.deepEqual(p.requested, [], 'elapsed time alone cannot release permission');
+  time = 6300;
+  p.render(report('', '', { at: 6200 }));
+  await p.flush();
+  assert.deepEqual(p.requested, [[p.cardId, true]]);
+});
+
+test('back-to-back clear replies still wait but our own active editor ends the wait immediately', t => {
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const report = streamReports(t);
+  report('writer', 'pattern');
+  time = 4505;
+  assert.equal(deferPassiveLayoutRead(report('', '', { at: 4423 })), true);
+  time = 4627;
+  assert.equal(deferPassiveLayoutRead(report('', '', { at: 4543 })), true);
+  time = 4700;
+  assert.equal(deferPassiveLayoutRead(report(studioWindowId(), 'layout', { at: 4630 })), false);
+});
+
 test('a visible viewer waits through the other editor’s screen change, then reads the same head once', async t => {
+  const advance = nextStreamPoll(t);
   const report = streamReports(t);
   const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
   await p.tick();
@@ -392,6 +468,7 @@ test('a visible viewer waits through the other editor’s screen change, then re
   await p.tick();
   assert.deepEqual(p.requested, []);
   assert.equal(p.stored(), null);
+  advance();
   p.render(report());
   await p.flush();
   const checked = p.stored();
@@ -399,6 +476,7 @@ test('a visible viewer waits through the other editor’s screen change, then re
   p.render(report('writer', 'pattern'));
   assert.equal(p.stored(), checked);
   p.render(report());
+  advance();
   p.render(report());
   await p.flush();
   assert.equal(p.stored(), checked);
@@ -431,6 +509,7 @@ test('old, overlapping, unmeasured and explicit reports cannot settle a passive 
   held({ at: null });
   const overlap = performance.now();
   held();
+  time += 5000;
   held({ at: overlap });
   held({ explicitRecheck: true });
   assert.equal(deferPassiveLayoutRead(report()), false);
@@ -445,16 +524,22 @@ test('old, overlapping, unmeasured and explicit reports cannot settle a passive 
 });
 
 test('a second clear status during a switch waits and rechecks the original layout before asking for permission', async t => {
-  for (const outcome of ['cancelled', 'changed', 'renewed', 'closed']) {
+  const advance = nextStreamPoll(t);
+  for (const outcome of ['cancelled', 'changed', 'card', 'boot', 'renewed', 'closed']) {
     const report = streamReports(t);
     const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
     p.render(report());
     const finish = beginCardSwitch('lw-777777778888', 'Other');
     t.after(finish);
-    p.render(report());
+    advance();
+    const clear = report();
+    p.render(clear);
     await p.flush();
     assert.deepEqual(p.requested, []);
-    if (outcome === 'changed') p.change({ operationGeneration: 9 });
+    if (outcome === 'changed') p.change({ ...clear, operationGeneration: 9 });
+    if (outcome === 'card') p.change({ ...clear, card: { id: 'lw-777777778888' },
+      readiness: { ...clear.readiness, cardId: 'lw-777777778888' } });
+    if (outcome === 'boot') p.change({ ...clear, validatedBootId: 'next', readiness: { ...clear.readiness, bootId: 'next' } });
     if (outcome === 'renewed') p.change(report('writer', 'layout'));
     if (outcome === 'closed') p.cleanup();
     finish();
