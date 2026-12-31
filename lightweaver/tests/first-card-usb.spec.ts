@@ -129,6 +129,50 @@ for (const [fault, entry] of [
   });
 }
 
+test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed', async ({ page }) => {
+  // Opening even a read-only USB port may restart its board. Counting writes
+  // alone misses this. The browser has one grant, for the *other* artwork.
+  const cable = await installCable(page, true);
+  const id = 'lw-02a0b1c2d3e4';
+  const address = '192.168.18.71';
+  const wifi = createCardSimulator({
+    ...cardState('playing'), exactWrites: true, ownerNoTouch: true, stationIp: address,
+    projectId: 'lwproj-wifi-return', projectName: 'North',
+  }, { cardId: id });
+  await wifi.install(page, [address]);
+  await installHttpsStudio(page, testBaseURL);
+  await page.addInitScript(({ id, address, other, host }) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id, address, exactWritesRequired: true, acknowledgedAt: new Date(Date.now() - 600_000).toISOString(),
+    }));
+    localStorage.setItem('lw_chip_card_host', address);
+    localStorage.setItem('lw_card_picker_card_v1:' + other, JSON.stringify({
+      id: other, host, address: host, exactWrites: true, cardName: 'South',
+    }));
+  }, { id, address, other: cardId, host });
+  let slowReplies = 0;
+  await page.route('http://' + address + '/api/status*', async route => {
+    if (route.request().method() === 'GET') {
+      slowReplies++;
+      await new Promise(resolve => setTimeout(resolve, 680));
+    }
+    return route.fallback();
+  });
+  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
+  expect(slowReplies).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+  for (const card of [wifi, cable]) {
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(card.frames).toHaveLength(0);
+  }
+  await page.goto('about:blank', { waitUntil: 'commit' });
+  await Promise.all([wifi.drainReplies(), cable.drainReplies()]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
   const card = await installCable(page, false, 'boot-matrix-1', 'stalled-list');
   await allowLocalNetwork(page);
