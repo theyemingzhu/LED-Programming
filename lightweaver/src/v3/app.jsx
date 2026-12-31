@@ -169,7 +169,7 @@ import {
 import { PATTERN_FULL_SCREENS, PATTERN_TABS } from './pattern-tabs.js';
 import { canonicalProjectFileName, PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { clearScreenFailure, rememberScreenFailure } from '../lib/screenRecoveryDiagnostics.js';
-import { createStudioFreshnessMonitor } from '../lib/studioFreshness.js';
+import { createStudioFreshnessMonitor, isStudioReleaseReload } from '../lib/studioFreshness.js';
 import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT, withStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { getRunningStudioRelease } from '../lib/studioRelease.js';
 import { footerVersionReport, studioBuildLabel } from '../lib/footerVersionReport.js';
@@ -1326,6 +1326,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   }, [offlineUpdateController]);
   const runningStudioReleaseRef = useRef(null);
   if (!runningStudioReleaseRef.current) runningStudioReleaseRef.current = getRunningStudioRelease();
+  // Capture this launch before the freshness monitor clears a matching update.
+  const [afterReleaseReload] = useState(() => isStudioReleaseReload(runningStudioReleaseRef.current));
   const [freshness, setFreshness] = useState(() => ({
     status: 'checking',
     buildId: runningStudioReleaseRef.current.buildId,
@@ -2017,6 +2019,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // handoffs and restoration of an existing pairing.
     void bootstrapStudioCardConnection({
       unpairedHosts: [],
+      afterReleaseReload,
       readCardInventory: () => active ? cloudLibraryRef.current : null,
       onOtherUsbCard: ({ port, hello }) => {
         if (!active) return;
@@ -2024,7 +2027,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       },
     }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
-  }, [deferCardStartup]);
+  }, [deferCardStartup, afterReleaseReload]);
   // Once per loss of an established direct connection. Another missed
   // ping at the same address must never keep reopening a USB port.
   const droppedHost = droppedCardHost(cardLink);

@@ -9,6 +9,7 @@ import {
   STUDIO_FRESHNESS_TIMEOUT_MS,
   STUDIO_REFRESH_ATTEMPT_KEY,
   createStudioFreshnessMonitor,
+  isStudioReleaseReload,
 } from './studioFreshness.js';
 import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 
@@ -240,6 +241,33 @@ test('freshness flushes autosave and records the revision pair before one reload
     from: running.sourceRevision,
     to: remote.sourceRevision,
   });
+});
+
+test('only a reload into the targeted Studio release counts as a release reload, without consuming the loop guard', () => {
+  const running = release('b');
+  const from = release('a').sourceRevision;
+  const to = running.sourceRevision;
+  const marker = JSON.stringify({ from, to });
+  const storage = memoryStorage({ [STUDIO_REFRESH_ATTEMPT_KEY]: marker });
+  const page = type => ({ sessionStorage: storage, performance: { getEntriesByType: name => name === 'navigation' ? [{ type }] : [] } });
+  const reload = page('reload');
+  assert.equal(isStudioReleaseReload(running, reload), true);
+  assert.equal(storage.getItem(STUDIO_REFRESH_ATTEMPT_KEY), marker);
+  assert.equal(isStudioReleaseReload(running, page('navigate')), false);
+  assert.equal(isStudioReleaseReload(running, page('back_forward')), false);
+  assert.equal(isStudioReleaseReload(running, { sessionStorage: storage }), false);
+  assert.equal(isStudioReleaseReload(running, { ...reload, get sessionStorage() { throw new Error('denied'); } }), false);
+  const nearby = to.slice(0, -1) + 'c';
+  for (const stale of [
+    null, '{', 'null', JSON.stringify({ to }), JSON.stringify({ from: 'short', to }),
+    JSON.stringify({ from: from.toUpperCase(), to }), JSON.stringify({ from, to, extra: true }),
+    JSON.stringify({ from: to, to }), JSON.stringify({ from, to: nearby }),
+  ]) {
+    if (stale === null) storage.removeItem(STUDIO_REFRESH_ATTEMPT_KEY);
+    else storage.setItem(STUDIO_REFRESH_ATTEMPT_KEY, stale);
+    assert.equal(isStudioReleaseReload(running, reload), false, stale);
+    assert.equal(storage.getItem(STUDIO_REFRESH_ATTEMPT_KEY), stale);
+  }
 });
 
 test('freshness waits for the current no-store graph and every listed asset before reloading', async () => {
