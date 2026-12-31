@@ -30,7 +30,7 @@ import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
-import { captureCardStatusRecheck, deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, deferPassiveLayoutRead, deferredLayoutNotice, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
 import { activateCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
@@ -1115,18 +1115,20 @@ export function SetupScreen({
       : resolution.resolved?.source === 'current' ? 'Check open project' : 'Open saved copy';
   const cardCopyWarning = 'The copy from the card may be missing the original artwork.';
   const replaceWarning = `Saving “${openProjectName}” to this card replaces the project on it.`;
-  const autoPickupKey = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
-    && !deferPassiveLayoutRead(cardLink, { starter: true })
+  const autoPickupTarget = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
     && session.draft.relationship === 'none'
     // Only a card that proves exactly what it holds: a legacy card (no
     // fingerprint) or a production job card still asks the owner first.
     && /^[a-f0-9]{16,64}$/.test(session.installation.fingerprint || '')
     && !String(cardLink?.readiness?.productionJobId || '')
     ? `${session.identity.cardId}:${session.identity.bootId}` : '';
+  const autoPickupKey = autoPickupTarget && !deferPassiveLayoutRead(cardLink, { starter: true }) ? autoPickupTarget : '';
   // A project already opening from this card needs no sign-in, second
   // Open button or new setup. Keep the usual recovery actions on failure.
-  const openingInstalled = Boolean(autoPickupKey && cardLink?.readiness?.projectHead
-    && !artworkReadOnly && pickupFinished !== autoPickupKey);
+  const layoutPending = Boolean(autoPickupTarget && cardLink?.readiness?.projectHead
+    && !artworkReadOnly && pickupFinished !== autoPickupTarget);
+  const openingInstalled = layoutPending && Boolean(autoPickupKey);
+  const layoutWait = layoutPending && !autoPickupKey ? deferredLayoutNotice(cardLink) : '';
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     const current = automaticPickupCurrent(cardLink);
@@ -1718,7 +1720,7 @@ export function SetupScreen({
                   >
                     Control installed project
                   </button>
-                  {playbackText && <small>{playbackText}</small>}
+                  {playbackText && !(layoutWait && session.playback.source === 'external') && <small>{playbackText}</small>}
                 </div>
               )}
               {/* No Patterns/Layout doors on a blank card: until the lights are
@@ -1808,7 +1810,8 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
+            {layoutWait && <p role="status" data-testid="card-layout-waiting">{layoutWait}</p>}
+            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow layoutWaiting={Boolean(layoutWait)} onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
             <CheckForNewVersion />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">

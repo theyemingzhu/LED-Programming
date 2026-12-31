@@ -13,7 +13,7 @@ import { cardPartialOrigin } from './projectCopyLabel.js';
 import { runProjectSwitchSaveBarrier } from './projectSwitchSaveBarrier.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
-import { deferPassiveLayoutRead } from './cardLink.js';
+import { deferPassiveLayoutRead, deferredLayoutNotice } from './cardLink.js';
 import { matchesPickerProject, wifiJoinPending } from './cardPicker.js';
 import { probeKnownStation, probeCardTransport, interruptedStatusRead } from './cardTransport.js';
 
@@ -549,19 +549,28 @@ test('Card Home keeps the explicit open available while automatic layout pickup 
   const source = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
   const { link } = guestSwitch();
   Object.assign(link, { transport: 'direct', validatedBootId: link.readiness.bootId });
-  Object.assign(link.readiness, { capabilities: { studioStreamPriority: 1 }, studioStream: true, streamWindow: 'other' });
+  Object.assign(link.readiness, { capabilities: { studioStreamPriority: 1 }, studioStream: true, streamWindow: 'other', streamScreen: 'pattern' });
   const deps = {
     cardLink: link, installedHome: true, untouchedStarter: true, keepProjectForCardControls: () => false,
     session: { capabilities: { installedControl: true }, draft: { relationship: 'none' },
       installation: { fingerprint: readiness.projectFingerprint }, identity: link.readiness },
-    artworkReadOnly: false, pickupFinished: '', deferPassiveLayoutRead,
+    artworkReadOnly: false, pickupFinished: '', deferPassiveLayoutRead, deferredLayoutNotice,
   };
-  const opening = new Function(...Object.keys(deps),
-    source.slice(source.indexOf('  const autoPickupKey ='), source.indexOf('  useEffect(', source.indexOf('  const openingInstalled =')))
-    + 'return openingInstalled;');
-  assert.equal(opening(...Object.values(deps)), false);
+  const home = new Function(...Object.keys(deps),
+    source.slice(source.indexOf('  const autoPickupTarget ='), source.indexOf('  useEffect(', source.indexOf('  const openingInstalled =')))
+    + 'return { openingInstalled, notice: layoutWait };');
+  const status = patch => home(...Object.values({ ...deps, ...patch }));
+  assert.equal(status().openingInstalled, false);
+  assert.equal(status().notice, 'Another Studio window is sending from Patterns. The saved layout check is waiting.');
+  assert.equal(status({ untouchedStarter: false }).notice, '');
+  assert.equal(status({ pickupFinished: link.readiness.cardId + ':' + link.readiness.bootId }).notice, '');
+  const projectHead = link.readiness.projectHead;
+  link.readiness.projectHead = '';
+  assert.equal(status().notice, '');
+  link.readiness.projectHead = projectHead;
   link.readiness.studioStream = false;
-  assert.equal(opening(...Object.values(deps)), true);
+  assert.equal(status().openingInstalled, true);
+  assert.equal(status().notice, '');
 });
 
 test('a prerendered starter waits for both activation and visibility, then opens only once', async () => {

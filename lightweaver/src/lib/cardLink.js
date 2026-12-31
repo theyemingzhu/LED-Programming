@@ -447,6 +447,19 @@ export function deferPassiveLayoutRead(link, { starter = false } = {}) {
     && sameLayoutBackupSelection(link, sample));
 }
 
+// Never show a window id or an arbitrary screen label from the network.
+export function deferredLayoutNotice(link) {
+  const status = link?.readiness;
+  if (!status?.projectHead || !deferPassiveLayoutRead(link, { starter: true })) return '';
+  if (otherEditorStreaming(link)) {
+    const source = status.streamScreen === 'pattern' ? 'from Patterns'
+      : status.streamScreen === 'layout' ? 'from Layout' : 'a preview';
+    return `Another Studio window is sending ${source}. The saved layout check is waiting.`;
+  }
+  return statusOnly.get(status)?.clear && status.studioStream === false
+    ? 'Waiting for the card to confirm the preview has stopped.' : '';
+}
+
 // A confirmation can predate this browser's own layout-only copy. Only
 // advance the frozen expectation. Fresh replies must match it exactly.
 export function projectAfterLayoutBackup(link, expected) {

@@ -5,7 +5,7 @@ import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion }
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
-import { createCardLink, deferPassiveLayoutRead } from './cardLink.js';
+import { createCardLink, deferPassiveLayoutRead, deferredLayoutNotice } from './cardLink.js';
 import { recordStatusRead } from './cardConnection.js';
 import { studioWindowId } from './studioStreamIdentity.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
@@ -93,6 +93,21 @@ function streamReports(t) {
     return link.dispatch({ type: 'direct-status', host, connected: true, card, expectedCard: card, readiness, explicitRecheck });
   };
 }
+
+test('Card Home identifies a preview wait without disclosing window or unknown screen labels', t => {
+  const report = streamReports(t);
+  assert.equal(deferredLayoutNotice(report('other-window', 'layout')),
+    'Another Studio window is sending from Layout. The saved layout check is waiting.');
+  assert.equal(deferredLayoutNotice(report('other-window', 'untrusted')),
+    'Another Studio window is sending a preview. The saved layout check is waiting.');
+  const clear = report();
+  assert.equal(deferredLayoutNotice(clear), 'Waiting for the card to confirm the preview has stopped.');
+  assert.equal(deferredLayoutNotice({ ...clear, operationGeneration: 9 }), '');
+  assert.equal(deferredLayoutNotice(report()), '');
+  assert.equal(deferredLayoutNotice(report(studioWindowId(), 'pattern')), '');
+  assert.equal(deferredLayoutNotice(report('', '', { patch: { studioStream: true } })), '');
+  assert.equal(deferredLayoutNotice(report('other-window', 'pattern', { patch: { projectHead: '' } })), '');
+});
 
 test('a visible viewer waits through the other editor’s screen change, then reads the same head once', async t => {
   const report = streamReports(t);
