@@ -630,7 +630,11 @@ test('one late acceptance on a moving 12-light preview does not strand the next 
     if (route.request().method() !== 'POST' || frames.length >= 3) return route.fallback();
     const frame = route.request().postDataJSON();
     frames.push({ ...frame, at: Date.now() });
-    if (frames.length === 1) await new Promise(resolve => setTimeout(resolve, 320));
+    if (frames.length === 1) {
+      // Hold the first reply from dispatch. Adding 320 ms before the normal
+      // 120 ms write can cross 500 ms under load and exercise the slow-link rule.
+      setTimeout(card.holdNextReply('/api/stream/frame'), 320);
+    }
     if (frames.length === 2) {
       await lost;
       return route.abort('timedout');
