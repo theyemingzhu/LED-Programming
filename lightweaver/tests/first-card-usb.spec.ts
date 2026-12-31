@@ -131,14 +131,7 @@ for (const [fault, entry] of [
   });
 }
 
-// Model the previous document without running Studio's startup twice. The
-// new document must see an actual browser reload and the same tab's storage.
-async function reloadIntoStudio(page: Page, url: string, update: boolean) {
-  await page.route(STUDIO_ORIGIN + '/', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: '<!doctype html><title>Previous document</title>',
-  }), { times: 1 });
-  await page.goto(url);
-  await expect(page).toHaveTitle('Previous document');
+async function serveLocalStudioScripts(page: Page) {
   // A trace normally records a second Playwright request for every Vite
   // module. On a cold HTTPS run those 1,000+ copies can exhaust the entire
   // connection deadline before Studio runs. Read just the development scripts
@@ -153,6 +146,17 @@ async function reloadIntoStudio(page: Page, url: string, update: boolean) {
     const contentType = response.headers.get('content-type') || 'application/octet-stream';
     await route.fulfill({ status: response.status, contentType, body: Buffer.from(await response.arrayBuffer()) });
   });
+}
+
+// Model the previous document without running Studio's startup twice. The
+// new document must see an actual browser reload and the same tab's storage.
+async function reloadIntoStudio(page: Page, url: string, update: boolean) {
+  await page.route(STUDIO_ORIGIN + '/', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>Previous document</title>',
+  }), { times: 1 });
+  await page.goto(url);
+  await expect(page).toHaveTitle('Previous document');
+  await serveLocalStudioScripts(page);
   if (update) {
     const to = currentStudioMarker().sourceRevision;
     const from = (to[0] === '0' ? '1' : '0') + to.slice(1);
@@ -198,7 +202,10 @@ async function delayedWifiReturn(page: Page, native: boolean, otherSource: 'loca
   wifi.answerAfter('/api/status', otherSource === 'update' ? 1100 : 680, 10);
   const url = STUDIO_ORIGIN + (native ? '/#screen=layout' : '/');
   if (otherSource === 'update') await reloadIntoStudio(page, url, true);
-  else await page.goto(url, { waitUntil: 'domcontentloaded' });
+  else {
+    await serveLocalStudioScripts(page);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+  }
   if (native) {
     await expect(page.locator('.ct-tab[data-card="' + id + '"]')).toHaveAttribute('data-dot', 'on', { timeout: 12_000 });
   } else {
