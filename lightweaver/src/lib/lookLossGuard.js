@@ -18,6 +18,9 @@ import { stillHoldsDesign } from './keepOnPiece.js';
 // Playlist objects are local to an open document. Neither reopening a saved
 // file nor duplicating a tab can copy this one-use permission.
 const removals = new WeakMap();
+// Only the alert produced by a complete comparison can authorize its one
+// replacement. Keep the binding out of the error, logs and browser storage.
+const reviews = new WeakMap();
 // Card entries that are not looks the owner made.
 const NOT_LOOKS = new Set(['blackout', '']);
 // Studio writes this look itself from the layers of the open design
@@ -88,6 +91,34 @@ export function takeLookRemoval(edit, { host, transport, projectId }) {
       .some(key => patterns?.[key] != null && patterns[key] !== evidence[key])) return null;
     return record.removed;
   };
+}
+
+export function takeLookReview(offer) {
+  const review = reviews.get(offer);
+  reviews.delete(offer);
+  return review;
+}
+
+export function reviewedLookLoss(dropped, review, { edit, host, transport, projectId, current }) {
+  if (!edit || edit.projectId !== projectId || !Number.isSafeInteger(edit.generation)
+      || !Number.isSafeInteger(edit.revision) || !current?.cardId || !current.bootId
+      || (current.projectId ?? current.piece?.id) !== projectId) return false;
+  const key = JSON.stringify([host, transport, projectId, edit.generation, edit.revision,
+    current.cardId, current.bootId, current.projectRevision, current.projectFingerprint,
+    dropped.cardIds, dropped.sentIds, dropped.missing]);
+  if (review?.key === key && review.playlist === edit.playlist && review.selection === edit.selection
+      && (!edit.isCurrent || edit.isCurrent())) return true;
+  reviews.set(dropped, { key, count: dropped.cardIds.length, playlist: edit.playlist, selection: edit.selection });
+  return false;
+}
+
+// Firmware counts the entire installed table, including stock and generated
+// entries. A blackout control cannot fill a missing slot in that table.
+export function completeCardLooks(patterns, counts) {
+  if (!Array.isArray(patterns)) return false;
+  const rows = patterns.filter(row => row?.id !== 'blackout');
+  return rows.every(row => typeof row?.id === 'string' && row.id.trim() !== '')
+    && ids(rows).length === rows.length && counts.every(count => count === rows.length);
 }
 
 function ids(list) {

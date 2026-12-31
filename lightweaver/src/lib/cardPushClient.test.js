@@ -225,7 +225,7 @@ for (const transport of ['direct', 'bridge']) test('the accepted playlist edit o
     };
     const send = () => pushConfigToCard({ ...runtimePackage, config: { ...runtimePackage.config, looks: after } }, {
       host, transport, lookEdit, autoDiscover: false, initialConfigAuthorityImpl: () => false,
-      allowLookRemoval: scenario === 'explicit', bridgeRequestImpl: async type => answer(type),
+      fixedMirroredRepair: scenario === 'explicit', bridgeRequestImpl: async type => answer(type),
       fetchImpl: async url => response(answer(new URL(url).pathname.split('/').pop())),
     });
     if (['same', 'explicit', 'unreadable'].includes(scenario)) {
@@ -238,6 +238,128 @@ for (const transport of ['direct', 'bridge']) test('the accepted playlist edit o
       assert.equal(calls.includes('config'), false, scenario);
     }
   }
+});
+
+const sixLookInfo = {
+  app: 'Lightweaver', cardId: 'lw-aabbccddeeff', bootId: 'boot', buildId: 'build-123', buildNumber: 3500,
+  firmwareVersion: '1.9.1', piece: runtimePackage.config.piece, outputs: [{ pin: 16, pixels: 8 }],
+  projectRevision: 7, projectFingerprint: 'aa'.repeat(16), lookCount: 6,
+};
+const sixLooks = ['fire', 'combo-a', 'combo-b', 'combo-c', 'combo-d', 'combo-e'].map(id => ({ id }));
+const fireOnly = { ...runtimePackage, config: { ...runtimePackage.config, looks: sixLooks.slice(0, 1) } };
+const shortRead = { reason: 'looks-unreadable', delivery: 'not-sent',
+  message: 'Studio could not check every look on this card. Nothing was sent. Check the connection and try again.' };
+
+for (const transport of ['direct', 'bridge']) test('a positive count needs every distinct look before a same-project save on ' + transport, async t => {
+  const original = globalThis.window;
+  globalThis.window = browserWithIdentity();
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  const calls = [];
+  const short = sixLooks.slice(0, 1);
+  const send = (patterns, { first = sixLookInfo, last = sixLookInfo, ...options } = {}) => {
+    calls.length = 0;
+    const answer = type => {
+      calls.push(type);
+      if (type === 'firmware-info') return transport === 'direct' && calls.length === 1 ? first : last;
+      if (type === 'patterns') {
+        if (!patterns) throw new Error('lost read');
+        return { patterns };
+      }
+      if (type === 'config') return { ok: true, saved: true };
+      throw new Error('unexpected request ' + type);
+    };
+    return pushConfigToCard(fireOnly, {
+      transport, host: 'fixture.invalid', autoDiscover: false, initialConfigAuthorityImpl: () => false,
+      bridgeRequestImpl: async type => answer(type),
+      fetchImpl: async url => response(answer(new URL(url).pathname.split('/').pop())),
+      ...options,
+    });
+  };
+  for (const reply of [short, null, {}, [], Array(6).fill(short[0]), ...['blackout', '', null, 17].map(id => [...sixLooks.slice(0, 5), { id }])]) {
+    await assert.rejects(send(reply), shortRead);
+    assert.equal(calls.includes('config'), false);
+  }
+  await assert.rejects(send(short, { allowLookRemoval: true }), shortRead);
+  if (transport === 'direct') {
+    await assert.rejects(send(short, { last: { ...sixLookInfo, lookCount: undefined } }), shortRead);
+    await assert.rejects(send(short, { last: { ...sixLookInfo, lookCount: 1 } }), shortRead);
+  }
+  assert.equal((await send(short, { fixedMirroredRepair: true })).saved, true);
+  assert.equal(calls.includes('patterns'), false, 'the fixed repair does not inspect the old looks');
+  const other = { ...sixLookInfo, piece: { id: 'replaced-project' } };
+  assert.equal((await send(short, { first: other, last: other, allowProjectChange: true })).saved, true);
+  assert.equal(calls.includes('patterns'), false, 'an intentional change of project keeps its existing path');
+  const complete = [...short, ...['ocean', 'aurora', 'plasma', 'ripple'].map(id => ({ id, mode: 'procedural', runtimePatternId: id })),
+    { id: 'lightweaver-section-layout' }, { id: 'blackout' }];
+  assert.equal((await send(complete)).saved, true, 'stock and generated looks count toward completeness');
+  assert.equal(calls.filter(type => type === 'config').length, 1);
+});
+
+test('Replace anyway rechecks the listed losses for this one target and press', async () => {
+  const lookEdit = { projectId: sixLookInfo.piece.id, playlist: fireOnly.config.looks, revision: 3, generation: 1 };
+  let writes = 0;
+  const send = (replaceLooks, { patterns = sixLooks, info = sixLookInfo, edit = lookEdit } = {}) =>
+    pushConfigToCard(fireOnly, {
+      transport: 'bridge', host: 'fixture.invalid', initialConfigAuthorityImpl: () => false, replaceLooks, lookEdit: edit,
+      bridgeRequestImpl: async type => {
+        if (type === 'firmware-info') return info;
+        if (type === 'patterns') return { patterns };
+        if (type === 'config') { writes++; return { ok: true, saved: true }; }
+        throw new Error('unexpected request ' + type);
+      },
+    });
+  const review = async (replaceLooks, changed) => {
+    let reviewed;
+    await assert.rejects(send(replaceLooks, changed), error => {
+      reviewed = error.droppedLooks;
+      return error.reason === 'looks-would-drop' && reviewed?.missing.length === 5;
+    });
+    return reviewed;
+  };
+  const first = await review();
+  await assert.rejects(send(first, { patterns: sixLooks.slice(0, 1) }), shortRead);
+  await review(first);
+  await assert.rejects(send(await review(), { patterns: [], info: { ...sixLookInfo, lookCount: undefined } }), shortRead);
+  await review(await review(), { patterns: [...sixLooks.slice(0, 5), { id: 'combo-changed' }] });
+  await review(await review(), { info: { ...sixLookInfo, bootId: 'new' } });
+  await review(await review(), { info: { ...sixLookInfo, cardId: 'lw-112233445566' } });
+  await review(await review(), { info: { ...sixLookInfo, projectRevision: 8 } });
+  await review(await review(), { edit: { ...lookEdit, revision: 4 } });
+  await review(await review(), { edit: { ...lookEdit, isCurrent: () => false } });
+  const different = sixLooks.map(({ id }) => ({ id, mode: 'procedural', runtimePatternId: id }));
+  await assert.rejects(send(await review(), { patterns: different }), { delivery: 'not-sent' });
+  assert.equal(writes, 0);
+  const last = await review();
+  assert.equal((await send(last)).saved, true);
+  await review(last);
+  assert.equal(writes, 1);
+});
+
+test('a short alternate-host comparison stops replay without denying the first write', async t => {
+  const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
+  globalThis.window = browserWithIdentity();
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
+  });
+  globalThis.fetch = async () => response(sixLookInfo);
+  let writes = 0, checks = 0;
+  const operation = pushConfigToCard(fireOnly, {
+    transport: 'direct', host: 'fixture.invalid',
+    fetchImpl: async url => {
+      const { pathname, hostname } = new URL(url);
+      if (pathname === '/api/firmware-info') return response(hostname === 'fixture.invalid' ? { ...sixLookInfo, lookCount: 1 } : sixLookInfo);
+      if (pathname === '/api/patterns') { checks++; return response({ patterns: sixLooks.slice(0, 1) }); }
+      if (pathname === '/api/config') {
+        if (++writes === 1) throw new TypeError('lost first reply');
+        return response({ ok: true });
+      }
+      throw new Error('unexpected request');
+    },
+  });
+  await assert.rejects(operation, error => error.reason === 'offline' && error.delivery !== 'not-sent' && !error.message.includes('Nothing was sent'));
+  assert.equal(checks, 2);
+  assert.equal(writes, 1);
 });
 
 // Firmware 3500 names the project as piece.id here and projectId on status.

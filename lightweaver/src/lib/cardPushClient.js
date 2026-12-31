@@ -8,7 +8,10 @@ import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from '.
 // be blocked by the browser. The client surfaces that as a typed error the
 // UI handles by showing a copy-paste fallback.
 
-import { looksDroppedBySave, lookLossMessage, takeLookRemoval, saveWouldLoseLooks } from './lookLossGuard.js';
+import {
+  completeCardLooks, looksDroppedBySave, lookLossMessage, reviewedLookLoss,
+  saveWouldLoseLooks, takeLookRemoval, takeLookReview,
+} from './lookLossGuard.js';
 import {
   canPushDirectlyToCard,
   cardHostToUrl,
@@ -797,6 +800,12 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
   options = { ...options, writeBinding: captureCardMutation(host, options.expectedCardId) };
   const transport = selectedTransport(options);
   let removal = takeLookRemoval(options.lookEdit, { host, transport, projectId: preparedPayload.config.piece?.id });
+  const review = takeLookReview(options.replaceLooks);
+  const lookCounts = new Set();
+  const rememberLookCount = report => {
+    const count = Number(report?.lookCount);
+    if (Number.isSafeInteger(count) && count > 0) lookCounts.add(count);
+  };
   const useBridge = transport === 'bridge';
   const initialConfigAuthorityImpl = options.initialConfigAuthorityImpl || hasCardBridgeInitialConfigAuthority;
   const initialBridgeConfig = useBridge && initialConfigAuthorityImpl({
@@ -837,6 +846,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
         timeoutMs: Math.min(options.timeoutMs || 6000, saveReadMs(options)),
         onVerified: evidence => {
           requireSaveInstallation(options, evidence);
+          rememberLookCount(evidence);
           if (removal && !removal(evidence)) removal = null;
         },
       }), {
@@ -923,32 +933,45 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
   if (rebootPlan.layoutChanged && options.allowLayoutChange !== true) {
     throw layoutMismatchError(rebootPlan.current, runtimePackage);
   }
-  // A save must not quietly wipe looks off the card (L1, live 2738 on the
-  // real card: five of six looks lost). Same project only: replacing a
-  // different project is the owner's confirmed choice. If the card's looks
-  // cannot be read, the save is not blocked on that. A card that did not
-  // answer its own identity read (an unresolved .local name, say) is not asked
-  // for its looks either: the save fails over without an extra dead request
-  // (tests/card-installer-package.mjs pins that sequence).
-  if (!rebootPlan.projectChanged && rebootPlan.current && options.allowLookRemoval !== true) {
-    const cardPatterns = await readCardLooksForGuard(host, { useBridge, options }).catch(() => null);
-    if (cardPatterns) {
-      const dropped = looksDroppedBySave(cardPatterns, preparedPayload);
-      const removedByOwner = !rebootPlan.layoutChanged && removal?.(rebootPlan.current, cardPatterns);
-      if (saveWouldLoseLooks(dropped, { removedByOwner })) {
-        const error = new CardPushError('looks-would-drop', lookLossMessage(dropped));
-        error.delivery = 'not-sent';
-        error.droppedLooks = dropped;
-        throw error;
-      }
-      if (dropped.missing.length) {
-        // Keep the same edit and target through the final dispatch and any
-        // busy retry. A different host needs its own look comparison.
-        const { canApply } = options;
-        options.canApply = evidence => Boolean(removal(evidence) && (!canApply || canApply(evidence)));
-        options.autoDiscover = false;
-      }
+  // Keep the ordinary look comparison on older cards. If this save has seen
+  // a positive count, even a deliberate replacement needs the full list.
+  const checkLooks = async (address, plan) => {
+    const cardPatterns = await readCardLooksForGuard(address, { useBridge, options }).catch(() => null);
+    if (review && !lookCounts.size) lookCounts.add(review.count);
+    if (lookCounts.size && !completeCardLooks(cardPatterns?.patterns, [...lookCounts])) {
+      const error = new CardPushError('looks-unreadable',
+        'Studio could not check every look on this card. Nothing was sent. Check the connection and try again.');
+      error.delivery = 'not-sent';
+      throw error;
     }
+    if (!cardPatterns) return;
+    const dropped = looksDroppedBySave(cardPatterns, preparedPayload);
+    if (!dropped.missing.length) {
+      if (!review) return;
+      const error = new CardPushError('project-changed', 'The looks to replace changed. Nothing was sent. Check the card and try again.');
+      error.delivery = 'not-sent';
+      throw error;
+    }
+    const removedByOwner = address === host && !plan.layoutChanged && removal?.(plan.current, cardPatterns);
+    const intentional = !review && !saveWouldLoseLooks(dropped, { removedByOwner });
+    if (!intentional && !reviewedLookLoss(dropped, review, {
+      edit: options.lookEdit, host: address, transport, projectId: preparedPayload.config.piece?.id, current: plan.current,
+    })) {
+      const error = new CardPushError('looks-would-drop', lookLossMessage(dropped));
+      error.delivery = 'not-sent';
+      error.droppedLooks = dropped;
+      throw error;
+    }
+    // Check the same edit through dispatch and any busy retry. A different
+    // host cannot use the approval given for this comparison.
+    const { canApply } = options;
+    options.canApply = evidence => Boolean((intentional ? removal(evidence) : options.lookEdit.isCurrent?.() !== false)
+      && (!canApply || canApply(evidence)));
+    options.autoDiscover = false;
+  };
+  rememberLookCount(rebootPlan.current);
+  if (!rebootPlan.projectChanged && options.fixedMirroredRepair !== true && (rebootPlan.current || lookCounts.size || review)) {
+    await checkLooks(host, rebootPlan);
   }
   // Physical output changes are never written over the running/known-good
   // layout. The card owns a separate candidate slot and issues the activation
@@ -960,6 +983,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
   if (rebootPlan.layoutChanged) {
     try {
       await assignCardWiringIdentityForChange(preparedPayload.config, rebootPlan.current);
+      if (review) requireSaveInstallation(options, rebootPlan.current);
       return await stageCardWiringCandidate(preparedPayload.config, {
         host,
         timeoutMs: options.timeoutMs || 6000,
@@ -1010,9 +1034,13 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       if (found.connected && normalizeCardHost(found.host) !== normalizeCardHost(host)) {
         try {
           requireSaveInstallation(options, found.status);
+          rememberLookCount(found.status);
           await guardDirectCardMutation(found.host, {
             fetchImpl: options.fetchImpl, timeoutMs: Math.min(options.timeoutMs || 6000, 1500),
-            onVerified: evidence => requireSaveInstallation(options, evidence),
+            onVerified: evidence => {
+              requireSaveInstallation(options, evidence);
+              rememberLookCount(evidence);
+            },
           });
           const retryRebootPlan = await resolveConfigRebootForCard(found.host, runtimePackage, options);
           assertCardOutputCapacity(runtimePackage, retryRebootPlan.current);
@@ -1028,6 +1056,10 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
           }
           if (retryRebootPlan.layoutChanged && options.allowLayoutChange !== true) {
             throw layoutMismatchError(retryRebootPlan.current, runtimePackage);
+          }
+          rememberLookCount(retryRebootPlan.current);
+          if (!retryRebootPlan.projectChanged && options.fixedMirroredRepair !== true && lookCounts.size) {
+            await checkLooks(found.host, retryRebootPlan);
           }
           if (retryRebootPlan.layoutChanged) {
             await assignCardWiringIdentityForChange(preparedPayload.config, retryRebootPlan.current);
@@ -1045,7 +1077,9 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
           return await postConfigToHost(found.host, runtimePackage, retryOptions, retryRebootPlan.current);
         } catch (retryErr) {
           // Only the retry was stopped. The first reply may have been lost.
-          if (retryErr?.reason === 'project-changed') throw normalizeConfigPushError(host, err, transport);
+          if (['project-changed', 'looks-unreadable', 'looks-would-drop'].includes(retryErr?.reason)) {
+            throw normalizeConfigPushError(host, err, transport);
+          }
           if (retryErr instanceof CardPushError) throw retryErr;
           throw normalizeConfigPushError(found.host, retryErr, transport);
         }
