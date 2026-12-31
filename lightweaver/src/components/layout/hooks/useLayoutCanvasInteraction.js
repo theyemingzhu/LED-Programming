@@ -50,6 +50,7 @@ import {
   wheelIntent,
 } from '../../../lib/canvasNavigation.js';
 import { hasMod, isTypingTarget } from '../../../lib/shortcuts.js';
+import { editorHistoryAction } from '../../../lib/editorControl.js';
 import { isInstalledApp } from '../../../lib/installApp.js';
 import { isClosedPathData } from '../../../lib/pathClosure.js';
 import { flattenPenPath, penPathCurves, polylinePathData } from '../../../lib/penCurve.js';
@@ -1347,8 +1348,13 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
       const aroundCanvas = !e.target.closest?.('.side, .tl, [role="menu"], [role="listbox"]');
       if (mod) {
-        if (!e.shiftKey && lower === 'z') { e.preventDefault(); doUndo(); return; }
-        if ((e.shiftKey && lower === 'z') || (!e.shiftKey && lower === 'y')) { e.preventDefault(); doRedo(); return; }
+        const history = editorHistoryAction(e, 'layout');
+        if (history) {
+          e.preventDefault();
+          if (history === 'undo') doUndo();
+          else doRedo();
+          return;
+        }
         if (dialogOpen) return;
         // Zoom in and out by Illustrator's steps, keeping the browser's own page zoom out of it.
         if (key === '=' || key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') { e.preventDefault(); zoomStep(1); return; }

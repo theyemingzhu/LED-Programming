@@ -28,7 +28,6 @@ import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { isNewLayoutEmpty } from '../lib/projectModel.js';
-import { hasMod, isTypingTarget } from '../lib/shortcuts.js';
 import ListenToggle, { cardLacksCapability } from './ListenToggle.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { bankPreviewPatternId, getCardPatternById } from '../lib/cardPatternBank.js';
@@ -229,7 +228,7 @@ import { CardCheckDialog } from '../components/card/CardActionTrail.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
 import { canControlCard, controllerLink, getCardController, knownController, noteControllerScreen, requestCardControl } from '../lib/cardController.js';
-import { claimEditor, currentPatternPress, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
+import { claimEditor, currentPatternPress, editorHistoryAction, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
 import { patternStorageTarget } from '../lib/viewerSave.js';
@@ -706,12 +705,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     useEffect(() => {
       if (!active || !layersMode) return undefined;
       const onKeyDown = event => {
-        if (!hasMod(event) || event.altKey || event.defaultPrevented || isTypingTarget(event.target)) return;
-        const key = event.key.toLowerCase();
-        if (key !== 'z' && !(key === 'y' && !event.shiftKey)) return;
-        if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+        const history = editorHistoryAction(event, 'pattern');
+        if (!history) return;
         event.preventDefault();
-        if (key === 'z' && !event.shiftKey) undoLayout();
+        if (history === 'undo') undoLayout();
         else redoLayout();
       };
       window.addEventListener('keydown', onKeyDown);

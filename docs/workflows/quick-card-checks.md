@@ -61,6 +61,9 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `guest` | A Guest opens the other piece’s offline copy and switches back | Patterns, both autosaves and both local library entries keep their own names, light counts and card identity after reload. |
 | `lookup` | The default name is slow to answer | Entering an ID works immediately. A late reply cannot select another card. |
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
+| `opening` | Layout loads in a hidden tab and asks for Retry | Keep the tab hidden past the startup deadline. The renderer starts once when the tab becomes visible and draws all 553 lights without Retry. |
+| `replies` | A second preview reply times out after one gets through | Drop two replies with one confirmation between them. Recent check shows one early timeout and one full wait while the link still needs four quick replies. Aurora saves once. |
+| `history` | Ctrl+Z stops working after Check colors and closing Control | Leave focus on the Control button for two seconds. Expect no frames or saves. Undo should resume Ocean and save once on the same card without changing wiring. |
 | `mixed` | Forge and Ocean stop during playback | Withhold two replies from the attached renderer. A fresh picture must resume. A third immediate stall must stop with the cause shown. |
 | `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |
 | `viewer` | Another window opens Layout while a change is pending | Changing screens in the editor still saves exactly once. The viewing window writes nothing. |
@@ -72,7 +75,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
 | `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
 | `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
-| `parallel` | Several of these paths changed | Run all twenty-four checks in up to three workers. The normal guard blocks local card traffic. |
+| `parallel` | Several of these paths changed | Run each named check once in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 

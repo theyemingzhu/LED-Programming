@@ -4,6 +4,7 @@ import { canControlCard, cardControlBinding, getCardController, requestCardContr
 import { cardSwitchPending } from './cardSwitch.js';
 import { getLightsDirector } from './lightsDirector.js';
 import { checkingFirstLights, subscribeFirstInstallState } from './firstInstallState.js';
+import { hasMod, isTypingTarget } from './shortcuts.js';
 
 export function useEditorController(id) {
   return useSyncExternalStore(subscribeCardControllers, () => getCardController(id), () => getCardController(id));
@@ -31,9 +32,43 @@ export function editorMaySend(cardId, projectId, screen, generation, link = getC
     && editorLeads(control) && control.generation === generation;
 }
 
+let gesture = null;
+
+function historyAction(event) {
+  if (!hasMod(event) || event.altKey || event.isComposing || event.defaultPrevented || isTypingTarget(event.target)) return;
+  const key = event.key?.toLowerCase();
+  if (key !== 'z' && !(key === 'y' && !event.shiftKey)) return;
+  if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+  return key === 'z' && !event.shiftKey ? 'undo' : 'redo';
+}
+
+// Closing Control restores focus to its button outside the editor. Carry
+// only this keystroke to the active editor's history handler. Merely
+// closing the panel, or a key consumed along the way, never starts a send.
+const controlKeys = new WeakMap();
+export function noteControlKey(event, link, control) {
+  if (event.type !== 'keydown' || !event.isTrusted || event.target !== document.activeElement
+    || control.state !== 'owned' || control.busy || !historyAction(event)) return;
+  const screen = getLightsDirector().getFrontScreen();
+  if (screen === 'layout' || screen === 'pattern') controlKeys.set(event, { link, screen, generation: control.generation });
+}
+
+export function editorHistoryAction(event, screen) {
+  const action = historyAction(event);
+  const source = controlKeys.get(event);
+  if (!source) return action;
+  controlKeys.delete(event);
+  if (!action || source.screen !== screen || event.target !== document.activeElement) return;
+  const { cardId, projectId, bootId } = source.link.readiness || {};
+  const current = getCardController(cardId);
+  if (current.generation !== source.generation || current.busy || !canControlCard(source.link)
+    || !sameEditorTarget(source.link, cardId, projectId, screen)) return;
+  gesture = { screen, id: cardId, boot: bootId, projectId, time: performance.now() };
+  return action;
+}
+
 // React can publish a revised project while opening it or restoring a
 // browser copy. Only an input inside the editor may open a new session.
-let gesture = null;
 export function registerEditorInput(screen) {
   gesture = null;
   if (!['pattern', 'layout'].includes(screen)) return undefined;
@@ -43,9 +78,7 @@ export function registerEditorInput(screen) {
     // Switching editors leaves keyboard focus on the selected page button.
     // Only its history shortcuts count. Visiting a page must stay passive.
     const historyKey = event.type === 'keydown' && event.target === document.activeElement
-      && event.target?.dataset?.editorTab === screen && !event.defaultPrevented && !event.isComposing
-      && (event.ctrlKey || event.metaKey) && !event.altKey && /^(z|y)$/i.test(event.key)
-      && !document.querySelector('[role="dialog"], [role="menu"]');
+      && event.target?.dataset?.editorTab === screen && historyAction(event);
     if (!(screen === 'layout' && event.target?.closest?.('[data-rail-tools]'))
       && !historyKey && (!pane || pane.hidden || pane.dataset.roomPane !== screen)) return;
     const link = getCardLinkState();
@@ -73,21 +106,23 @@ export function hasEditorInput(cardId, projectId, screen) {
   return !gesture?.rename && recentGesture(cardId, projectId, screen);
 }
 
+function sameEditorTarget(link, cardId, projectId, screen, binding = cardControlBinding(link)) {
+  const now = getCardLinkState();
+  return editorIsCurrent(cardId, projectId, screen, now) && !!binding && cardControlBinding(now) === binding
+    && !now.missedPings && !now.cardBlank && !['pending', 'recovering'].includes(now.activity)
+    && now.expectedCard?.id === cardId && now.validatedBootId === now.readiness?.bootId
+    && link.host === now.host && link.transport === now.transport
+    && link.disconnectGeneration === now.disconnectGeneration && link.operationGeneration === now.operationGeneration
+    && link.expectedCard?.pickerSelectionId === now.expectedCard?.pickerSelectionId;
+}
+
 // The request can outlive the button handler. No later input, route or
 // selection gets to inherit a different window's consent to this click.
 function currentEditorPress(link, cardId, projectId, screen) {
   const press = gesture;
   const binding = cardControlBinding(link);
-  return () => {
-    const now = getCardLinkState();
-    return press === gesture && !press?.leftWindow && hasEditorInput(cardId, projectId, screen)
-      && editorIsCurrent(cardId, projectId, screen, now) && !!binding && cardControlBinding(now) === binding
-      && !now.missedPings && !now.cardBlank && !['pending', 'recovering'].includes(now.activity)
-      && now.expectedCard?.id === cardId && now.validatedBootId === now.readiness?.bootId
-      && link.host === now.host && link.transport === now.transport
-      && link.disconnectGeneration === now.disconnectGeneration && link.operationGeneration === now.operationGeneration
-      && link.expectedCard?.pickerSelectionId === now.expectedCard?.pickerSelectionId;
-  };
+  return () => press === gesture && !press?.leftWindow && hasEditorInput(cardId, projectId, screen)
+    && sameEditorTarget(link, cardId, projectId, screen, binding);
 }
 
 export function currentPatternPress(link, cardId, projectId) {

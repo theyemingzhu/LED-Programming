@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { quickCases } from './lightweaver-feedback.mjs';
 
 const repoRoot = new URL('../', import.meta.url);
 const developmentCli = await import('./lightweaver-dev.mjs').catch(() => ({}));
@@ -12,7 +13,10 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest', 'copies', 'mixed'];
+  const actions = [...quickCases.keys()];
+  const guide = await readFile(new URL('docs/workflows/quick-card-checks.md', repoRoot), 'utf8');
+  const documented = [...guide.matchAll(/^\| `(\w+)` \|/gm)].map(match => match[1]);
+  assert.deepEqual(documented.sort(), [...actions, 'parallel', 'next', 'report'].sort());
   const [mixed] = resolveDevelopmentSteps('quick', ['mixed']);
   assert.ok(mixed.args.includes('tests/pattern-preview-recovery.spec.ts'));
   assert.equal(mixed.args[mixed.args.indexOf('--grep') + 1], 'a playing Forge and Ocean preview recovers after two attached stalls');
@@ -30,7 +34,7 @@ test('quick runs isolate one failure or run the independent practice checks toge
     const [job] = resolveDevelopmentSteps('quick', [name]);
     assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');
     assert.equal(job.env.LW_PRACTICE_TIMING, 'fast');
-    assert.ok(job.args.includes('--retries=0'));
+    assert.deepEqual(job.args.filter(arg => arg.startsWith('--retries=')), ['--retries=0']);
     assert.deepEqual(job.args.filter(arg => arg.startsWith('--trace=')), [
       name === 'parallel' ? '--trace=off' : '--trace=retain-on-failure',
     ]);
@@ -50,13 +54,31 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.match(config, /screenshot:\s*'only-on-failure'/);
   assert.match(config, /webServer: \{ \.\.\.base.webServer, cwd: fileURLToPath\(new URL\('\.\.', import.meta.url\)\)/, 'Quick checks must serve Studio from the app root');
   const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
-  for (const name of actions) {
+  const files = [...quickCases.values()].map(([file]) => 'tests/' + file + '.spec.ts');
+  assert.deepEqual(parallel.args.filter(arg => arg.endsWith('.spec.ts')), [...new Set(files)]);
+  const filters = actions.map(name => {
     const [job] = resolveDevelopmentSteps('quick', [name]);
-    assert.ok(parallel.args[parallel.args.indexOf('--grep') + 1].includes(job.args[job.args.indexOf('--grep') + 1]));
-  }
+    return job.args[job.args.indexOf('--grep') + 1];
+  });
+  assert.equal(new Set(filters).size, actions.length);
+  assert.equal(parallel.args[parallel.args.indexOf('--grep') + 1], filters.join('|'));
   assert.throws(() => resolveDevelopmentSteps('quick', ['--headed']));
   assert.throws(() => resolveDevelopmentSteps('quick', ['usb', '--retries=1']));
   assert.throws(() => resolveDevelopmentSteps('quick', ['constructor']));
+});
+
+for (const [name, file, title] of [
+  ['opening', 'pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry'],
+  ['replies', 'comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again'],
+  ['history', 'comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit'],
+]) test('quick ' + name + ' selects only its regression in a shared spec', async () => {
+  const [job] = resolveDevelopmentSteps('quick', [name]);
+  const spec = 'tests/' + file + '.spec.ts';
+  assert.deepEqual(job.args.filter(arg => arg.endsWith('.spec.ts')), [spec]);
+  const grep = job.args[job.args.indexOf('--grep') + 1];
+  assert.equal(grep, title);
+  const source = await readFile(new URL('lightweaver/' + spec, repoRoot), 'utf8');
+  assert.equal(source.split(title).length - 1, 1);
 });
 
 test('the local release runs each unfiltered desktop spec once', async () => {

@@ -7,6 +7,7 @@ import {
 import { getFrameEvidence } from '../../lib/lightsDirector.js';
 import { useFollow } from '../../lib/followState.js';
 import { getSharedCardLink } from '../../lib/cardLink.js';
+import { noteControlKey } from '../../lib/editorControl.js';
 import { useDismiss, usePlaceAbove } from './useBarPopover.js';
 import { ControllerRow, useControllerRows } from './ControllerRows.jsx';
 import { CardCheckDialog } from './CardActionTrail.jsx';
@@ -110,6 +111,7 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview, 
       <button ref={anchorRef} type="button" className={compact ? 'ct-add ct-controller' : 'ct-more ct-controller'}
         data-testid="controller-menu" data-card-id={id} data-state={control.state} title={buttonName}
         aria-label={buttonName} aria-expanded={open} aria-haspopup="dialog"
+        onKeyDown={event => { if (!open && !disabled && owned) noteControlKey(event.nativeEvent, link, control); }}
         onClick={() => { setMessage(''); setOpen(value => !value); }}>
         {compact ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h2m4 0h6M2 12h6m4 0h2" /><circle cx="6" cy="4" r="2" /><circle cx="10" cy="12" r="2" /></svg> : words[control.state]}
       </button>
