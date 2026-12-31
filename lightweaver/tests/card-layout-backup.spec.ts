@@ -76,13 +76,16 @@ function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulato
     independentLayoutHead: true, resetReason });
   let bootAt = 0;
   const asks: number[] = [];
+  const projectHosts: string[] = [];
   page.on('request', request => {
-    const path = new URL(request.url()).pathname;
+    const { hostname, pathname: path } = new URL(request.url());
     if (!bootAt && path.endsWith('/api/status')) {
       bootAt = Date.now() - firstUptime;
       Object.assign(card.state, { bootedAt: bootAt });
     }
     if (request.method() === 'POST' && path.endsWith('/owner/capability')) asks.push(Date.now() - bootAt);
+    if ((request.method() === 'POST' && path.endsWith('/owner/capability'))
+      || (request.method() === 'GET' && /\/projects\/(list|read)$/.test(path))) projectHosts.push(hostname);
   });
   const readings: number[] = [];
   page.on('response', async response => {
@@ -91,7 +94,7 @@ function observeFreshBoot(page: Page, card: ReturnType<typeof createCardSimulato
       if (status?.cardId === card.state.cardId) readings.push(status.uptimeMs);
     }
   });
-  return { asks, readings };
+  return { asks, readings, projectHosts };
 }
 
 // A second profile can first see a software-restarted 3500 while the
@@ -111,7 +114,7 @@ for (const { previous, firstUptime, station, suffix } of [
     const prior = createCardSimulator(LAYOUT_BACKUP_CARD_STATE);
     card.state.projectStore = previous === 'older' ? prior.state.projectStore : null;
     card.state.stationStartedMs = station;
-    const { asks, readings } = observeFreshBoot(page, card, 3, firstUptime);
+    const { asks, readings, projectHosts } = observeFreshBoot(page, card, 3, firstUptime);
     const visits = () => card.requests.filter(r => r.method === 'POST' || r.path.startsWith('/api/projects/'));
     await openStudioOn(page, card);
     await expect.poll(() => readings.length).toBeGreaterThan(0);
@@ -134,6 +137,9 @@ for (const { previous, firstUptime, station, suffix } of [
     expect(asks).toHaveLength(1);
     expect(asks[0]).toBeGreaterThanOrEqual(earliest);
     expect(readings.some(age => age >= earliest)).toBe(true);
+    // The established name still answers. A station IP in its reply
+    // cannot silently move the reader to a different address.
+    expect(projectHosts).toEqual(Array(3).fill('lightweaver.local'));
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name))
       .toBe(backup.name);
     await expect(wait).toHaveCount(0);
