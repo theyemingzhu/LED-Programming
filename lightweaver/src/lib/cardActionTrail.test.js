@@ -112,7 +112,7 @@ test('timer durations are bounded numbers on the deadline only', () => {
   }
 });
 
-function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, earlierCounts, composition = false, pause = false, layoutEdit = false } = {}) {
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts, earlierCounts, betweenCounts, composition = false, pause = false, layoutEdit = false } = {}) {
   const b = bench(), t = b.trail;
   const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
   if (layoutEdit) target.screen = 'layout';
@@ -139,7 +139,7 @@ function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, ot
     t.timer(pattern, 'preview-ready');
   }
   b.advance(145476);
-  t.timer(pattern, 'timer-due', 25_476, counts, earlierCounts);
+  t.timer(pattern, 'timer-due', 25_476, counts, earlierCounts, betweenCounts);
   if (otherPress) t.finish(t.begin('switch'), 'ok');
   b.advance(delay);
   const save = t.begin('save', { ...target, code: manual ? 'manual-save' : 'quiet-save', ...changed });
@@ -465,6 +465,46 @@ test('a quiet restart reports the earlier measured misses apart from its clean f
   assert.doesNotMatch(formatCardActionTrail(quietSave({ counts, pause: true })), /Earlier preview/);
 });
 
+test('a missed reply or long gap between release and resumption belongs to neither preview', () => {
+  for (const [missed, gaps] of [[1, 0], [0, 1], [1, 1], [0, 0]]) {
+    const snapshot = createFrameCountSnapshot();
+    const sample = (accepted, missed, gaps) => snapshot({ accepted, missed, gaps, httpErrors: 0, timeouts: 0 }, 0);
+    const selection = {}, receipt = {};
+    startPreviewCounts(receipt, {}, { stream: { turn: 2 }, counts: sample(1, 0, 0) }, selection);
+    const earlier = { turn: 2, counts: sample(20, 0, 0) };
+    const resumed = { stream: { turn: 4, earlier }, counts: sample(21, missed, gaps) };
+    startPreviewCounts(receipt, {}, resumed, selection);
+    const counts = frameCountDelta(receipt.startCounts, sample(105, missed, gaps));
+    const log = quietSave({ counts, earlierCounts: receipt.earlierCounts, betweenCounts: receipt.betweenCounts });
+    const timing = recentSaveTiming(log);
+    assert.deepEqual(timing.betweenCounts, frameCountDelta(earlier.counts, resumed.counts));
+    const report = formatCardActionTrail(log);
+    assert.match(report, /Earlier preview · 19 frames accepted · 0 unconfirmed .* 0 long gaps/);
+    assert.match(report, /Final preview · 84 frames accepted · 0 unconfirmed .* 0 long gaps/);
+    if (missed || gaps) {
+      assert.deepEqual(report.split('\n').filter(line => line.startsWith('Between previews')),
+        ['Between previews · ' + missed + ' unconfirmed · ' + gaps + (gaps === 1 ? ' long gap' : ' long gaps')]);
+    } else assert.doesNotMatch(report, /Between previews|unavailable/);
+  }
+});
+
+test('the interval between previews needs both measured sides and a fresh confirmation', () => {
+  const counts = { accepted: 12, missed: 0, gaps: 0, timeouts: 0, httpErrors: 0 };
+  const interval = { ...counts, accepted: 1, missed: 1, gaps: 1, source: 'private' };
+  const pair = { counts, earlierCounts: counts, betweenCounts: interval };
+  assert.doesNotMatch(JSON.stringify(quietSave(pair)), /private/);
+  for (const betweenCounts of [undefined, null, { ...interval, gaps: 2 }, { ...interval, accepted: 0, gaps: 0 },
+    { ...interval, missed: -1 }, { ...interval, missed: 1_000_001 }]) {
+    const report = formatCardActionTrail(quietSave({ ...pair, betweenCounts }));
+    assert.match(report, /Counts between previews unavailable\./);
+    assert.doesNotMatch(report, /Between previews ·|private/);
+  }
+  for (const change of [{ earlierCounts: null }, { counts: null }, { layoutEdit: true }, { manual: true },
+    { changed: { bootId: 'other' } }, { otherPress: true }]) {
+    assert.doesNotMatch(formatCardActionTrail(quietSave({ ...pair, ...change })), /Between previews ·/);
+  }
+});
+
 test('earlier counts require one measured session, the same selection, and an adjacent interval', () => {
   const snapshot = createFrameCountSnapshot();
   const sample = (n, missed, measure = snapshot) => measure({ accepted: n, missed, timeouts: 0, httpErrors: 0, gaps: 0 }, 0);
@@ -486,11 +526,18 @@ test('earlier counts require one measured session, the same selection, and an ad
     startPreviewCounts(receipt, {}, initial, selection);
     startPreviewCounts(receipt, {}, next, edit);
     assert.equal(receipt.earlierCounts, null);
+    assert.equal(receipt.betweenCounts, null);
     assert.equal(receipt.startCounts, next.counts);
   }
   const anotherPress = {};
   startPreviewCounts(anotherPress, {}, resumed, selection);
   assert.equal(anotherPress.earlierCounts, undefined);
+  for (const lostTurn of [2, 4]) {
+    const receipt = {};
+    startPreviewCounts(receipt, {}, { ...initial, stream: { turn: 2, permissionLost: lostTurn === 2 } }, selection);
+    startPreviewCounts(receipt, {}, { ...resumed, stream: { turn: 4, earlier, permissionLost: lostTurn === 4 } }, selection);
+    assert.equal(receipt.betweenCounts, null);
+  }
 });
 
 test('the final preview counts only the measured interval before a reply or on unreadable JSON', () => {

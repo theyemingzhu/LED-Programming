@@ -142,7 +142,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       if (!reason || !receipt || receipt.marker !== marker) return;
       if (receipt.binding ? receipt.binding !== keepQuietTarget(getCardLinkState(), cardId, projectId)
         || marker.superseded || marker.documentGeneration !== documentGeneration : !compAction?.current) return;
-      noteCardTimer(receipt.id, reason, pausedMs, counts, earlierCounts);
+      noteCardTimer(receipt.id, reason, pausedMs, counts, earlierCounts, earlierCounts ? receipt.betweenCounts : undefined);
     };
     if (!scope) {
       note(quietTimerReason(clock.current, null, follow.state, due));

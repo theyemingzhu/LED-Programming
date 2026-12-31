@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
-  earlierPreviewText, frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
+  betweenPreviewText, earlierPreviewText, frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
 } from '../../lib/cardActionTrail.js';
 import { CURRENT_BOOT_MAX_AGE_MS, currentBootReport } from '../../lib/cardCrashReport.js';
 import './card-action-trail.css';
@@ -27,6 +27,7 @@ function summary(event) {
 const durationLabel = ms => ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s';
 
 function SaveTiming({ timing }) {
+  const between = betweenPreviewText(timing.betweenCounts);
   const title = timing.kind === 'composition' ? 'Composition'
     : timing.patternId && timing.patternId[0].toUpperCase() + timing.patternId.slice(1);
   return (
@@ -44,6 +45,7 @@ function SaveTiming({ timing }) {
       {timing.pausedMs > 0 && <p>Pauses in the final countdown are part of the wait before saving.</p>}
       {timing.reset && <p>{timing.reset} · {durationLabel(timing.resetAt)} after {timing.kind === 'layout-edit' ? 'edit' : 'selection'}.</p>}
       {timing.earlierCounts !== undefined && <p>{earlierPreviewText(timing.earlierCounts)}</p>}
+      {between && <p>{between}</p>}
       {timing.counts && <>
         <p>Final preview · {frameCountText(timing.counts)}</p>
         {timing.counts.frameTimeouts > 0 && <p>{frameTimeoutText(timing.counts)}</p>}
