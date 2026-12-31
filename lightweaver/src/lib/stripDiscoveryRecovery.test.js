@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, isCountRestartCandidate, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
+import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, isCountRestartCandidate, recordStatusRead, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
 import { createCardLink, captureCardStatusRecheck, initialCardLinkState, reduceCardLink } from './cardLink.js';
 import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
-import { countSetupMatches, discoveryTarget, readCountInstallStatus, sameCountSetup } from './stripDiscoverySweep.js';
+import { captureCountSetupRecheck, countSetupMatches, discoveryTarget, readCountInstallStatus, sameCountSetup } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
 import { advance, createStripDiscoverySession } from './stripDiscovery.js';
 import { clearDiscoveryRun, discoveryCardId, readDiscoveryRun, writeDiscoveryRun } from './stripDiscoveryStore.js';
@@ -382,6 +382,109 @@ test('the installer and the shared link use the same two independent reads of th
   await read(request);
   assert.deepEqual(reports, [starting, ready]);
   view.leave();
+});
+
+// Exercise Setup's existing read, including its cleanup and the ordinary
+// project/status/wiring results. No extra read may be made to help the count.
+const setupSource = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+const setupStart = setupSource.indexOf('const readHost = cardLink?.host');
+const setupReads = setupSource.slice(setupStart, setupSource.indexOf('if (cancelled) return;', setupStart));
+
+function readyCountFixture({ host, paired: card, mount }) {
+  const observe = (link, readiness) => reduceCardLink(link, {
+    type: 'direct-status', connected: true, host, card, expectedCard: card, readiness,
+  });
+  const source = observe(initialCardLinkState(host), blank);
+  const ready = { ...restored, uptimeMs: 1613, outputs: [{ pin: 18, pixels: 256 }] };
+  const bench = { layout: [{ pin: 18, count: 256 }],
+    config: { projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint } };
+  const state = { live: source, selected: true, reports: [], reads: [], pending: {}, requested: {}, mounted: { current: true } };
+  const install = async (first = ready) => {
+    let installing = false;
+    const view = mount(source, {
+      getCardLinkState: () => state.live, currentCardSwitch: () => !state.selected, mountedRef: state.mounted,
+      countRequested: state.requested, pendingCountRestart: state.pending,
+      buildBenchConfig: () => bench, readCardStatusEnvelope: async () => installing ? first : blank,
+      reportCardStatusEnvelope: ({ status }) => { state.reports.push(status); state.live = observe(state.live, status); },
+      installBenchConfig: async options => {
+        installing = true;
+        options.onPlaybackReady(await options.statusImpl({ host, transport: 'direct' }));
+      },
+      noteSetupPlayback: (status, link, selectionCurrent) => {
+        state.requested.current = true;
+        state.pending.current = { selectionCurrent, until: performance.now() + 12000 };
+      },
+    });
+    await view.run({ focusPin: 18 });
+    assert.equal(state.live.state, 'revalidating');
+  };
+  function setup(cardLink = state.live) {
+    let resolve, reject;
+    const deps = {
+      cardLink, requestedLink: null, captureCountSetupRecheck,
+      readCardProjectEvidence: async () => 'project', getCardWiringStatus: async () => 'wiring',
+      readCardStatusEnvelope: options => new Promise((yes, no) => {
+        state.reads.push(options); resolve = yes; reject = no;
+      }),
+    };
+    const { done, cancel } = new Function(...Object.keys(deps), `
+      let cancelled = false;
+      return { cancel: () => { cancelled = true; }, done: (async () => {
+      ${setupReads}
+      return [projectResult.value, statusResult, wiringResult.value];
+    })() };`)(...Object.values(deps));
+    return { cancel, reply(status = { ...ready }) { resolve(status); return done; },
+      fail() { reject(new Error('lost')); return done; } };
+  }
+  return { host, state, ready, install, setup };
+}
+
+test('a ready first counting reply uses the next live Setup read before a slow background ping', async t => {
+  const { host, state, ready, install, setup } = readyCountFixture(countInstallFixture(t));
+  const early = setup();
+  await install();
+  const candidate = state.live;
+  await early.reply();
+  const abandoned = setup();
+  abandoned.cancel();
+  const fast = setup();
+  await abandoned.reply();
+  assert.equal(state.live, candidate);
+  const slow = setup();
+  const next = { ...ready, uptimeMs: 1730 };
+  assert.deepEqual(await fast.reply(next), ['project', { status: 'fulfilled', value: next }, 'wiring']);
+  assert.equal(state.live.state, 'connected-direct');
+  assert.equal(state.live.validatedBootId, ready.bootId);
+  await slow.reply();
+  assert.deepEqual(state.reports, [ready, next]);
+  assert.deepEqual(state.reads, Array(4).fill({ host, transport: 'direct' }));
+});
+
+test('Setup never confirms a stale, interrupted or different counting boot', async t => {
+  const fixture = countInstallFixture(t);
+  for (const scenario of ['lost', 'replaced', 'changed selection', 'left', 'closed', 'expired', 'superseded', 'duplicate', 'stale', 'not ready',
+    'wrong route', 'bridge', { bootId: 'another' }, { cardId: 'lw-d15c0ae00002' }, { buildId: 'another' },
+    { projectId: 'artwork' }, { projectRevision: 2 }, { projectFingerprint: 'different' }, { projectHead: 'changed' },
+    { uptimeMs: 10 }, { uptimeMs: '3000' }, { wifi: { transitionPending: true } }, { outputs: [{ pin: 15, pixels: 256 }] },
+    { commandReady: false }, { outputReady: false }, { playbackReady: false }, { capabilities: {} }]) {
+    const { state, ready, install, setup } = readyCountFixture(fixture);
+    await install(scenario === 'not ready' ? { ...ready, commandReady: false } : ready);
+    const candidate = state.live;
+    const read = setup(scenario === 'wrong route' ? { ...candidate, host: '192.168.4.1' }
+      : scenario === 'bridge' ? { ...candidate, transport: 'bridge' } : candidate);
+    if (scenario === 'replaced') state.live = { ...candidate };
+    if (scenario === 'changed selection') state.selected = false;
+    if (scenario === 'left') state.mounted.current = false;
+    if (scenario === 'closed') state.requested.current = false;
+    if (scenario === 'expired') state.pending.current.until = 0;
+    if (scenario === 'superseded') state.pending.current.selectionCurrent = () => true;
+    if (scenario === 'lost') assert.equal((await read.fail())[1].status, 'rejected');
+    else await read.reply(scenario === 'duplicate' ? ready : scenario === 'stale' ? recordStatusRead({ ...ready }, 0)
+      : { ...ready, ...(typeof scenario === 'object' ? scenario : {}) });
+    assert.equal(state.live.state, 'revalidating', JSON.stringify(scenario));
+    assert.equal(state.reports.length, 1);
+    assert.equal(state.reads.length, 1);
+  }
 });
 
 test('a poll started during the reboot cannot take the setup hotspot before the installer confirms the new boot', async t => {

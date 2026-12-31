@@ -32,7 +32,7 @@ import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
 import { captureCardStatusRecheck, deferPassiveLayoutRead, deferredLayoutNotice, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
 import { activateCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
-import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
+import { captureCountSetupRecheck, requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
 import { resolveCardProject } from '../lib/cardProjectResolver.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
@@ -358,10 +358,14 @@ export function SetupScreen({
       const readHost = cardLink?.host || cardHost || '';
       const readTransport = cardLink?.transport;
       const rechecked = requestedLink && requestedLink === cardLink ? captureCardStatusRecheck(requestedLink) : null;
+      const countRecheck = captureCountSetupRecheck(cardLink, readHost, readTransport);
       const [projectResult, statusResult, wiringResult] = await Promise.allSettled([
         readCardProjectEvidence({ host: readHost, transport: readTransport }),
         readCardStatusEnvelope({ host: readHost, transport: readTransport }).then(status => {
-          if (!cancelled) rechecked?.(status);
+          if (!cancelled) {
+            rechecked?.(status);
+            countRecheck?.(status);
+          }
           return status;
         }),
         getCardWiringStatus({ host: readHost, transport: readTransport }),
