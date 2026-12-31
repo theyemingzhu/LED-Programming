@@ -61,6 +61,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `guest` | A Guest opens the other piece’s offline copy and switches back | Patterns, both autosaves and both local library entries keep their own names, light counts and card identity after reload. |
 | `lookup` | The default name is slow to answer | Entering an ID works immediately. A late reply cannot select another card. |
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
+| `mixed` | Forge and Ocean stop during playback | Withhold two replies from the attached renderer. A fresh picture must resume. A third immediate stall must stop with the cause shown. |
 | `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |
 | `viewer` | Another window opens Layout while a change is pending | Changing screens in the editor still saves exactly once. The viewing window writes nothing. |
 | `reinstall` | A factory write finishes before USB disappears | On reload show the completed write. Verify the same blank card on Wi-Fi, then restore once. No repeated erase or Wi-Fi submission. |

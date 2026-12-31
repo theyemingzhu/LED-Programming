@@ -123,6 +123,8 @@ test('USB, addresses, startup, names and window handoff select their focused che
     ['lib/cardDiscoveryHints.js', 'addresses'],
     ['lib/cardTabRecovery.js', 'startup'],
     ['lib/cardTabWording.test.js', 'copies'],
+    ['v3/PatternPreview.jsx', 'mixed'],
+    ['tests/pattern-preview-recovery.spec.ts', 'mixed'],
     ['lib/cardLiveControl.js', 'restart'],
     ['lib/cardElements.js', 'elements'],
     ['lib/cardDisplayName.js', 'elements'],

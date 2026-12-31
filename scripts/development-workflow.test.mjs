@@ -12,7 +12,10 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest', 'copies'];
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest', 'copies', 'mixed'];
+  const [mixed] = resolveDevelopmentSteps('quick', ['mixed']);
+  assert.ok(mixed.args.includes('tests/pattern-preview-recovery.spec.ts'));
+  assert.equal(mixed.args[mixed.args.indexOf('--grep') + 1], 'a playing Forge and Ocean preview recovers after two attached stalls');
   const [copies] = resolveDevelopmentSteps('quick', ['copies']);
   assert.ok(copies.args.includes('tests/cards-bar.spec.ts'));
   const selectedCopy = new RegExp(copies.args[copies.args.indexOf('--grep') + 1]);
@@ -45,6 +48,7 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.ok(!filter.test(title) && !filter.test(title + ' (control only)') && !filter.test(title + ' saved'));
   const config = await readFile(new URL('lightweaver/tests/quick-playwright.config.ts', repoRoot), 'utf8');
   assert.match(config, /screenshot:\s*'only-on-failure'/);
+  assert.match(config, /webServer: \{ \.\.\.base.webServer, cwd: fileURLToPath\(new URL\('\.\.', import.meta.url\)\)/, 'Quick checks must serve Studio from the app root');
   const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
   for (const name of actions) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
@@ -71,6 +75,7 @@ test('the local release runs each unfiltered desktop spec once', async () => {
   const journeys = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['ci:browser-smoke-journeys'];
   assert.ok(journeys.split(/\s+/).includes('tests/card-control-stability.spec.ts'), 'Test the card controls during branch review');
   assert.ok(seen.has('tests/card-layout-backup.spec.ts'), 'The offline layout recovery must run in the release suite');
+  assert.ok(seen.has('tests/pattern-preview-recovery.spec.ts'), 'Check a stalled mixed preview in a real browser during release');
   assert.equal(duplicates.length, 0, 'Repeated desktop specs: ' + duplicates.length + ' including ' + duplicates.slice(0, 3).join(', '));
 });
 

@@ -509,8 +509,14 @@ test('a tab returns to the verified reconstruction when the same drawing has old
     return { copies, rows, installation: read('lw_project_lifecycle_v1').installation };
   });
 
+  const switches = () => page.evaluate(() =>
+    (JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [])
+      .filter((event: any) => event.kind === 'switch' && event.step !== 'start' && event.step !== 'waiting')
+      .map((event: any) => [event.step, event.code]));
   await select(MANDALA_CARD, mandala.id);
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Draft kept separately');
   await settings();
+  await expect.poll(switches).toEqual([['draft', 'mismatch']]);
   await page.getByTestId('installed-project-open').click();
   const match = 'Playback matches. This copy lacks the original artwork.';
   await expect(page.getByTestId('card-draft-difference')).toHaveText(match);
@@ -524,10 +530,14 @@ test('a tab returns to the verified reconstruction when the same drawing has old
   await settings();
   await select(TREE_CARD, tree.id);
   await button('Patterns').click();
+  // The other practice card starts with installed-different as well.
+  // Its online project ID is right, but its playback fingerprint is not.
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Draft kept separately');
   await select(MANDALA_CARD, mandala.id);
   await expect(page.getByTestId('installed-project-chip')).toHaveText('On the card · Partial copy');
   await settings();
   await expect(page.getByTestId('card-draft-difference')).toHaveText(match);
+  await expect.poll(switches).toEqual([['draft', 'mismatch'], ['draft', 'mismatch'], ['ok', 'opened']]);
   expect(await snapshot()).toEqual(before);
   expect(library.projects.get('c-mandala')).toEqual(original);
   expect(cards.mandala.state.projectStore).toEqual(stored);
