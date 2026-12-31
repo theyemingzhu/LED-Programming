@@ -52,6 +52,25 @@ test('ordinary storage and native playback keep their existing labels', () => {
   }
 });
 
+test('a Studio-only look cannot offer a save, a card switch or setup', () => {
+  const local = { editingProjectOnly: true, keepsItself: true, pieceHasLook: true };
+  for (const connected of [false, true]) {
+    const html = render({ ...local, connected, useFollow: () => ({ state: '' }) });
+    assert.match(html, /disabled=""[^>]*>Studio only<\/button>/);
+    assert.match(html, /This Lab design stays in Studio and Patterns/);
+    assert.doesNotMatch(html, /Save to Spirit|Piece not connected|On the piece|Set up |stores this design/);
+  }
+  const blank = { ...local, connected: false, useSyncExternalStore: () => ({ cardBlank: true, host: 'empty.local' }) };
+  assert.match(render(blank), /disabled=""[^>]*>Studio only<\/button>/);
+  for (const view of [local, blank]) {
+    assert.match(render({ ...view, lightCheckState: () => 'light-test' }), /Checking the lights/);
+    assert.match(render({ ...view, storing: true }), /Keeping it on the piece/);
+  }
+  const off = render({ ...local, following: 'lights-off' });
+  assert.match(off, /Lights are off/);
+  assert.match(off, /disabled=""[^>]*>Studio only<\/button>/);
+});
+
 test('a pending frame cannot hide a disconnect, light test or save in progress', () => {
   const late = { keepsItself: true, pieceIsOurs: true, useFollow: () => ({ state: 'reconnecting' }), keeping: { frameDelayed: true } };
   assert.match(render(late), /Waiting for the card/);

@@ -62,7 +62,7 @@ function blankSetupId(link, cards) {
 // button, beside the words only when Studio may not store by itself: the card
 // holds another design, the wiring changed, or storing failed.
 // A press on the words stores the design now; nobody has to.
-export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, separateCompDraft = false, allowViewerSave = onPiece, following = null, frameDelayed = false, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
+export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, separateCompDraft = false, allowViewerSave = onPiece, following = null, frameDelayed = false, compact = false, note = '', onKeepNow = null, installerSetup = false, studioOnly = false, children, testId }) {
   const follow = useFollow();
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const id = link.card?.id || link.expectedCard?.id;
@@ -77,7 +77,10 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
   const hintId = useId();
   const warnings = children?.props?.['aria-describedby'];
   const describedBy = warnings ? `${hintId} ${warnings}` : undefined;
-  const setupId = !connected && !saving && blankSetupId(link, cards);
+  // A Studio-only look cannot be sent by connecting or choosing another
+  // card. Keep its disabled explanation unless a save or light test is busy.
+  if (studioOnly && !connected && !saving && !test) return children;
+  const setupId = !studioOnly && !connected && !saving && blankSetupId(link, cards);
   if (setupId) {
     const name = cards?.tabs.find(tab => tab.id === setupId)?.compactName || 'card';
     const title = layoutHasLights ? 'Open Card setup to review this project before saving.' : 'Add lights in Layout first.';
@@ -101,7 +104,7 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     );
   }
   const returning = comingBack(link);
-  const asks = connected && needsSave && !saving && !test;
+  const asks = connected && (needsSave || studioOnly) && !saving && !test;
   if (asks && (compact || !(following ?? follow.state))) return children;
   const state = test || (saving ? 'keeping' : !connected ? (returning ? 'reconnecting' : 'away') : (following ?? follow.state) || (onPiece ? 'stored' : 'own'));
   if (state === 'viewing' && !asks && allowViewerSave && onKeepNow && layoutHasLights && !cardSwitchPending()

@@ -62,22 +62,30 @@ test('a complete layer stack survives Patterns, Lab, reload and update without c
     { id: 'opening', type: 'combo', lookId: look.id, label: look.label, dwellSeconds: 31, enabled: true, createdAt: 1 },
     { id: 'return', type: 'combo', lookId: look.id, label: look.label, dwellSeconds: 47, enabled: false, createdAt: 2 },
   ];
-  await page.evaluate(entries => {
+  // The outgoing editor can still autosave its empty playlist until pagehide.
+  // Seed only the incoming document, once, before Studio reads the project.
+  await page.addInitScript(entries => {
+    if (window !== window.top || sessionStorage.getItem('composition-contact-playlist-seeded')) return;
     const value = JSON.parse(localStorage.getItem('lw_autosave_v3')!);
     value.devices.standaloneController.playlist = entries;
     localStorage.setItem('lw_autosave_v3', JSON.stringify(value));
+    sessionStorage.setItem('composition-contact-playlist-seeded', 'true');
   }, playlist);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openSavedLooks(page);
   await page.getByTestId('project-stack-card').getByRole('button', { name: `Edit ${recipe.name}` }).click();
   await expect(page.getByTestId('look-name')).toHaveValue(recipe.name);
-  await page.getByTestId('open-pattern-lab').click();
+  await expect(page.getByTestId('stack-save-bar')).toContainText('2 Moments');
+  const loadedPlaylist = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lw_autosave_v3')!).devices.standaloneController.playlist);
+  expect(loadedPlaylist).toEqual(playlist);
+  await page.getByRole('button', { name: 'Open in Lab', exact: true }).click();
   await openControls(page);
   await expect(page.getByTestId('pattern-lab-draft-name')).toHaveValue(recipe.name);
   await page.getByTestId('pattern-lab-draft-name').fill('Crest after dusk');
   await promoted.getByRole('button', { name: 'Update in Looks', exact: true }).click();
   await expect(page).toHaveURL(/screen=pattern(?:&|$)/);
-  await expect.poll(async () => {
+  const expectEditedLook = () => expect.poll(async () => {
     const value = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
     const next = value.devices?.standaloneController;
     const edited = next?.looks?.find((item: any) => item.id === look.id);
@@ -87,5 +95,11 @@ test('a complete layer stack survives Patterns, Lab, reload and update without c
   }).toEqual({ layers: recipe.layers, name: 'Crest after dusk', count: 1,
     playlist: playlist.map(entry => ({ ...entry, label: 'Crest after dusk' })),
     wiring: wiringAuthority(initialWiring) });
+  await expectEditedLook();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await openSavedLooks(page);
+  await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit Crest after dusk' }).click();
+  await expect(page.getByTestId('stack-save-bar')).toContainText('2 Moments');
+  await expectEditedLook();
   expect(cardMutations).toEqual([]);
 });
