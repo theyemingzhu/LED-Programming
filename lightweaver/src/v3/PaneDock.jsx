@@ -199,7 +199,7 @@ export function PaneDock({ set }) {
       ))}
       {drag && <>
         <div className="pdk-drop" data-testid="pane-drop" data-stays={drag.stays || undefined} style={drag.box}><span>{drag.words}</span></div>
-        <div className="pdk-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y }}>{set.names[drag.id].replace('the piece', 'Piece')}</div>
+        <div className="pdk-ghost" aria-hidden="true" style={{ '--pdk-x': `${drag.x}px`, '--pdk-y': `${drag.y}px` }}>{set.names[drag.id].replace('the piece', 'Piece')}</div>
       </>}
     </div>
   );

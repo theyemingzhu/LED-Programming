@@ -54,7 +54,15 @@
 .pdk-drop { position: absolute; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--accent-hi); border-radius: var(--r-md); background: color-mix(in oklch, var(--accent-hi) 24%, transparent); transition: left 130ms ease-out, top 130ms ease-out, width 130ms ease-out, height 130ms ease-out; }
 .pdk-drop[data-stays] { border-color: var(--border); background: color-mix(in oklch, var(--bg-canvas) 40%, transparent); }
 .pdk-drop span { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: 600 var(--text-control)/1.2 var(--font-ui); text-align: center; }
-.pdk-ghost { position: absolute; margin-inline-start: var(--space-3); transform: translateY(calc(-100% - var(--space-2))); padding: var(--space-1) var(--space-3); border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-hi); font: 600 var(--text-small)/1.4 var(--font-ui); white-space: nowrap; }
+.pdk-ghost { position: absolute; left: var(--pdk-x); top: var(--pdk-y); margin-inline-start: var(--space-3); transform: translateY(calc(-100% - var(--space-2))); padding: var(--space-1) var(--space-3); border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-hi); font: 600 var(--text-small)/1.4 var(--font-ui); white-space: nowrap; }
+/* Keep the label inside the clipped Patterns dock. Percentages here measure the label itself. */
+.pm-studio[data-panes] .pdk { container-type: size; }
+.pm-studio[data-panes] .pdk-ghost {
+  left: 0; top: 0; margin-inline-start: 0;
+  transform: translate(
+    clamp(var(--space-1), var(--pdk-x) + var(--space-3), 100cqw - 100% - var(--space-1)),
+    clamp(var(--space-1), var(--pdk-y) - 100% - var(--space-2), 100cqh - 100% - var(--space-1)));
+}
 body.is-pane-dragging, body.is-pane-dragging * { cursor: grabbing !important; user-select: none; }
 body.is-pane-sizing-row, body.is-pane-sizing-row * { cursor: col-resize !important; user-select: none; }
 body.is-pane-sizing-col, body.is-pane-sizing-col * { cursor: row-resize !important; user-select: none; }
