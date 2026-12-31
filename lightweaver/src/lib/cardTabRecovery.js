@@ -1,9 +1,10 @@
-import { cardProjectConfig } from './cardProjectResolver.js';
+import { cardProjectConfig, cardProjectFingerprintVariants, sameCardProjectEvidence } from './cardProjectResolver.js';
 import { matchingPickupRecords, recoveredProjectFromCardParts } from './cardPickup.js';
 import { LAYOUT_BACKUP_KIND } from './cardLayoutBackup.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
 import { isCardLinkConnected } from './cardConnectionFlow.js';
-import { readKeepOwed } from './keepOnPiece.js';
+import { cardHoldsDesign, readKeepOwed } from './keepOnPiece.js';
+import { currentInstallation } from './projectLifecycle.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 
 function compiled(project, status) {
@@ -43,10 +44,7 @@ function provesReadback(read, expected, record, saved) {
     [{ ...record, project: withStarterDefaults(record.project) }]).length === 1;
 }
 
-// A playback save can succeed while the independent layout store retains
-// its old head. Only a deliberate tab switch can prefer a known recovery.
-// Never pick the most recent draft or treat a shared project ID as proof.
-export async function verifiedTabRecovery({ link, backup, records, inspect, current }) {
+function readyForRecovery(link) {
   const status = link.readiness;
   const cardId = link.card?.id;
   if (!isCardLinkConnected(link) || !cardId || status?.cardId !== cardId || !status.bootId
@@ -54,7 +52,45 @@ export async function verifiedTabRecovery({ link, backup, records, inspect, curr
     || !status.outputReady || status.provisionalSetup || status.safeMode || wifiJoinPending(status.wifi)
     || status.productionJobId || status.productionJobDigest || !Number.isSafeInteger(status.projectRevision)
     || status.projectRevision < 0 || !/^[a-f0-9]{16,64}$/.test(status.projectFingerprint || '')
-    || !status.projectId || !status.projectHead || backup.head !== status.projectHead
+    || !status.projectId || !status.projectHead) return false;
+  return true;
+}
+
+// A reconstructed project has two fingerprints. Keep the verified pair
+// only for this window's deliberate tab switch, never as a save destination.
+export function departingTabPickup(link, project, lifecycle) {
+  const status = link.readiness;
+  const installation = currentInstallation(lifecycle);
+  if (project?.origin?.kind !== 'card-partial' || lifecycle?.editedRevision !== 0 || !readyForRecovery(link)
+    || project.origin.cardId !== status.cardId || project.cardBinding?.cardId !== status.cardId
+    || project.cardBinding.projectRevision !== status.projectRevision || readKeepOwed().includes(project.id)
+    || !cardHoldsDesign({ installation, readiness: status, cardId: status.cardId, projectId: project.id })
+    || !cardProjectFingerprintVariants(project, status.capabilities).includes(installation.studioFingerprint)) return null;
+  return { status: { ...status }, project: structuredClone(project) };
+}
+
+export function returningTabPickup(link, prior, records) {
+  const status = link.readiness;
+  if (!readyForRecovery(link) || !sameCardProjectEvidence(prior.status, status)
+    || status.bootId !== prior.status.bootId || status.projectHead !== prior.status.projectHead) return null;
+  // Only the complete document previously open here may return. Another
+  // partial with the same binding can still have different wiring or looks.
+  const find = () => readKeepOwed().includes(status.projectId) ? [] :
+    matchingPickupRecords(prior.project, records(), { leaving: true });
+  const matches = find();
+  if (!matches.length) return null;
+  return { project: matches[0].project, projectId: status.projectId, head: status.projectHead,
+    unchanged: opened => sameProjectLibraryRecordSnapshot(matches, find())
+      && (!opened || matchingPickupRecords(opened, matches).length > 0) };
+}
+
+// A playback save can succeed while the independent layout store retains
+// its old head. Only a deliberate tab switch can prefer a known recovery.
+// Never pick the most recent draft or treat a shared project ID as proof.
+export async function verifiedTabRecovery({ link, backup, records, inspect, current }) {
+  const status = link.readiness;
+  const cardId = link.card?.id;
+  if (!readyForRecovery(link) || backup.head !== status.projectHead
     || backup.projectId !== status.projectId || backup.project?.id !== status.projectId
     || backup.project.backup?.kind !== LAYOUT_BACKUP_KIND) return null;
 

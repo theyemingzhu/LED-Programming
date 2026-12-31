@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from './cardPickup.js';
 import * as picker from './cardPickup.js';
+import { departingTabPickup } from './cardTabRecovery.js';
 import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
 import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from './cardProjectMemory.js';
@@ -525,7 +526,8 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } =
     return answer(++reads, init.signal, status, link);
   };
   const deps = {
-    useCallback: fn => fn, starter: false, openCardProject: open,
+    useCallback: fn => fn, starter: false, openCardProject: open, cloud: null,
+    project: { id: 'tree' }, lifecycle: () => ({}), departingTabPickup, tabPickups: { current: new Map() },
     cards: { tabs: polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
     beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: async () => {},
     readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),

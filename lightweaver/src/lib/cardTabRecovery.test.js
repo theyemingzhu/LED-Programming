@@ -11,7 +11,7 @@ import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import { studioFingerprintForCard } from './cardCapabilityEvidence.js';
 import * as pickup from './cardPickup.js';
-import { verifiedTabRecovery } from './cardTabRecovery.js';
+import * as recovery from './cardTabRecovery.js';
 
 function guest({ direct = false, fail, change = () => {} } = {}) {
   const cardId = 'lw-123456789abc', projectId = 'lwproj-tree';
@@ -69,7 +69,7 @@ function guest({ direct = false, fail, change = () => {} } = {}) {
     markProjectInstalled: receipt => { calls.push('installed'); app.receipt = receipt; },
   };
   const source = readFileSync(new URL('../v3/CardPickup.jsx', import.meta.url), 'utf8');
-  const deps = { ...pickup, verifiedTabRecovery, useCallback: fn => fn, useRef: current => ({ current }), useProject: () => app,
+  const deps = { ...pickup, ...recovery, useCallback: fn => fn, useRef: current => ({ current }), useProject: () => app,
     useCardActions: () => actions, cardPartialOrigin, ARTWORK_READONLY_KIND: 'artwork-readonly',
     getCardLinkState: () => link, EMPTY_CARD_BACKUP: Symbol(), readCardBackupResult: async () => backup,
     listProjectLibraryRecords: () => structuredClone(records), installedProjectIdFromCardStatus, studioFingerprintForCard };
@@ -77,9 +77,62 @@ function guest({ direct = false, fail, change = () => {} } = {}) {
     source.slice(source.indexOf('async function readInstalledBackup('), source.indexOf('export function guardStarterPickup('))
     + source.slice(source.indexOf('function useOpenCardProject()'), source.indexOf('export function CardPickup('))
     + 'return useOpenCardProject();')(...Object.values(deps));
-  return { records, backup, calls, app, status, patterns, zones, firmware, link, open: options => open({ preferInstalled: true,
+  return { records, backup, calls, app, status, patterns, zones, firmware, link, actions, open: options => open({ preferInstalled: true,
     switchCheck: { current: () => true, verifyTarget: async () => fail !== 'switch' }, ...options }) };
 }
+
+// Run the tab press twice with the same mounted footer. Setup has already
+// opened the installed strips and a different browser Tree also exists.
+async function returnTrip(trial, { leaving = () => {}, away = () => {} } = {}) {
+  const { records, link, open, status } = trial;
+  const project = structuredClone(records[1].project);
+  const state = { generation: 1, editedRevision: 0, installedRevision: 0, installation: {
+    cardId: status.cardId, projectRevision: status.projectRevision, projectFingerprint: status.projectFingerprint,
+    studioFingerprint: studioFingerprintForCard(project, link), verified: true,
+  } };
+  const another = { id: 'lw-112233445566', projectId: 'mandala' };
+  const other = { ...link, card: another, readiness: { ...link.readiness, cardId: another.id, projectId: another.projectId } };
+  let live = link, editor = project, lifecycle = state;
+  const refs = [];
+  let cursor = 0;
+  const deps = { ...recovery, getCardLinkState: () => live, listProjectLibraryRecords: () => structuredClone(records),
+    useProject: () => ({ serializeProject: () => editor, readProjectLifecycle: () => lifecycle, projectLifecycle: lifecycle }),
+    useOptionalCloudLibrary: () => null, useCardActions: () => ({}), useCardTabs: () => null,
+    useMemo: fn => fn(), useRef: current => refs[cursor++] ??= { current }, useCallback: fn => fn, useEffect() {},
+    sortHomeItems: () => [], buildHomeItems: () => [], OPEN_PROBLEM: 'open failed',
+    openOnCard: (card, run) => {
+      live = card === another ? other : link;
+      return run(live, { projectId: live.readiness.projectId, current: () => true, verifyTarget: async () => true });
+    },
+    useOpenCardProject: () => options => live === other ? { ok: true } : open(options) };
+  const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
+  const render = new Function(...Object.keys(deps),
+    source.slice(source.indexOf('function useFoundCard()'), source.indexOf('const prepare = useCallback'))
+    + 'return openPiece; } return useFoundCard();');
+  leaving({ project, state, link });
+  assert.equal((await render(...Object.values(deps))(another, { preferInstalled: true })).ok, true);
+  editor = { id: another.projectId };
+  lifecycle = { generation: 2, editedRevision: 0 };
+  away(trial);
+  cursor = 0;
+  return render(...Object.values(deps))(link.card, { preferInstalled: true });
+}
+
+test('one tab press returns to the verified strips among three same-ID Trees without opening a draft', async () => {
+  const trial = guest();
+  const { records, app, calls, status } = trial;
+  const draft = structuredClone(records[0].project);
+  draft.devices.standaloneController.led.brightnessLimit = 0.45;
+  draft.layout.svgText = '<svg/>';
+  records.unshift(createProjectLibraryRecord(draft));
+  // The installed readback sits between another partial and a Studio original.
+  const before = structuredClone(records);
+  assert.equal((await returnTrip(trial)).ok, true);
+  assert.equal(app.opened.devices.standaloneController.defaultLook.patternId, 'fire');
+  assert.equal(app.receipt?.projectFingerprint, status.projectFingerprint);
+  assert.deepEqual(calls, ['save outgoing', 'replace', 'unassociated', 'installed']);
+  assert.deepEqual(records, before);
+});
 
 for (const direct of [true, false]) test('Guest returns to current Fire, not the older same-head Plasma copy: '
   + (direct ? 'exact runtime' : 'verified prior readback'), async () => {
