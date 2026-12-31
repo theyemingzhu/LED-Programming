@@ -30,7 +30,7 @@ import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
-import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
 import { activateCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
@@ -1116,6 +1116,7 @@ export function SetupScreen({
   const cardCopyWarning = 'The copy from the card may be missing the original artwork.';
   const replaceWarning = `Saving “${openProjectName}” to this card replaces the project on it.`;
   const autoPickupKey = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
+    && !deferPassiveLayoutRead(cardLink, { starter: true })
     && session.draft.relationship === 'none'
     // Only a card that proves exactly what it holds: a legacy card (no
     // fingerprint) or a production job card still asks the owner first.

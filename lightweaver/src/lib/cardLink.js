@@ -24,7 +24,8 @@ import {
   sendCardBridgeRequest,
   verifyCardBridgeIdentity,
 } from './cardBridge.js';
-import { cardHostToUrl, normalizeCardHost, readStoredCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, statusReadBefore, writeStoredCardHost } from './cardConnection.js';
+import { cardHostToUrl, normalizeCardHost, readStoredCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, statusReadAfter, statusReadBefore, writeStoredCardHost } from './cardConnection.js';
+import { cardNamesOtherWindow, hasStudioStreamPriority, studioWindowId } from './studioStreamIdentity.js';
 import {
   classifyPairedCardReadiness,
   compareCardIdentity,
@@ -400,11 +401,48 @@ export function sameLayoutBackupSelection(link, copy) {
     && sameInstallation(link.readiness, copy));
 }
 
-// This sample reconciles controller state only. The next ordinary status
-// may check for a layout even if its head is identical.
+// A layout lookup on a legacy card replaces its one owner permission.
+// Keep it passive while the exact selected card names another live editor.
+function otherEditorStreaming(link) {
+  const status = link?.readiness;
+  return link?.state === 'connected-direct' && link.transport === 'direct'
+    && link.card?.id && link.card.id === status?.cardId && (!link.expectedCard?.id || link.expectedCard.id === status.cardId)
+    && link.validatedBootId && status.bootId === link.validatedBootId && !status.capabilities?.controllerLease
+    && status.studioStream === true && cardNamesOtherWindow(status);
+}
+
+// A screen change briefly releases the stream. Wait for two ordinary,
+// non-overlapping clear reports on the same connection, without polling.
 const statusOnly = new WeakMap();
-export function deferPassiveLayoutRead(link) {
+function trackPreviewForPickup(link, event, previous) {
+  const status = link.readiness;
+  if (otherEditorStreaming(link)) {
+    const { cardId, bootId, projectId, projectRevision, projectFingerprint, projectHead } = status;
+    return { cardId, bootId, projectId, projectRevision, projectFingerprint, projectHead,
+      host: link.host, operationGeneration: link.operationGeneration, disconnectGeneration: link.disconnectGeneration,
+      observedAt: performance.now(), clear: false };
+  }
+  if (!previous || link.transport !== 'direct' || !sameLayoutBackupSelection(link, previous)
+    || status.projectHead !== previous.projectHead || status.capabilities?.controllerLease) return null;
+  if (event.readiness === status && hasStudioStreamPriority(status.capabilities)
+    && ['direct-status', 'direct-ping-ok'].includes(event.type) && !event.explicitRecheck && !statusOnly.has(status)
+    && statusReadAfter(status, previous.observedAt)) {
+    // A fresh report of our own editor also ends the wait.
+    if (status.studioStream === true && status.streamWindow === studioWindowId()) return null;
+    if (status.studioStream === false && !status.streamWindow && !status.streamScreen) {
+      if (previous.clear) return null;
+      previous = { ...previous, observedAt: performance.now(), clear: true };
+    }
+  }
+  statusOnly.set(status, previous);
+  return previous;
+}
+
+export function deferPassiveLayoutRead(link, { starter = false } = {}) {
   const sample = statusOnly.get(link?.readiness);
+  // Without a layout head a starter can reconstruct without asking for permission.
+  if (starter && !link?.readiness?.projectHead && !sample) return false;
+  if (otherEditorStreaming(link)) return true;
   return Boolean(sample && link.transport === 'direct' && sample.projectHead === link.readiness.projectHead
     && sameLayoutBackupSelection(link, sample));
 }
@@ -1081,6 +1119,7 @@ export function createCardLink({
   visibilityTarget = typeof globalThis !== 'undefined' ? globalThis.document : null,
 } = {}) {
   let state = initialCardLinkState(host);
+  let previewForPickup = null;
   const listeners = new Set();
   let pingTimer = null;
   let directPingTimer = null;
@@ -1362,6 +1401,7 @@ export function createCardLink({
       next = { ...next, expectedCard: { ...next.expectedCard, exactWritesRequired: true } };
     }
     const prev = state;
+    if (next.readiness !== prev.readiness) previewForPickup = trackPreviewForPickup(next, event, previewForPickup);
     state = next;
     // Polls already in flight predate a successful explicit recheck.
     if (event.type === 'user-disconnect' || event.explicitRecheck) visibilityEpoch += 1;

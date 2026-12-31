@@ -111,6 +111,8 @@ export function useCardProjectLink() {
   const backup = backupPending ? null : backupRead.backup;
   // The offline layout copy, read once per card boot while connected.
   useEffect(() => {
+    // A stream can start or end without changing an already checked layout.
+    if (connected && !backupPending) return;
     let live = true;
     setBackupRead(null);
     let timer = null;
@@ -143,7 +145,7 @@ export function useCardProjectLink() {
     };
     if (connected && cardId && !statusOnly) attempt(6);
     return () => { live = false; cancelWait?.(); if (timer) clearTimeout(timer); };
-  }, [connected, cardId, bootKey, installedId, readiness?.projectHead, statusOnly]);
+  }, [connected, cardId, bootKey, installedId, readiness?.projectHead, statusOnly, backupPending]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.
   const memory = cardId ? readCardProjectMemory()[cardId] || null : null;

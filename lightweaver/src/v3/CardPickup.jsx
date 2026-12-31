@@ -80,7 +80,7 @@ export function automaticStarterCurrent(selected, readLifecycle, current = autom
   const link = { ...selected, card: { ...selected.card }, readiness: { ...selected.readiness } };
   return guardStarterPickup(link, readLifecycle, () => {
     const live = getCardLinkState();
-    return current() && !deferPassiveLayoutRead(live) && live.card?.id === link.card?.id && live.validatedBootId === link.validatedBootId
+    return current() && !deferPassiveLayoutRead(live, { starter: true }) && live.card?.id === link.card?.id && live.validatedBootId === link.validatedBootId
       && live.operationGeneration === link.operationGeneration && live.host === link.host && live.transport === link.transport
       && live.readiness?.projectRevision === link.readiness?.projectRevision;
   });
@@ -312,7 +312,7 @@ export function CardPickup({ cardLink, active }) {
   const doneRef = useRef('');
   const connected = ['connected-direct', 'connected-bridge'].includes(cardLink?.state);
   const readiness = cardLink?.readiness || {};
-  const key = active && !keepProjectForCardControls(cardLink) ? cardPickupKey({
+  const key = active && !keepProjectForCardControls(cardLink) && !deferPassiveLayoutRead(cardLink, { starter: true }) ? cardPickupKey({
     project: serializeProject(), projectLifecycle, connected, readiness, cardId: cardLink?.card?.id,
   }) : '';
 

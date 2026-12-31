@@ -5,7 +5,9 @@ import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion }
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
-import { deferPassiveLayoutRead } from './cardLink.js';
+import { createCardLink, deferPassiveLayoutRead } from './cardLink.js';
+import { recordStatusRead } from './cardConnection.js';
+import { studioWindowId } from './studioStreamIdentity.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
 import { beginCardSwitch } from './cardSwitch.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
@@ -17,7 +19,7 @@ const lotusCard = { projectId: 'lotus', projectName: 'Gallery Lotus', projectFin
 
 // Exercise the actual passive hook effect with a controllable clock, not the
 // explicit pickup or save paths. The JSX providers are not loaded by Node.
-function passivePickup(t, { misses = 1, writing = false, visibility = {} } = {}) {
+function passivePickup(t, { misses = 1, writing = false, visibility = {}, initial, checked } = {}) {
   const document = Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' }, visibility);
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
@@ -27,18 +29,23 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {} } = {})
   const cardId = 'lw-123456789abc';
   const initialWriter = writing && local.acquire({ cardId, operation: 'activate-wiring' });
   const readiness = { cardId, projectId: 'tree', bootId: 'first', projectHead: 'layout', projectRevision: 1 };
-  const cardLink = { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', readiness, operationGeneration: 7 };
+  const cardLink = initial || { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', readiness, operationGeneration: 7 };
   const EMPTY_CARD_BACKUP = Symbol();
   const requested = [], results = [];
-  let selected = cardLink, timer, cleanup;
+  let selected = cardLink, timer, cleanup, dependencies;
   const deps = {
     whenPickupVisible: start => whenPickupVisible(start, document),
     cardLink, readiness, cardId, installedId: readiness.projectId, connected: true, backupRead: null, EMPTY_CARD_BACKUP,
     getCardLinkState: () => selected, isCardLinkConnected: link => Boolean(link?.card), installedProjectIdFromCardStatus,
-    deferPassiveLayoutRead, getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
+    deferPassiveLayoutRead, getCardWriteLeaseRegistry: () => local, useEffect: (effect, next) => {
+      if (dependencies && next.every((value, i) => value === dependencies[i])) return;
+      cleanup?.();
+      dependencies = next;
+      cleanup = effect();
+    },
     setTimeout: (fn, ms) => { assert.equal(ms, 1500); timer = fn; return 1; }, clearTimeout: () => { timer = null; },
-    setBackupRead: value => { if (value) results.push(value); },
-    readCardBackupResult: link => readCardLayoutBackup({
+    setBackupRead: value => { deps.backupRead = value; if (value) results.push(value); },
+    readCardBackupResult: link => checked ? Promise.resolve(checked) : readCardLayoutBackup({
       authority: { ownerNoTouch: 1, issueOwnerCapability: async options => {
         requested.push([link.card.id, options.layoutRead]);
         if (misses-- > 0) throw new Error('Permission changed during the first read');
@@ -47,11 +54,18 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {} } = {})
     }),
   };
   const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
-  new Function(...Object.keys(deps),
+  const hook = new Function(...Object.keys(deps),
     source.slice(source.indexOf('function nameForCardStrips('), source.indexOf('export function useCardProjectLink('))
-    + source.slice(source.indexOf('  const bootKey ='), source.indexOf('  // Never merge')))(...Object.values(deps));
+    + source.slice(source.indexOf('  const bootKey ='), source.indexOf('  // Never merge')));
+  const render = link => {
+    selected = link;
+    Object.assign(deps, { cardLink: link, readiness: link.readiness, installedId: link.readiness.projectId });
+    hook(...Object.values(deps));
+  };
+  render(cardLink);
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  return { requested, results, cardId, flush, cleanup, initialWriter, document,
+  return { requested, results, cardId, flush, cleanup: () => cleanup?.(), initialWriter, document, render,
+    stored: () => deps.backupRead,
     activate: async () => {
       Object.assign(document, { hidden: false, visibilityState: 'visible', prerendering: false });
       for (const event of ['prerenderingchange', 'visibilitychange', 'pageshow']) document.dispatchEvent(new Event(event));
@@ -62,6 +76,135 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {} } = {})
     tick: async () => { const callback = timer; timer = null; callback?.(); await flush(); },
   };
 }
+
+function streamReports(t) {
+  const host = 'practice.local', card = { id: 'lw-123456789abc' };
+  const link = createCardLink({ host, fetchImpl: null });
+  t.after(() => link.destroy());
+  return (streamWindow = '', streamScreen = '', { at = performance.now(), explicitRecheck, patch } = {}) => {
+    const readiness = {
+      app: 'Lightweaver', provisioningContractVersion: 1, runtimePhase: 'ready',
+      cardId: card.id, bootId: 'first', firmwareVersion: '1.9.1', buildId: 'b'.repeat(40),
+      knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true,
+      projectId: 'tree', projectRevision: 1, projectHead: 'layout', projectFingerprint: FP_A,
+      capabilities: { studioStreamPriority: 1 }, studioStream: !!streamWindow, streamWindow, streamScreen, ...patch,
+    };
+    if (at !== null) recordStatusRead(readiness, at);
+    return link.dispatch({ type: 'direct-status', host, connected: true, card, expectedCard: card, readiness, explicitRecheck });
+  };
+}
+
+test('a visible viewer waits through the other editor’s screen change, then reads the same head once', async t => {
+  const report = streamReports(t);
+  const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
+  await p.tick();
+  assert.deepEqual(p.requested, []);
+  const gap = report();
+  p.render(gap);
+  p.render({ ...gap });
+  p.render(report('writer', 'layout'));
+  p.render(report());
+  await p.tick();
+  assert.deepEqual(p.requested, []);
+  assert.equal(p.stored(), null);
+  p.render(report());
+  await p.flush();
+  const checked = p.stored();
+  assert.equal(checked.backup, null); // Only a real empty list can confirm this.
+  p.render(report('writer', 'pattern'));
+  assert.equal(p.stored(), checked);
+  p.render(report());
+  p.render(report());
+  await p.flush();
+  assert.equal(p.stored(), checked);
+  assert.deepEqual(p.requested, [[p.cardId, true]]);
+  p.cleanup();
+});
+
+test('a checked layout stays available on the same selection during another editor’s preview', async t => {
+  const report = streamReports(t);
+  const checked = { projectId: 'tree', head: 'layout', project: { id: 'tree' } };
+  const p = passivePickup(t, { initial: report(), checked });
+  await p.flush();
+  assert.equal(p.stored().backup, checked);
+  p.render(report('writer', 'pattern'));
+  assert.equal(p.stored().backup, checked);
+  p.render(report('', '', { patch: { projectHead: 'different' } }));
+  assert.equal(p.stored(), null);
+  p.cleanup();
+});
+
+test('old, overlapping, unmeasured and explicit reports cannot settle a passive screen change', t => {
+  let time = 10;
+  t.mock.method(performance, 'now', () => ++time);
+  const report = streamReports(t);
+  const old = performance.now();
+  report('writer', 'pattern');
+  const held = options => assert.equal(deferPassiveLayoutRead(report('', '', options)), true);
+  held({ at: old });
+  assert.equal(deferPassiveLayoutRead(report(studioWindowId(), 'pattern', { at: old })), true);
+  held({ at: null });
+  const overlap = performance.now();
+  held();
+  held({ at: overlap });
+  held({ explicitRecheck: true });
+  assert.equal(deferPassiveLayoutRead(report()), false);
+  report('writer', 'layout');
+  const first = report();
+  assert.equal(deferPassiveLayoutRead(first), true);
+  for (const patch of [{ host: 'new.local' }, { operationGeneration: 9 }, { validatedBootId: 'new' },
+    { card: { id: 'lw-222222222222' } }, { transport: 'bridge' }]) {
+    assert.equal(deferPassiveLayoutRead({ ...first, ...patch }), false);
+  }
+  assert.equal(deferPassiveLayoutRead(report('', '', { patch: { projectHead: 'different' } })), false);
+});
+
+test('a second clear status during a switch waits and rechecks the original layout before asking for permission', async t => {
+  for (const outcome of ['cancelled', 'changed', 'renewed', 'closed']) {
+    const report = streamReports(t);
+    const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
+    p.render(report());
+    const finish = beginCardSwitch('lw-777777778888', 'Other');
+    t.after(finish);
+    p.render(report());
+    await p.flush();
+    assert.deepEqual(p.requested, []);
+    if (outcome === 'changed') p.change({ operationGeneration: 9 });
+    if (outcome === 'renewed') p.change(report('writer', 'layout'));
+    if (outcome === 'closed') p.cleanup();
+    finish();
+    await p.flush();
+    assert.equal(p.requested.length, outcome === 'cancelled' ? 1 : 0);
+    p.cleanup();
+  }
+});
+
+test('an active foreign stream arriving before activation or a retry stops the passive permission request', async t => {
+  for (const hidden of [false, true]) {
+    const report = streamReports(t);
+    const p = passivePickup(t, { initial: report(), visibility: { hidden }, misses: hidden ? 0 : 1 });
+    await p.flush();
+    p.change(report('other', 'pattern')); // Before React can commit the latest report.
+    if (hidden) await p.activate();
+    else await p.tick();
+    assert.equal(p.requested.length, hidden ? 0 : 1);
+    assert.equal(p.stored(), null);
+    p.cleanup();
+  }
+});
+
+test('only an exact named active stream on a legacy direct link defers passive layout reads', t => {
+  const link = streamReports(t)('writer', 'pattern');
+  const status = link.readiness;
+  assert.equal(deferPassiveLayoutRead(link), true);
+  for (const patch of [
+    { studioStream: false }, { streamWindow: '' }, { streamWindow: studioWindowId() },
+    { capabilities: {} }, { capabilities: { studioStreamPriority: 1, controllerLease: 1 } },
+    { cardId: 'lw-222222222222' }, { bootId: 'different' },
+  ]) assert.equal(deferPassiveLayoutRead({ ...link, readiness: { ...status, ...patch } }), false);
+  assert.equal(deferPassiveLayoutRead({ ...link, transport: 'bridge', state: 'connected-bridge' }), false);
+  assert.equal(deferPassiveLayoutRead({ ...link, state: 'disconnected' }), false);
+});
 
 for (const visibility of [{ hidden: true }, { visibilityState: 'hidden' }, { prerendering: true }]) {
   test(`a passive layout waits for activation before even requesting permission (${Object.keys(visibility)[0]})`, async t => {
