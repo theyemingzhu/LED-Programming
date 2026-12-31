@@ -246,8 +246,20 @@ async function checkViewerDuringPreview(page: Page, browser: Browser, baseURL: s
     // The row can be mounted a full page below an unrelated setup prompt.
     // Check before clicking, scrolling, or focusing any viewer control.
     await expect(waiting).toBeInViewport({ timeout: 3_000 });
-    await expect(viewer.getByRole('heading', { name: 'Choose a project', exact: true })).not.toBeInViewport();
-    await expect(viewer.getByRole('button', { name: 'Flash card and start fresh', exact: true })).not.toBeInViewport();
+    await expect(viewer.getByTestId('installed-project-open')).toBeInViewport();
+    await expect(viewer.locator('[data-testid="card-page-canvas"][aria-label="Choose a project"]')).toHaveCount(0);
+    if (entry === '/#screen=card') {
+      // Keep the deliberate choices available below the installed project,
+      // including on tall screens that can show both at once.
+      const reset = viewer.getByRole('button', { name: 'Flash card and start fresh', exact: true });
+      const choices = viewer.getByRole('heading', { name: 'Choose a project', exact: true });
+      const message = await waiting.boundingBox();
+      expect(message).toBeTruthy();
+      for (const option of [choices, reset]) {
+        await expect(option).toBeVisible();
+        expect((await option.boundingBox())!.y).toBeGreaterThan(message!.y + message!.height);
+      }
+    }
     await expect(viewer.locator('body')).not.toContainText("isn't in your library");
     await expect(viewer.getByTestId('setup-identity-row')).toContainText('708 on GPIO 15, GPIO 16, GPIO 17, GPIO 18');
     await expect(viewer.getByTestId('fact-outputs')).toHaveCount(0, { timeout: 3_000 });
