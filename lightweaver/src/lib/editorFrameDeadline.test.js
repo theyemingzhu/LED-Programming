@@ -33,12 +33,13 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   });
   const status = { cardId: id, bootId, capabilities: { exactWrites: { version: 1 },
     physicalFrameOrder: { version: 1 }, studioStreamPriority: priority ? 1 : 0 } };
-  const calls = [], frames = [], states = [];
+  const calls = [], frames = [], states = [], policies = [];
   let replacement = false, tookAt = 0;
   let leases = 0, next = 1, waiting, session, stream, ready = true, value = 0, samples = 0;
-  const fetchImpl = async (url, { body: data, headers, signal }) => {
+  const fetchImpl = async (url, { body: data, headers, signal, cache, method, credentials, redirect }) => {
     const path = new URL(url).pathname;
     calls.push(path);
+    policies.push({ path, cache, method, credentials, redirect });
     if (path === '/api/status') {
       const reply = Response.json(status);
       if (takeAfterStatus && !tookAt && frames.length === at + 1) {
@@ -131,7 +132,7 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   const delays = Object.values(priorReplies).reduce((sum, ms) => sum + (Number.isFinite(ms) ? ms : 0), 0);
   for (let ms = 0; frames.length < at && ms < 1000 + delays; ms += 10) await tick(10);
   if (at !== null) assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
-  return { tick, frames, calls, states, waiting, status, claim, session, director, stream,
+  return { tick, frames, calls, states, waiting, status, claim, session, director, stream, policies,
     resumeMotion: () => { value = 1; moving = true; },
     tookAt: () => tookAt, invalidate: () => { ready = false; }, leases: () => leases };
 }
@@ -139,6 +140,31 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
 function repeatingEditor(t, options = {}) {
   useFrameDeadlines(t);
   return preview(t, { at: null, moving: false, ...options });
+}
+
+test('only replaceable direct editor frames allow normal preflight reuse, never a sequence retry', async t => {
+  const { tick, frames, policies } = await preview(t, { refusal: { error: 'sequence is not nextSequence' } });
+  await tick(250);
+  const posts = policies.filter(call => call.path === '/api/exact/v1/stream/frame');
+  assert.ok(posts.length >= 11);
+  assert.equal(posts.length, frames.length);
+  assert.deepEqual(frames.slice(7, 11).map(frame => frame.seq), [8, 9, 9, 10]);
+  assert.ok(posts.every(call => call.method === 'POST' && call.credentials === 'omit' && call.redirect === 'error'));
+  assert.ok(policies.filter(call => !posts.includes(call)).every(call => call.cache === 'no-store'));
+  assert.equal(posts[9].cache, 'no-store');
+  assert.equal(posts[7].cache, 'default');
+  assert.equal(posts[10].cache, 'default');
+});
+
+for (const [label, options] of [
+  ['multi-part picture', { count: 702 }], ['strip test', { level: 'test' }],
+  ['non-editor', { editorFollow: false }], ['card without studio priority', { priority: false }],
+]) {
+  test('preflight policy keeps no-store for a ' + label, async t => {
+    const { policies, frames } = await preview(t, options);
+    assert.equal(frames.length, 9);
+    assert.ok(policies.every(call => call.cache === 'no-store'));
+  });
 }
 
 for (const count of [12, 553]) {
