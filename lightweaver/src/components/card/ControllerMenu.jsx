@@ -123,7 +123,7 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview, 
             <strong data-testid="controller-owner" aria-live="polite">{owner}</strong>
             {owned && <FrameTimes id={id} status={link.readiness} grantedAt={control.lastActionAt} />}
           </ControllerRow>}
-          {id && currentScreen() === 'Layout' && <button type="button" className="cs-link"
+          {id && ['Layout', 'Card'].includes(currentScreen()) && <button type="button" className="cs-link"
             onClick={() => { close(true); onCheck(); }}>Recent check</button>}
           {id && control.localOnly && <div>This browser only. Other computers can still control this card.</div>}
           <label className="ct-head">My label

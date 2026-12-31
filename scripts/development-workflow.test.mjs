@@ -71,6 +71,8 @@ for (const [name, file, title] of [
   ['opening', 'pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry'],
   ['replies', 'comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again'],
   ['history', 'comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit'],
+  ['cable', 'first-card-usb', 'a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed'],
+  ['boot', 'card-home-crash', 'Recent check separates this boot from an older crash without taking control'],
 ]) test('quick ' + name + ' selects only its regression in a shared spec', async () => {
   const [job] = resolveDevelopmentSteps('quick', [name]);
   const spec = 'tests/' + file + '.spec.ts';

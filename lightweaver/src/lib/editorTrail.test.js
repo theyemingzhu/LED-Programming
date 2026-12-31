@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as trail from './cardActionTrail.js';
 import * as editor from './editorTrail.js';
+import { cardSaveHoldsUpdate, holdUpdateForCardSave } from './keepOnPiece.js';
 import * as bar from './cardTabs.js';
 import { deriveCardSessionView } from './cardSessionView.js';
 import { sendToAll } from './placeSession.js';
@@ -262,10 +263,11 @@ test('a quiet save without write permission is blocked, never reported as stored
     staleCardConflict: false, lookLoss: false, lookKeepOutcome: null, setSavedDraft() {}, setInstallPreparing() {},
     noteCardCheckHold() {}, noteCardCheckRelease() {}, setSavingLayoutCopy() {}, saveAnywayRef: {},
     cardLink: { card: { id: 'lw-111111111111' }, readiness: { bootId: 'original', projectId: 'test' } },
-    prepareEditorSave: async () => null, reportStoppedSave() {}, projectId: 'test',
+    holdUpdateForCardSave, prepareEditorSave: async () => null, reportStoppedSave() {}, projectId: 'test',
   };
   const save = Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));
   await save({ byItself: true });
+  assert.equal(cardSaveHoldsUpdate(), false, 'refused preflight releases the update');
   assert.deepEqual(recent().map(e => [e.kind, e.step, e.code]),
     [['save', 'start', 'quiet-save'], ['save', 'blocked', 'not-ready']]);
   assert.match(trail.formatCardActionTrail(), /could not confirm control/i);

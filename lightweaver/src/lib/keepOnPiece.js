@@ -8,6 +8,19 @@ export const KEEP_TRIES = 2;
 const KEY = 'lw_keep_on_piece_v1';
 const EDITS = 'lw_keep_on_piece_edits_v1';
 
+// Reloading keeps the draft but drops this window's grant to store it.
+// Defer updates independently for each active countdown or save. Counting
+// this as a hardware operation would stop Layout's own quiet timer.
+const updateHolds = new Set();
+export function holdUpdateForCardSave() {
+  const token = Symbol();
+  updateHolds.add(token);
+  return () => { updateHolds.delete(token); };
+}
+export function cardSaveHoldsUpdate() {
+  return updateHolds.size > 0;
+}
+
 // The projects this browser changed and has not stored on their pieces yet. Kept
 // over a reload, and over working on another piece in between. Opening a design
 // never adds it: only an edit does.

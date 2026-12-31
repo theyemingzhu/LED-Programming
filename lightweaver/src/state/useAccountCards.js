@@ -104,5 +104,6 @@ export function useAccountCards({ client, session }) {
     });
   }, [client, link, loadedFor, saveCard, scope, session]);
 
-  return { cards: loadedFor === scope ? cards : EMPTY_CARDS, saveCard, forgetCard, renameCard };
+  const cardsLoaded = loadedFor === scope;
+  return { cards: cardsLoaded ? cards : EMPTY_CARDS, cardsLoaded, saveCard, forgetCard, renameCard };
 }

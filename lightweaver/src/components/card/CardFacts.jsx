@@ -625,7 +625,7 @@ export function CardFacts({
               </div>
               {health.note && <p role="status" className={`hh lw-fact-note${health.setup ? '' : ' is-warn'}`}>{health.note}</p>}
               {health.message && <p role={health.messageRole || 'status'} className="hh lw-fact-note" data-testid="card-checks-message">{health.message}</p>}
-              {crashLine && <p className="hh lw-fact-note" data-testid="card-crash-line">Last crash: {crashLine}</p>}
+              {crashLine && <div role="note" className="hh lw-fact-note" data-testid="card-crash-line">Last crash: {crashLine}</div>}
               {crashDetails && <CopyCrashDetails text={crashDetails} />}
               {health.setup && (
                 <details className="lw-fact-checks" data-testid="blank-card-checks">

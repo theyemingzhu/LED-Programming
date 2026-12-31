@@ -7,6 +7,7 @@ import {
   readStoredCardHost,
 } from './cardConnection.js';
 import { cardRequiresExactWrites, normalizeCardIdentity, readPersistedCardIdentity, persistCardIdentity } from './cardIdentity.js';
+import { onlyPairedCardKnown } from './cardPicker.js';
 import { readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import {
   bootstrapCardLink,
@@ -75,15 +76,48 @@ function onHostedStudio() {
     && page.location?.origin === new URL(ONLINE_STUDIO_URL).origin;
 }
 
+function passiveUsbInventory(id, readCardInventory) {
+  try {
+    const inventory = readCardInventory?.();
+    if (readCardInventory && !inventory?.session?.status) return 'blocked';
+    if (!onlyPairedCardKnown(id, inventory)) return 'blocked';
+    const session = inventory?.session;
+    if (session?.status === 'loading' && !session.signedOutConfirmed) return 'pending';
+    if (session?.status === 'authenticated' && (!inventory.cardsLoaded || !inventory.artworksLoaded)) return 'pending';
+    return 'ready';
+  } catch { return 'blocked'; }
+}
+
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
 // pairing here. The same boot must independently answer over the LAN.
-async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost, onOtherUsbCard }, signal) {
+async function recoverPairedAddress({
+  canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost, onOtherUsbCard, readCardInventory,
+}, signal) {
   try {
-    if (signal.aborted || !canTry()) return null;
+    // A grant identifies the adapter. Opening it may touch reset before
+    // hello identifies the card, including on a retry after a failed open.
+    const inventory = () => (signal.aborted || !canTry()) ? 'blocked' : passiveUsbInventory(expectedCardId, readCardInventory);
+    const canOpen = () => inventory() === 'ready';
+    const first = inventory();
+    if (first === 'blocked') return null;
+    if (first === 'pending') {
+      // A refused Wi-Fi address can get here before the account check.
+      // Give the existing lists one chance to arrive, only on the USB leg.
+      await new Promise(resolve => {
+        const timer = setTimeout(finish, VERIFIED_CARD_HEAD_START_MS);
+        function finish() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', finish);
+          resolve();
+        }
+        signal.addEventListener('abort', finish, { once: true });
+      });
+      if (!canOpen()) return null;
+    }
     const port = await grantedPort({ signal });
-    if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
-    const reply = await hello({ port, replyTimeoutMs: 800, signal });
+    if (!port || port.readable || port.writable || !canOpen()) return null;
+    const reply = await hello({ port, replyTimeoutMs: 800, signal, canOpen });
     if (signal.aborted || !canTry() || !reply?.cardId || !reply.bootId) return null;
     if (reply.cardId !== expectedCardId) {
       // The paired card is still the only permitted target for restoration.
@@ -237,7 +271,8 @@ async function restoreStudioCardConnection({
   unpairedHosts = CARD_HOST_FALLBACKS,
   locationHash = typeof window === 'undefined' ? '' : window.location.hash,
   readUpdateSession = readFirmwareUpdateSession,
-  grantedPort = options => singleGrantedEspPort(undefined, options),
+  readCardInventory,
+  grantedPort = 'serial' in (globalThis.navigator || {}) ? opts => singleGrantedEspPort(undefined, opts) : null,
   hello = helloUsbCard,
   onOtherUsbCard,
   probesHeld = lanProbesHeld,
@@ -251,6 +286,11 @@ async function restoreStudioCardConnection({
   // the granted cable for a changed route. Leave normal retries to the link.
   const droppedHost = reconnectSignal && droppedCardHost(start);
   if (reconnectSignal && (!droppedHost || reconnectSignal.aborted)) return start;
+  const installing = /(?:^|[&#])(?:section=install|screen=flash|mode=install)(?:&|$)/.test(String(locationHash || ''));
+  // Forgetting another card mid-lookup cannot make this USB check safe.
+  // Skip the registry entirely on unpaired visits and without Web Serial.
+  const paired = !installing && grantedPort && readIdentity()?.id;
+  const usbTarget = paired && passiveUsbInventory(paired, readCardInventory) !== 'blocked' ? paired : null;
   const bridgeState = reconnectSignal ? start : await bootstrapLink();
   if (disconnectedSinceStart(getLinkState())) return getLinkState();
   if (isConnected(bridgeState) || bridgeState?.handoffCorrelation) return bridgeState;
@@ -259,7 +299,6 @@ async function restoreStudioCardConnection({
   // that expose a live mutable record.
   const expectedCard = { ...readIdentity() };
   if (reconnectSignal && expectedCard.id !== start.expectedCard.id) return start;
-  const installing = /(?:^|[&#])(?:section=install|screen=flash|mode=install)(?:&|$)/.test(String(locationHash || ''));
   if (!expectedCard?.id) {
     if (!canPushDirect()) return bridgeState;
     // Install / an in-flight preserving update already owns reconnect.
@@ -303,7 +342,7 @@ async function restoreStudioCardConnection({
   };
   // An idle installer can check its saved address. It owns the USB port,
   // so no background check may open that port on this screen.
-  const canTry = () => !installing && canReadAgain();
+  const canTry = () => usbTarget === expectedCard.id && canReadAgain();
   const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
   let otherCard;
   const options = {
@@ -312,7 +351,7 @@ async function restoreStudioCardConnection({
     recentAddress: age >= 0 && age < 120000 ? expectedCard.address : '',
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
-    probeTransport, grantedPort, hello, canTry, droppedHost,
+    probeTransport, grantedPort, hello, canTry, droppedHost, readCardInventory,
     onOtherUsbCard: observation => { otherCard = observation; },
   };
   const probe = reconnectSignal

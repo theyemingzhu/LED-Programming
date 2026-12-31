@@ -16,6 +16,7 @@ const watchdogCrash = {
 
 async function openCardHome(page, lastCrash) {
   const card = createCardSimulator(cardState('playing'));
+  card.state.bootId = 'boot-89abcdef-02a0b1c2d3e4';
   (card.state as { lastCrash?: unknown }).lastCrash = lastCrash;
   await card.install(page);
   await seedKnownCard(page);
@@ -26,6 +27,54 @@ async function openCardHome(page, lastCrash) {
   await expect(page.getByTestId('card-checks-recovery')).toBeVisible({ timeout: 20000 });
   return card;
 }
+
+test('Health keeps the last crash readable on desktop beside the details button', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1386, height: 1280 });
+  await openCardHome(page, watchdogCrash);
+  await expect(page.getByTestId('card-crash-copy')).toBeVisible();
+  const line = page.getByTestId('card-crash-line');
+  await expect(line).toContainText('task watchdog');
+  await expect(line).toBeVisible({ timeout: 3_000 });
+  await line.scrollIntoViewIfNeeded();
+  await expect(line).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('crash-health.png') });
+});
+
+test('Recent check separates this boot from an older crash without taking control', async ({ page }, info) => {
+  const card = await openCardHome(page, watchdogCrash);
+  const menu = page.getByTestId('controller-menu');
+  const details = page.getByTestId('check-current-boot');
+  const openCheck = async () => {
+    await expect(menu).toHaveAttribute('data-card-id', card.state.cardId);
+    await menu.click();
+    await page.getByTestId('controller-panel').getByRole('button', { name: 'Recent check' }).click({ timeout: 3_000 });
+    await expect(page.getByTestId('check-current')).toContainText(card.state.cardId);
+    await expect(details).toBeVisible({ timeout: 3_000 });
+    await expect(details).not.toContainText('02a0b1c2d3e4');
+    await expect(details).not.toContainText(/watchdog/i);
+  };
+  await openCheck();
+  await expect(details).toContainText('89ABCDEF');
+  await expect(details).toContainText('Software reset (code 3)');
+  await expect(details).toContainText('Uptime at last reply');
+  await expect(details).toContainText('1 min');
+  await page.screenshot({ path: info.outputPath('current-boot.png') });
+  await page.getByRole('dialog', { name: 'Recent check' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('card-checks-recovery')).toBeVisible();
+  // A new verified boot of the same card supersedes only the live information.
+  card.state.bootId = 'boot-12345678-02a0b1c2d3e4';
+  (card.state as { resetReason?: number }).resetReason = 1;
+  await page.goto('about:blank', { waitUntil: 'commit' });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await openCheck();
+  await expect(details).toContainText('12345678');
+  await expect(details).toContainText('Power on (code 1)');
+  await expect(details).not.toContainText(/89ABCDEF|Software reset/);
+  await page.screenshot({ path: info.outputPath('same-card-new-boot.png') });
+  expect(card.requests.filter(request => request.method === 'POST')).toEqual([]);
+  expect(card.frames).toHaveLength(0);
+  expect(card.httpLeaseLog).toHaveLength(0);
+});
 
 test('a card that crashed says so in Health and copies the details', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);

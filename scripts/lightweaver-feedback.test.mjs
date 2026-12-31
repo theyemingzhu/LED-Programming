@@ -80,6 +80,20 @@ test('specific opening, reply and Undo changes beat broad matches only for the s
   assert.equal(chooseCheck([], [history, 'lightweaver/src/lib/editorControl.js']), 'parallel');
 });
 
+test('remembered cable and current boot suggestions stay separate from existing USB and action checks', () => {
+  const cable = 'lightweaver/src/lib/studioCardBootstrap.js';
+  const boot = 'lightweaver/src/lib/cardCrashReport.js';
+  for (const [path, key] of [
+    [cable, 'cable'], ['lightweaver/src/lib/studioCardBootstrap.test.js', 'cable'],
+    [boot, 'boot'], ['lightweaver/src/lib/cardCrashReport.test.js', 'boot'], ['lightweaver/tests/card-home-crash.spec.ts', 'boot'],
+    ['lightweaver/tests/first-card-usb.spec.ts', 'usb'], ['lightweaver/src/lib/cardPicker.js', 'usb'],
+    ['lightweaver/src/lib/usbCardHello.js', 'parallel'], ['lightweaver/src/components/card/CardActionTrail.jsx', 'pair'],
+  ]) assert.equal(chooseCheck([], [path]), key, path);
+  assert.equal(chooseCheck([], [cable, boot]), 'parallel');
+  assert.equal(chooseCheck([record('cable', 3, 'failed')], [boot]), 'cable');
+  assert.equal(chooseCheck([record('boot', 4, 'failed')], [cable]), 'boot');
+});
+
 test('Undo history stays distinct in the report and unresolved attempts still take priority', () => {
   const rows = [record('history', 1, 'failed'), record('history', 2)];
   const changed = ['lightweaver/src/lib/previewRequestTiming.js'];

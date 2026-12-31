@@ -104,8 +104,11 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
     stackInstallBlockerIds: null, handoffInvalid: false, installGate: { allowed: true }, savingLayoutCopy: false,
   };
   const save = new Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));
-  await save({ byItself });
+  const pending = save({ byItself });
+  assert.equal(keep.cardSaveHoldsUpdate(), true, 'preflight protects the save even before a write');
+  await pending;
   if (evidence.retry) await save({ byItself });
+  assert.equal(keep.cardSaveHoldsUpdate(), false, 'interrupted manual and automatic attempts release the update');
   const attempts = ['before', 'refused'].includes(interruption) ? 0 : evidence.retry ? 2 : 1;
   assert.deepEqual(captures, Array(attempts).fill([projectId, quietEdit.generation, quietEdit.revision]));
   // Even the mock send stops without a verified install. Nothing may sync.

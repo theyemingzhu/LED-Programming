@@ -78,7 +78,8 @@ function readIdentity(reply) {
  * from a failed open, an interrupted check or an unverifiable reply.
  */
 export async function helloUsbCard({
-  port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false, singleRequest = false, nativeReleaseCurrent,
+  port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false,
+  singleRequest = false, nativeReleaseCurrent, canOpen,
 } = {}) {
   if (signal?.aborted) return null;
   if (!port?.open || serialPortCleanupState(port)) {
@@ -120,7 +121,11 @@ export async function helloUsbCard({
   let opened = false;
   try {
     // Native serial open can stay pending; bound the promise itself.
-    const opening = openEspSerial(port, () => port.open({ baudRate: 115200 }), { signal, deadline: openDeadline });
+    const opening = openEspSerial(port, () => {
+      // A background lookup may have lost its target during a CH340 retry.
+      if (canOpen && !canOpen()) throw new DOMException('USB check cancelled', 'AbortError');
+      return port.open({ baudRate: 115200 });
+    }, { signal, deadline: openDeadline });
     let timer;
     const outcome = await Promise.race([
       opening.then(() => 'opened', error => ({ error })),

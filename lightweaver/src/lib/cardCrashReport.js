@@ -30,6 +30,42 @@ function isCount(value) {
   return Number.isInteger(value) && value >= 0 && value <= 0xFFFFFFFF;
 }
 
+// Firmware sends esp_reset_reason_t as a byte for the current boot.
+// The last crash may be many boots older and is never a fallback here.
+const RESET_LABELS = [
+  'Unknown', 'Power on', 'External reset', 'Software reset', 'Software panic',
+  'Interrupt watchdog', 'Task watchdog', 'Watchdog', 'Wake from deep sleep', 'Brownout', 'SDIO reset',
+];
+
+function reportedUptime(ms) {
+  if (ms < 1000) return ms + ' ms';
+  const seconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return [hours && hours + ' h', minutes && (minutes % 60) + ' min', (seconds % 60) + ' s', '(' + ms + ' ms)']
+    .filter(Boolean).join(' ');
+}
+
+// Match Control's 35-second sighting window and its short boot label.
+// Only the random digits belong on screen. Never return the hardware suffix.
+export function currentBootReport(link, now = Date.now()) {
+  const status = link?.readiness;
+  const id = link?.card?.id;
+  if (!status || !['connected-direct', 'connected-bridge'].includes(link.state)
+    || link.missedPings !== 0 || link.handoffCorrelation || link.requiresStableRevalidation
+    || status.app !== 'Lightweaver' || status.identityValid === false || status.ok === false
+    || typeof id !== 'string' || !/^lw-[0-9a-f]{12}$/i.test(id) || id !== link.expectedCard?.id || id !== status.cardId
+    || typeof status.bootId !== 'string' || status.bootId !== link.validatedBootId
+    || typeof link.acknowledgedAt !== 'string') return null;
+  const age = now - Date.parse(link.acknowledgedAt);
+  const boot = /^boot-([0-9a-f]{8})-([0-9a-f]{12})$/i.exec(status.bootId);
+  const { resetReason, uptimeMs } = status;
+  if (!(age >= 0 && age <= 35000) || !boot || boot[2].toLowerCase() !== id.slice(3).toLowerCase()
+    || !isCount(resetReason) || resetReason > 255 || !isCount(uptimeMs)) return null;
+  const reset = (RESET_LABELS[resetReason] || 'Unknown') + ' (code ' + resetReason + ')';
+  return { bootLabel: boot[1].toUpperCase(), reset, uptime: reportedUptime(uptimeMs) };
+}
+
 export function parseCardCrashReport(status) {
   const raw = status && typeof status === 'object' ? status.lastCrash : undefined;
   if (raw === undefined || raw === null) return { state: 'none', crash: null };

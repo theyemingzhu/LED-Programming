@@ -120,6 +120,30 @@ function storedRecord(storage, id) {
   } catch { return null; }
 }
 
+// The paired identity can be the only record (no picker entry yet). For
+// passive USB, even a damaged record for a different card rules out opening
+// the cable. The picker UI can still show partial results on storage errors.
+export function onlyPairedCardKnown(id, { cards = [], artworks = [] } = {}) {
+  if (!HARDWARE_ID.test(id)) return false;
+  // Account cards and artwork links also have tabs without a local record.
+  const otherCard = row => row?.cardId !== id && HARDWARE_ID.test(row?.cardId || '');
+  if (cards.some(otherCard) || artworks.some(otherCard)) return false;
+  if (!globalThis.window || !('localStorage' in globalThis.window)) return true;
+  try {
+    const storage = window.localStorage;
+    const count = storage.length;
+    if (!Number.isSafeInteger(count) || count < 0) return false;
+    for (let i = 0; i < count; i += 1) {
+      const key = storage.key(i);
+      if (typeof key !== 'string') return false;
+      if (!key.startsWith(CARD_PREFIX)) continue;
+      const other = key.slice(CARD_PREFIX.length);
+      if (other !== id && HARDWARE_ID.test(other)) return false;
+    }
+    return storage.length === count;
+  } catch { return false; }
+}
+
 export function readCardPickerRecords() {
   const storage = browserStorage();
   const remembered = readPersistedCardIdentity({ storage });

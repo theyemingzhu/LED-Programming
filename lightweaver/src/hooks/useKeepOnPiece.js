@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { KEEP_QUIET_MS, KEEP_TRIES, canSettleKeep, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { KEEP_QUIET_MS, KEEP_TRIES, canSettleKeep, holdUpdateForCardSave, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
 import { editorPaused, resumeEditor, supersedeOtherEdits, useEditorPaused } from '../lib/installedLook.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { claimEditor, editorLeads, editorMaySend, hasEditorInput, takeEditorRename, useEditorController } from '../lib/editorControl.js';
@@ -105,6 +105,11 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const scope = useMemo(() => target ? { screen } : null,
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
   saveRef.current = due ? { scope, save } : null;
+  // An owed draft alone has no authority. Only a live edit in its current
+  // editor can hold the update, including short waits for a fresh frame.
+  useLayoutEffect(() => {
+    if (scope) return holdUpdateForCardSave();
+  }, [scope]);
   // Layout edits, including Undo, have no tile receipt. Keep this local
   // observation strictly separate from permission to send or start a clock.
   useEffect(() => {
