@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createLeanLightsSession } from './lightsDirectorSession.js';
 import { createCardLink } from './cardLink.js';
 import { createTransportAuthority, CARD_TRANSPORTS } from './cardTransport.js';
+import { observePreviewRequest, waitForFrameHeaders } from './previewRequestTiming.js';
 
 // A frame stream the test drives by hand.
 function fakeStream(options, extras = {}) {
@@ -128,6 +129,48 @@ test('frame timeouts distinguish missing headers, slow bodies and overlapping ch
   await session.stop();
 });
 
+test('only a measured full wait before frame headers counts a last check, once per final attempt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  const target = { host: 'private.local', cardId: 'private-card', bootId: 'private-boot', operationGeneration: 4 };
+  const timeout = (reason, afterHeaders = false) => {
+    const observe = observePreviewRequest('frame', target);
+    const init = { signal: new AbortController().signal };
+    if (reason) {
+      const clear = waitForFrameHeaders(init, record => {
+        if (reason === 'advance') return true;
+        record?.(reason);
+        return false;
+      });
+      t.mock.timers.tick(1000);
+      t.mock.timers.tick(250);
+      clear();
+    }
+    const lastError = new DOMException('private', 'TimeoutError');
+    observe(lastError, afterHeaders, init.signal);
+    onHealth({ delivered: false, lastError });
+  };
+  const start = session.deliveryStats();
+  timeout('same-picture');
+  timeout('not-queued');
+  timeout('changed-owner');
+  timeout('link-not-warm');
+  timeout(); // No early check was available.
+  timeout('same-picture', true);
+  timeout('advance');
+  onHealth({ delivered: false, lastError: { name: 'TimeoutError', waitReason: 'same-picture' } });
+  const stats = session.deliveryStats();
+  const reasons = s => [s.samePictureTimeouts, s.noQueuedPictureTimeouts, s.changedOwnerTimeouts, s.linkNotWarmTimeouts, s.ineligibleTimeouts];
+  assert.deepEqual(reasons(start), [0, 0, 0, 0, 0]);
+  assert.deepEqual(reasons(stats), [1, 1, 1, 1, 1]);
+  assert.deepEqual([stats.missed, stats.timeouts, stats.frameTimeouts, stats.afterHeaders, stats.newerFrameTimeouts],
+    [8, 8, 7, 1, 1]);
+  assert.doesNotMatch(JSON.stringify(stats), /private|waitReason|same-picture|#111111/);
+  await session.stop();
+});
+
 test('frame counters separate long replies, unanswered requests, timeouts and HTTP errors without recording payloads', async () => {
   const { session, streams, clock } = setup();
   await session.start(['#111111']);
@@ -143,7 +186,9 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
   onHealth({ delivered: true });
   assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
     slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200],
-    frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 0, interruptedReplies: 0, sequenceRecoveries: 0 });
+    frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 0,
+    samePictureTimeouts: 0, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0, linkNotWarmTimeouts: 0, ineligibleTimeouts: 0,
+    interruptedReplies: 0, sequenceRecoveries: 0 });
   assert.equal(before.accepted, 1);
   assert.deepEqual(before.recentGaps, []);
   await session.stop();

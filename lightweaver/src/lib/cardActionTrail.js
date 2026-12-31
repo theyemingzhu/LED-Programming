@@ -48,6 +48,7 @@ const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInt
 const counterKeys = ['accepted', 'missed', 'timeouts', 'httpErrors', 'gaps'];
 const gapKeys = ['slowSends', 'lateStarts'];
 const frameTimeoutKeys = ['frameTimeouts', 'afterHeaders', 'withStatus', 'withPermission'];
+const waitKeys = ['samePictureTimeouts', 'noQueuedPictureTimeouts', 'changedOwnerTimeouts', 'linkNotWarmTimeouts', 'ineligibleTimeouts'];
 const isPause = reason => reason === 'frame-wait' || reason === 'renderer-wait';
 const bounded = n => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000;
 function timerDetails(reason, ms, counts, pauseCount) {
@@ -71,8 +72,17 @@ function timerDetails(reason, ms, counts, pauseCount) {
     && frameTimeoutKeys.every(key => bounded(counts[key]) && counts[key] <= counts.frameTimeouts)) {
     keys.push(...frameTimeoutKeys);
     uncertain += counts.frameTimeouts;
-    if (bounded(counts.newerFrameTimeouts) && counts.newerFrameTimeouts > 0
-      && counts.newerFrameTimeouts <= counts.frameTimeouts - counts.afterHeaders) keys.push('newerFrameTimeouts');
+    const beforeHeaders = counts.frameTimeouts - counts.afterHeaders;
+    const early = counts.newerFrameTimeouts === undefined ? 0 : counts.newerFrameTimeouts;
+    if (bounded(early) && early <= beforeHeaders) {
+      if (early) keys.push('newerFrameTimeouts');
+      // A full wait can contribute at most one reason. Older receipts
+      // carry none. Never infer a reason from the number of timeouts.
+      if (waitKeys.every(key => bounded(counts[key]))) {
+        const observed = waitKeys.reduce((sum, key) => sum + counts[key], 0);
+        if (observed > 0 && observed <= beforeHeaders - early) keys.push(...waitKeys);
+      }
+    }
   }
   if (bounded(counts.sequenceRecoveries) && counts.sequenceRecoveries > 0
     && counts.sequenceRecoveries <= Math.min(uncertain, counts.accepted)) keys.push('sequenceRecoveries');
@@ -82,8 +92,9 @@ function timerDetails(reason, ms, counts, pauseCount) {
 
 export function frameCountDelta(start, end) {
   if (!start || !end) return undefined;
-  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', 'interruptedReplies', 'sequenceRecoveries']
-    .filter(key => Number.isSafeInteger(start[key]) && Number.isSafeInteger(end[key]));
+  const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', ...waitKeys,
+    'interruptedReplies', 'sequenceRecoveries']
+    .filter(key => Number.isSafeInteger(start[key]) && start[key] >= 0 && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   // An earlier edit may have had a longer gap. If the new interval is
   // incomplete, omit its maximum instead of reporting a partial value.
@@ -110,11 +121,20 @@ export function frameCountText(counts) {
     counts.longestGapMs && 'Longest gap ' + seconds(counts.longestGapMs)].filter(Boolean).join(' · ');
 }
 
-export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts }) {
+export function frameTimeoutText({ frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts,
+  samePictureTimeouts, noQueuedPictureTimeouts, changedOwnerTimeouts, linkNotWarmTimeouts, ineligibleTimeouts }) {
+  const checks = [
+    samePictureTimeouts && samePictureTimeouts + (samePictureTimeouts === 1 ? ' unchanged picture' : ' unchanged pictures'),
+    noQueuedPictureTimeouts && noQueuedPictureTimeouts + ' with no picture queued',
+    changedOwnerTimeouts && changedOwnerTimeouts + ' with a changed source or control',
+    linkNotWarmTimeouts && linkNotWarmTimeouts + ' while waiting for four quick replies',
+    ineligibleTimeouts && ineligibleTimeouts + ' needing the full wait',
+  ].filter(Boolean);
   return [frameTimeouts + (frameTimeouts === 1 ? ' frame timeout' : ' frame timeouts'),
     afterHeaders + ' after headers', withStatus + ' overlapped a status check',
     withPermission + ' overlapped a permission request',
     newerFrameTimeouts && newerFrameTimeouts + ' timed out early with a newer picture ready',
+    checks.length && 'At the last check before timeout · ' + checks.join(' · '),
   ].filter(Boolean).join(' · ');
 }
 const layoutStages = {
