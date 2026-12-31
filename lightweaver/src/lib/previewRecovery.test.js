@@ -11,6 +11,45 @@ const frameDeadline = options => frameBudget(options).waitMs;
 const plasma = { deadlineMs: 500, dialect: 'modern', animatedPreview: true,
   sources: [getPatternById('plasma').code], descriptors: [['plasma', 0]] };
 
+test('Patterns reports the local stop reason without displaying worker text or guessing attachment', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const recovery = createPreviewRecovery(), owner = {}, other = {};
+  const frame = { owner, currentOwner: owner, hidden: false };
+  const timeout = (startup, attached, request = plasma) => {
+    let error;
+    const budget = frameBudget(request);
+    if (startup) budget.startupMs = 3000;
+    startFrameDeadline(budget, reason => { error = reason; }, null, () => attached);
+    t.mock.timers.tick(3000);
+    return error;
+  };
+  const lead = 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser. ';
+  const unknown = 'Pattern preview stopped: rendering failed.';
+  const start = timeout(true, true), pixels = timeout(false, true);
+  assert.equal(recovery.stopMessage(1, start, frame), lead + 'Startup timeout (renderer attached).');
+  assert.equal(recovery.stopMessage(1, pixels, frame), lead + 'Frame timeout (renderer attached).');
+  assert.equal(recovery.stopMessage(1, timeout(true, false), frame), lead + 'Startup timeout.');
+  assert.equal(recovery.stopMessage(1, timeout(false, false), frame), lead + 'Frame timeout.');
+  assert.equal(recovery.stopMessage(1, timeout(false, true, { ...plasma, sources: ['private program'] }), frame),
+    lead + 'Frame timeout.');
+  const late = { ...frame, delayed: true };
+  for (let i = 0; i < 2; i++) assert.equal(recovery.fresh(1, late), false);
+  assert.throws(() => recovery.fresh(1, late), error => {
+    assert.equal(recovery.stopMessage(1, error, frame), 'Pattern preview stopped: The preview could not keep up. Three late replies.');
+    return true;
+  });
+  for (const message of [start.message, pixels.message, 'The preview could not keep up.', 'private name, URL, source or deadline']) {
+    const forged = Object.assign(new Error(message), { attached: true, kind: 'startup', owner: other });
+    assert.equal(recovery.stopMessage(1, forged, frame), unknown);
+  }
+  recovery.painted(1, owner, { patternId: 'plasma' });
+  for (const changed of [{ ...frame, currentOwner: other }, { owner: other, currentOwner: other }]) {
+    assert.equal(recovery.stopMessage(1, pixels, changed), lead + 'Frame timeout (renderer attached). Preview session changed.');
+  }
+  assert.equal(recovery.stopMessage(1, null, { owner }), unknown);
+  assert.equal(recovery.stopMessage(2, null, { owner: other, currentOwner: other }), unknown);
+});
+
 for (const startup of [true, false]) {
   test(`a stale Aurora ${startup ? 'startup' : 'pixel'} deadline cannot stop the first sample after connection settles`, async t => {
     t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });

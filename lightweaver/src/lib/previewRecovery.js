@@ -37,10 +37,17 @@ const DEADLINE_TURNS = 10;
 // Worker-supplied errors can have any message. Only the page's timer can
 // establish an attached preview timeout.
 const attachedTimeouts = new WeakMap();
+const localStops = new WeakMap();
+function previewError(kind, message) {
+  const error = new Error(message);
+  localStops.set(error, kind);
+  return error;
+}
+
 export function startFrameDeadline({ waitMs, extraWindow, startupMs, sourceIds }, onExpired, onWaiting, attached) {
   if (startupMs !== undefined) {
     const timer = setTimeout(() => {
-      const error = new Error('Pattern isolation startup deadline.');
+      const error = previewError('startup', 'Pattern isolation startup deadline.');
       // Both animated previews and the first unlit Layout still carry
       // verified source IDs. Only animation gets an extra execution window.
       if (startupMs === 3000 && sourceIds && attached()) attachedTimeouts.set(error, sourceIds);
@@ -56,7 +63,7 @@ export function startFrameDeadline({ waitMs, extraWindow, startupMs, sourceIds }
     const stillAttached = sourceIds && attached();
     if (extraWindow && stillAttached && turns < 2 * DEADLINE_TURNS) return;
     clearInterval(timer);
-    const error = new Error('Pattern execution deadline exceeded.');
+    const error = previewError('frame', 'Pattern execution deadline exceeded.');
     if (stillAttached) attachedTimeouts.set(error, sourceIds);
     onExpired(error);
   }, waitMs / DEADLINE_TURNS);
@@ -147,6 +154,20 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   }
   return {
     readyToSample,
+    stopMessage(generation, error, { owner, currentOwner = owner } = {}) {
+      // A worker can repeat a timeout message or include private source.
+      // Describe only events the page observed, including a changed owner.
+      const kind = localStops.get(error);
+      let detail = 'rendering failed.';
+      if (kind === 'startup' || kind === 'frame') {
+        const phase = kind === 'startup' ? 'Startup' : 'Frame';
+        const attached = attachedTimeouts.has(error) ? ' (renderer attached)' : '';
+        detail = `isolated rendering took too long or is unavailable in this browser. ${phase} timeout${attached}.`;
+      } else if (kind === 'late') detail = 'The preview could not keep up. Three late replies.';
+      const changed = owner && (owner !== currentOwner
+        || (paintedGeneration === generation && paintedOwner && owner !== paintedOwner));
+      return `Pattern preview stopped: ${detail}${changed ? ' Preview session changed.' : ''}`;
+    },
     rendererFor(generation, service, owner) {
       if (coldOwner && coldOwner !== owner) {
         coldOwner = fixedGeneration = fixed = null;
@@ -179,7 +200,7 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
           return false;
         }
       } else recentDelays.length = 0;
-      if (consecutive) throw new Error('The preview could not keep up.');
+      if (consecutive) throw previewError('late', 'The preview could not keep up.');
       return false;
     },
     painted(generation, owner, look) {

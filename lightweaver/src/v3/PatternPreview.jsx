@@ -764,14 +764,13 @@ export function PatternPreview({
             if (!alive || generation !== generationRef.current) return;
             // A timed-out worker is already gone. Sample at the next eligible
             // tick, keeping the waiting state until a fresh frame paints.
-            if (recovery.takeRetry(generation, error, look, {
+            const context = {
               owner: p.previewOwner, currentOwner: propsRef.current.previewOwner,
               hidden: document.hidden || visibility !== visibleAtRequest,
-            })) return;
+            };
+            if (recovery.takeRetry(generation, error, look, context)) return;
             failedGeneration = generation;
-            setPreviewError(error?.message?.includes('deadline')
-              ? 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser.'
-              : `Pattern preview stopped: ${String(error?.message || 'rendering failed').slice(0, 160)}`);
+            setPreviewError(recovery.stopMessage(generation, error, context));
           }).finally(() => { busy = false; });
         }
       }
