@@ -12,6 +12,7 @@ import { recallRipple } from './placeRipple.js';
 import * as session from './placeSession.js';
 import { groupControlLine, groupLookReport, playingAfter, pieceLookLine } from './placePlaying.js';
 import { groupControlSummary } from './placeController.js';
+import { livePatternBlocksMood } from './placeLivePatterns.js';
 import { resumeOf } from './pieceResume.js';
 
 const LOOKS = {
@@ -291,6 +292,33 @@ test('a stock request cannot reinterpret custom IDs or labels, a solo or a share
   assert.deepEqual(lookChoices(installed).map(c => c.name), ['Custom']);
   assert.equal(controlBody(installed[1], { kind: 'look', name: 'Custom' }).patternId, 'other');
   assert.ok(!r.calls.some(call => call.pathname === '/api/firmware-info'));
+});
+
+test('a reported live pattern still blocks saving a mood after a shared installed look hides the live choices', async () => {
+  const room = liveRoom();
+  for (const card of room.cards) card.patterns.patterns[0].label = 'Fire';
+  const [first] = room.cards;
+  first.patterns.currentId = first.status.currentPatternId = first.status.currentLookId = 'aurora';
+  const pieces = await room.read();
+  assert.deepEqual(lookChoices(pieces).map(choice => choice.name), ['Fire']);
+  assert.ok(!room.calls.some(call => call.pathname === '/api/firmware-info'));
+  assert.equal(pieces[0].liveGroup, undefined);
+  assert.equal(pieces.some(livePatternBlocksMood), true);
+  assert.equal(pieces.slice(1).some(livePatternBlocksMood), false);
+});
+
+test('a mood needs the exact installed ID for a group live pattern, even with an incomplete discovery', () => {
+  const piece = { reachable: true, liveGroup: { choices: [] }, looks: [] };
+  for (const id of ['aurora', 'fire', 'ocean', 'plasma', 'ripple', 'warm-fade']) {
+    const current = { ...piece, currentLookId: id };
+    assert.equal(livePatternBlocksMood(current), true, id);
+    assert.equal(livePatternBlocksMood({ ...current, looks: [{ id: id.toUpperCase(), name: id }] }), true);
+    assert.equal(livePatternBlocksMood({ ...current, looks: [{ id, name: 'Custom' }] }), false);
+    assert.equal(livePatternBlocksMood({ ...current, reachable: false }), false);
+  }
+  for (const currentLookId of ['', 'custom', 'Aurora', 'constructor', '__proto__', null]) {
+    assert.equal(livePatternBlocksMood({ ...piece, currentLookId }), false);
+  }
 });
 
 test('after five overlapping names only Warm Fade remains, with explicit support and no ID or name collision', async () => {
@@ -587,6 +615,7 @@ test('verified built-ins use exact per-card control and remain live after a fres
   assert.equal(groupLookReport(read).playing, 'Aurora');
   assert.equal(pieceLookLine(read[0]), 'Aurora · Live only');
   assert.equal(resumeOf(read[0]), null);
+  assert.equal(read.some(livePatternBlocksMood), true);
   const remembered = { all: { look: 'Custom', brightness: 0.3 }, own: {} };
   assert.equal(playingAfter(remembered, { who: 'all', pieces: read }), remembered);
   assert.equal(groupLookReport([{ ...read[0], stream: 'Live stream' }, read[1]]).playing, null);

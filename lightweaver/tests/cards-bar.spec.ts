@@ -10,6 +10,7 @@ import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjec
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { openCarryGroup } from './harness/carryGroup';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
 import { isLoopbackHost, isPrivateHost, physicalCardAllowed } from './harness/networkGuard';
@@ -1535,6 +1536,103 @@ test('All can play a verified built-in pattern with no common saved look', async
   await page.screenshot({ path: info.outputPath('live-built-in.png') });
 });
 
+for (const fault of ['lost reply', 'new boot', 'different look'] as const) {
+  test(`a group keeps its verified memory after a delayed read with a ${fault}`, async ({ page }) => {
+    if (physicalCardAllowed) throw Error('Practice cards only');
+    const { panel, cards, fixture, place, artworks } = await openCarryGroup(page);
+    const looks = panel.getByTestId('wall-looks');
+    const record = (index: number) => fixture.ownerSets.get(artworks[index].id);
+    await looks.getByRole('button', { name: 'Aurora' }).click();
+    for (const i of [0, 1]) await expect.poll(() => record(i)?.set.resume?.look).toBe('aurora');
+    const trusted = structuredClone(fixture.placePlaying.get(place.id));
+    expect(trusted.all.look).toBe('Aurora');
+    const right = structuredClone(record(1));
+
+    const other = cards[1];
+    let reads = 0;
+    await page.route('**/api/zones', route => {
+      const host = new URL(route.request().url()).hostname;
+      if (host === 'lw-0123456789b1.local' || host === '192.168.1.31') {
+        reads++;
+        if (fault === 'lost reply') return route.abort();
+      }
+      return route.fallback();
+    });
+    // Both cards accept the command. Only the later read for the library
+    // is affected. It must not replace an earlier verified restore point.
+    await looks.getByRole('button', { name: 'Ocean' }).click();
+    await expect(looks.getByRole('button', { name: 'Ocean' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+    expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
+    expect(reads).toBe(0);
+    if (fault === 'new boot') other.state.bootId += '-again';
+    if (fault === 'different look') Object.assign(other.state, { currentId: 'ember', currentIndex: 0 });
+    // The verified partner is saved after the group's memory decision.
+    await expect.poll(() => record(0)?.set.resume?.look, { timeout: 15000 }).toBe('ocean');
+    expect(reads).toBeGreaterThan(0);
+    expect(fixture.placePlaying.get(place.id)).toEqual(trusted);
+    expect(record(1)).toEqual(right);
+    for (const card of cards) expect(card.requests.filter(r => r.method === 'POST'
+      && r.path === '/api/control' && (r.body as any)?.brightness !== undefined)).toEqual([]);
+    expect(fixture.linkSaves).toEqual([]);
+  });
+}
+
+test('All refuses a live-only mood after Look again when the cards share a saved look', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { cards, library } = await studio(page, baseURL!, { linked: true, installedTogether: true, durablePair: true });
+  const pair = [cards.tree, cards.mandala];
+  const starts = pair.map(card => card.requests.length);
+  // An installed look may use a built-in ID. Matching names on both cards
+  // mean All offers the saved look instead of the live pattern buttons.
+  for (const [i, card] of pair.entries()) {
+    const id = i ? 'ring-dusk' : 'aurora';
+    Object.assign(card.state, { currentIndex: 0, currentId: id, playlistPlaying: false, patterns: [{ id, label: 'Dusk' }] });
+  }
+  await page.getByTestId('topbar-brand').click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+  await projects.getByRole('button', { name: 'All together' }).click();
+  const panel = page.getByTestId('place-panel');
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found', { timeout: 15_000 });
+  await panel.getByTestId('place-chooser').getByRole('radio', { name: 'All', exact: true }).click();
+  const dusk = panel.getByTestId('wall-looks').getByRole('button', { name: 'Dusk', exact: true });
+  await expect(dusk).toHaveAttribute('aria-pressed', 'true');
+  const saveMood = async (name: string) => {
+    await panel.getByRole('button', { name: 'Save as mood' }).click();
+    await panel.getByLabel('Mood name').fill(name);
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  };
+  await saveMood('Evening');
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Evening is saved.');
+  const saved = structuredClone([...library.scenes.values()]);
+  expect(saved).toHaveLength(1);
+  expect(saved[0].payload.pieces.map(piece => piece.lookId).sort()).toEqual(['aurora', 'ring-dusk']);
+
+  // Another controller selects compiled Fire on just one card, leaving
+  // its installed list untouched. Studio learns this only from Look again.
+  Object.assign(cards.mandala.state, { currentIndex: -1, currentId: 'fire' });
+  const refresh = pair.map(card => card.requests.length);
+  const before = library.requestLog.length;
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(dusk).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  for (const [i, card] of pair.entries()) {
+    expect(card.requests.slice(refresh[i]).some(r => r.method === 'GET' && r.path === '/api/patterns')).toBe(true);
+  }
+  await expect(panel.getByTestId('wall-live-patterns')).toHaveCount(0);
+  await saveMood('Bonfire');
+  const warning = panel.getByTestId('place-sentence');
+  await expect(warning).toHaveText('Built-in patterns are live only. Choose a saved look before saving a mood.');
+  await expect(warning).toBeVisible();
+  expect(library.requestLog.slice(before).filter(line => /^(POST|PUT|DELETE) \/places\/[^/]+\/scenes/.test(line))).toEqual([]);
+  expect([...library.scenes.values()]).toEqual(saved);
+  for (const [i, card] of pair.entries()) {
+    expect(card.requests.slice(starts[i]).filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(card.frames).toHaveLength(0);
+  }
+});
+
 test('All keeps built-ins out of an incomplete set of saved looks', async ({ page, baseURL }) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
   const { cards } = await studio(page, baseURL!, { linked: true, installedTogether: true, durablePair: true });
@@ -2161,6 +2259,55 @@ test('a change still waiting is never stored on its card after that card was era
   await page.waitForTimeout(2000);
   expect(frames(), 'and its lights are left alone').toBe(sent);
   expect(cards.mandala.requests.filter((request: any) => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
+});
+
+test('Control remembers failed inactive tab lookups before the first reading without granting control', async ({ page, baseURL }, info) => {
+  const { cards } = await studio(page, baseURL!, { linked: true, installedTogether: true, spiritJoining: true });
+  const other = tab(page, MANDALA_CARD);
+  const panel = page.getByTestId('controller-panel');
+  const row = (id: string) => panel.locator(`[data-testid="controller-row"][data-card-id="${id}"]`);
+  const read = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(other.locator('.ct-main')).toHaveAttribute('aria-label', /Still joining Wi-Fi/);
+  await page.getByTestId('controller-menu').click();
+  await expect(row(TREE_CARD)).toBeVisible();
+  await expect(row(MANDALA_CARD)).toHaveCount(0);
+  cards.mandala.goOffline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'off');
+  await expect(row(MANDALA_CARD)).toHaveCount(0);
+  cards.mandala.state.wifiHandoffGeneration = 0;
+  cards.mandala.goOnline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'on');
+  const early = row(MANDALA_CARD).getByTestId('before-first-status');
+  await expect(early).toContainText(/Before first reading · 1 failed lookup · Wi-Fi pending × [1-9]/);
+  await expect(row(TREE_CARD).getByTestId('before-first-status')).toHaveCount(0);
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-stale', 'false');
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-owned', 'false');
+  await early.scrollIntoViewIfNeeded();
+  await expect(early).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('control-first-lookup.png') });
+  cards.mandala.goOffline();
+  await read();
+  await expect(row(MANDALA_CARD)).toHaveAttribute('data-stale', 'true');
+  await expect(early).toContainText('1 failed lookup');
+  cards.mandala.goOnline();
+  await read();
+  await expect(other).toHaveAttribute('data-dot', 'on');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+  await projects.getByRole('button', { name: 'All together' }).click();
+  const list = page.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  const returned = list.locator(`[data-card-id="${MANDALA_CARD}"]`);
+  await expect(returned.getByTestId('before-first-status')).toContainText('1 failed lookup');
+  await expect(returned.getByTestId('status-samples')).toContainText('1 missed lookup');
+  await returned.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('group-first-lookup.png') });
+  expect(cards.mandala.requests.filter(r => r.method === 'POST')).toEqual([]);
+  expect(configWrites(cards.tree)).toEqual([]);
 });
 
 test('a late alternate-card poll cannot replace a newer offline answer or hide recovery', async ({ page, baseURL }) => {

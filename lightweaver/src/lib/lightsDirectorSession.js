@@ -1,4 +1,5 @@
 import { createCardFrameStream } from './cardFrameStream.js';
+import { createFrameCountSnapshot } from './cardActionTrail.js';
 import { frameTimeoutDetails, interruptedFrameReply } from './previewRequestTiming.js';
 import { watchEditorStream } from './cardController.js';
 import { getActiveCardTransportAuthority } from './cardTransport.js';
@@ -65,6 +66,8 @@ export function createLeanLightsSession({
   let slowSends = 0, lateStarts = 0;
   let timeoutGaps = 0, timeoutSinceDelivery = false, interruptedReplies = 0, sequenceRecoveries = 0;
   let frameTimeouts = 0, afterHeaders = 0, withStatus = 0, withPermission = 0, newerFrameTimeouts = 0;
+  const snapshotCounts = createFrameCountSnapshot();
+  let frameTimeoutsAtDelivery = 0, frameTimeoutIntervals = 0;
   const waits = { samePictureTimeouts: 0, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0,
     linkNotWarmTimeouts: 0, ineligibleTimeouts: 0 };
   let recentGaps = Object.freeze([]);
@@ -160,6 +163,10 @@ export function createLeanLightsSession({
       return;
     }
     if (health?.delivered === true && !health.truncated) {
+      // Only a confirmed delivery ends an interval, even a short one.
+      // Exclude startup failures before the first confirmed frame.
+      if (acceptedFrames && frameTimeouts > frameTimeoutsAtDelivery) frameTimeoutIntervals++;
+      frameTimeoutsAtDelivery = frameTimeouts;
       acceptedFrames++;
       if (health.sequenceRecovered) sequenceRecoveries++;
       delivered = true;
@@ -309,8 +316,11 @@ export function createLeanLightsSession({
     },
     // Only counters and recent gap durations. No frames or error details.
     deliveryStats() {
-      return { accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
-        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, ...waits, interruptedReplies, sequenceRecoveries };
+      const complete = acceptedFrames > 0 && frameTimeouts === frameTimeoutsAtDelivery;
+      return snapshotCounts({
+        accepted: acceptedFrames, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, timeoutGaps, recentGaps,
+        frameTimeouts, afterHeaders, withStatus, withPermission, newerFrameTimeouts, ...waits, interruptedReplies, sequenceRecoveries,
+      }, complete ? frameTimeoutIntervals : null);
     },
     status() {
       return { state, active: state === 'live', delivered, error: lastError, restored, stalledMs, otherWindow };

@@ -85,3 +85,11 @@ export async function checkLivePatterns(pieces, readInfo) {
 export function activeLivePattern(piece) {
   return piece?.liveGroup?.choices.find(choice => choice.livePatternId === piece.currentLookId);
 }
+
+// A fresh read can omit live choices while the card still reports a built-in.
+// Only an exact installed ID takes precedence and can be restored by a mood.
+export function livePatternBlocksMood(piece) {
+  const id = piece?.currentLookId;
+  return piece?.reachable === true && typeof id === 'string' && Object.hasOwn(names, id)
+    && !piece.looks?.some(look => look.id === id);
+}

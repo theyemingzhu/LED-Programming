@@ -4,7 +4,7 @@ import { beginControllerTest, cardControlBinding, controllerForCommand, controll
   holdConfigCommand, requestCardControl, observeCardController, setCardControllerTest } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
-import { pieceFromReads } from './placeSession.js';
+import { findPiece, pieceFromReads, readCardTab } from './placeSession.js';
 
 const sky = 'lw-40402bad4f7c';
 const spirit = 'lw-283e4e8fee68';
@@ -128,6 +128,99 @@ test('the same lost connection counts once, even with several miss reports and a
   assert.equal(readings().count, 2);
   assert.equal(room.canControl(target), false);
   assert.deepEqual(room.sent, []);
+});
+
+test('a failed first tab lookup stays distinct from verified readings and later misses', async () => {
+  const room = bench();
+  const art = { id: 'wall', cardId: spirit };
+  const found = { [spirit]: ['fixture.local', 'other.local'] };
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push([new URL(url).pathname, init.method || 'GET']);
+    throw new Error('unavailable');
+  };
+  const { piece } = await readCardTab(art, { found, fetchImpl });
+  room.sight(piece);
+  room.sight(piece);
+  assert.equal(room.hasRows(), false);
+  assert.equal(room.version(), 0);
+  assert.equal(room.lookup(spirit), undefined);
+  assert.deepEqual(calls, [['/api/status', 'GET'], ['/api/status', 'GET']]);
+  room.advance(30000);
+  room.select(link(status(sky)));
+  const readings = id => room.rows().find(row => row.id === id).readings;
+  assert.equal(readings(sky).beforeFirst, undefined);
+  const other = { ...status(spirit), host: 'fixture.local', reachable: true };
+  room.sight(other);
+  const beforeFirst = { notFound: 1, wrongCard: 0, wifiPending: 0 };
+  assert.deepEqual(readings(spirit), { count: 1, spanMs: 0, longestMs: 0, missed: 0, bootChanges: 0, reconnects: 0, beforeFirst });
+  assert.equal(room.rows().find(row => row.id === spirit).stale, false);
+  room.sight(piece);
+  assert.equal(readings(spirit).missed, 0, 'the original result cannot also count as a later miss');
+  readings(spirit).beforeFirst.notFound = 99;
+  room.advance(500);
+  room.sight((await readCardTab(art, { found, fetchImpl })).piece);
+  assert.equal(room.rows().find(row => row.id === spirit).stale, true);
+  room.advance(500);
+  room.sight({ ...other });
+  assert.deepEqual(readings(spirit), { count: 2, spanMs: 1000, longestMs: 1000, missed: 1, bootChanges: 0, reconnects: 0, beforeFirst });
+  assert.equal(room.canControl(link(status(spirit))), false);
+  assert.deepEqual(room.sent, []);
+  room.close();
+});
+
+test('a valid alternative address and a fresh tab start without a failed first reading', async () => {
+  const room = bench();
+  const art = { id: 'wall', cardId: sky };
+  const fetchImpl = async url => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'missing.local') throw new Error('unavailable');
+    return { ok: true, json: async () => pathname === '/api/status' ? status(sky) : {} };
+  };
+  const read = async hosts => (await readCardTab(art, { fetchImpl, found: { [sky]: hosts } })).piece;
+  room.sight(await read(['missing.local']));
+  assert.equal(room.hasRows(), false);
+  room.close();
+  const fresh = bench();
+  fresh.sight(await read(['missing.local', 'fixture.local']));
+  const [row] = fresh.rows();
+  assert.equal(row.readings.count, 1);
+  assert.equal(row.readings.missed, 0);
+  assert.equal(row.readings.beforeFirst, undefined);
+  assert.equal(row.stale, false);
+  assert.deepEqual(fresh.sent, []);
+  fresh.close();
+});
+
+test('early lookups count only attempted rounds and keep wrong-card and pending Wi-Fi separate', async () => {
+  const room = bench();
+  const art = { id: 'wall', cardId: spirit };
+  const found = { [spirit]: ['fixture.local'] };
+  let answer = status(sky);
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push([new URL(url).pathname, init.method || 'GET']);
+    return { ok: true, json: async () => answer };
+  };
+  room.sight((await readCardTab(art, { fetchImpl })).piece);
+  room.sight(await findPiece(art, { fetchImpl }));
+  room.sight({ cardId: spirit, reachable: false, reason: 'assignment-changed' });
+  assert.deepEqual(calls, []);
+  room.sight((await readCardTab(art, { found, fetchImpl })).piece);
+  answer = status(spirit, { wifi: { transitionPending: true } });
+  room.sight(await findPiece(art, { found, fetchImpl }));
+  assert.equal(room.hasRows(), false);
+  assert.deepEqual(calls, ['/api/status', '/api/status', '/api/patterns', '/api/zones'].map(path => [path, 'GET']));
+  room.select(link(status(spirit)));
+  const [row] = room.rows();
+  assert.deepEqual(row.readings.beforeFirst, { notFound: 0, wrongCard: 1, wifiPending: 1 });
+  assert.equal(row.readings.missed, 0);
+  assert.equal(row.readings.count, 1);
+  assert.equal(row.owned, false);
+  assert.equal(row.stale, false);
+  assert.doesNotMatch(JSON.stringify(room.rows()), /fixture\.local|40402bad4f7c/);
+  assert.deepEqual(room.sent, []);
+  room.close();
 });
 
 test('control details retain gaps, failed lookups and boot changes per card after a return without counting the same status twice', () => {

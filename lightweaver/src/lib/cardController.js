@@ -143,6 +143,9 @@ export function createCardController({
   // Plain observations never pair a card or give a transport permission to
   // send. They are kept apart from the verified command targets above.
   const seen = new Map();
+  // A failed lookup is not a sighting. Hold only bounded diagnostics until
+  // that exact ID supplies a valid status through the ordinary checks.
+  const awaitingFirst = new Map();
   let revision = 0;
   let retired = false;
   let selected = '';
@@ -327,7 +330,8 @@ export function createCardController({
       ? /^boot-([0-9a-f]{8})-[0-9a-f]{12}$/i.exec(target.bootId)?.[1].toUpperCase() : undefined;
     const build = status.buildNumber ?? status.firmwareBuild;
     const at = now();
-    const samples = prior?.samples || createCardStatusSamples();
+    const samples = prior?.samples || awaitingFirst.get(target.id) || createCardStatusSamples();
+    awaitingFirst.delete(target.id);
     if (!commandReply) samples.record(status, at);
     seen.set(target.id, { id: target.id, key: target.key, host: target.host, bootId: target.bootId, localOnly: target.localOnly,
       samples,
@@ -348,6 +352,12 @@ export function createCardController({
   function sight(piece) {
     const prior = seen.get(piece?.cardId);
     if (piece?.reachable !== true) {
+      if (!prior && piece?.lookupAttempted === true && piece.reachable === false && ID.test(piece.cardId)) {
+        const samples = awaitingFirst.get(piece.cardId) || createCardStatusSamples();
+        samples.missed(piece);
+        awaitingFirst.set(piece.cardId, samples);
+        if (awaitingFirst.size > 64) awaitingFirst.delete(awaitingFirst.keys().next().value);
+      }
       if (prior && (prior.samples.missed(piece) || !prior.missed)) {
         prior.missed = true;
         notify();
@@ -1258,6 +1268,7 @@ export function createCardController({
     }
     entries.clear();
     seen.clear();
+    awaitingFirst.clear();
     listeners.clear();
   }
   const lookup = id => {

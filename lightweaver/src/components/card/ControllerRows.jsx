@@ -29,6 +29,18 @@ function duration(ms, round) {
   return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's';
 }
 
+function BeforeFirstStatus({ counts }) {
+  if (!counts) return null;
+  return (
+    <div data-testid="before-first-status">
+      Before first reading
+      {counts.notFound > 0 && ' · ' + counts.notFound + (counts.notFound === 1 ? ' failed lookup' : ' failed lookups')}
+      {counts.wrongCard > 0 && ' · ID mismatch × ' + counts.wrongCard}
+      {counts.wifiPending > 0 && ' · Wi-Fi pending × ' + counts.wifiPending}
+    </div>
+  );
+}
+
 function StatusSamples({ readings }) {
   if (!readings) return null;
   const { count, spanMs, longestMs, missed, bootChanges, reconnects, output } = readings;
@@ -94,6 +106,7 @@ export function ControllerRow({ row, name, selected = false, disabled = false, k
       {children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>}
       <div>{row.stale ? 'Stale · Last reply ' : row.transport + ' · Checked '}{age(row.ageMs)}
         {row.localOnly && !selected ? ' · This browser only' : ''}{row.busy ? ' · Save or test in progress' : ''}</div>
+      <BeforeFirstStatus counts={row.readings?.beforeFirst} />
       {onControl && <StatusSamples readings={row.readings} />}
       {message && <div role="status">{message}</div>}
     </div>

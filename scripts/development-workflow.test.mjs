@@ -73,6 +73,8 @@ for (const [name, file, title] of [
   ['history', 'comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit'],
   ['cable', 'first-card-usb', 'a delayed Wi-Fi return leaves the other remembered card’s authorized USB port closed'],
   ['boot', 'card-home-crash', 'Recent check separates this boot from an older crash without taking control'],
+  ['misses', 'cards-bar', 'Control remembers failed inactive tab lookups before the first reading without granting control'],
+  ['mood', 'cards-bar', 'All refuses a live-only mood after Look again when the cards share a saved look'],
 ]) test('quick ' + name + ' selects only its regression in a shared spec', async () => {
   const [job] = resolveDevelopmentSteps('quick', [name]);
   const spec = 'tests/' + file + '.spec.ts';
@@ -81,6 +83,23 @@ for (const [name, file, title] of [
   assert.equal(grep, title);
   const source = await readFile(new URL('lightweaver/' + spec, repoRoot), 'utf8');
   assert.equal(source.split(title).length - 1, 1);
+});
+
+test('quick memory selects the lost reply once and leaves other delayed faults to the full suite', () => {
+  const [job] = resolveDevelopmentSteps('quick', ['memory']);
+  assert.deepEqual(job.args.filter(arg => arg.endsWith('.spec.ts')), ['tests/cards-bar.spec.ts']);
+  const filter = new RegExp(job.args[job.args.indexOf('--grep') + 1]);
+  assert.deepEqual(['lost reply', 'new boot', 'different look'].filter(fault =>
+    filter.test('a group keeps its verified memory after a delayed read with a ' + fault)), ['lost reply']);
+});
+
+test('quick refresh runs the Patterns readback case once and leaves Layout to the full suite', () => {
+  const [job] = resolveDevelopmentSteps('quick', ['refresh']);
+  assert.deepEqual(job.args.filter(arg => arg.endsWith('.spec.ts')), ['tests/comp-follow-recovery.spec.ts']);
+  const filter = new RegExp(job.args[job.args.indexOf('--grep') + 1]);
+  const title = ' defers a Studio update through the quiet save and its editable readback';
+  assert.ok(filter.test('Patterns' + title));
+  assert.ok(!filter.test('Layout' + title));
 });
 
 test('the local release runs each unfiltered desktop spec once', async () => {
