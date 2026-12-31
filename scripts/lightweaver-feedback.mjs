@@ -40,6 +40,10 @@ export const quickCases = new Map([
     'Open a clean viewer during a pending edit. Follow the editor into Patterns and verify one write from that editor.']],
   ['lookup', ['cards-bar', 'a Guest can check an exact ID while the default Wi-Fi name is waiting', /cardFind|CardConnectionCenter|connectPanelSearch/i,
     'Hold the default name lookup open. Check the typed card first and reject a late answer from the other one.']],
+  ['misses', ['cards-bar', 'Control remembers failed inactive tab lookups before the first reading without granting control', /(?:^|[/\\])(?:cardStatusSamples(?:\.test)?\.js|ControllerRows\.jsx)$/,
+    'Miss a lookup before the first verified reply. Check that the right card shows the earlier failure separately and no window takes control.']],
+  ['refresh', ['comp-follow-recovery', 'Patterns defers a Studio update through the quiet save and its editable readback', /(?:^|[/\\])(?:studioUpdate\.ts|one-studio\.spec\.ts)$/,
+    'Offer a newer Studio while Patterns counts down. Hold the final read of the editable copy and verify one save before the refresh.']],
   ['preview', ['layout-cold-preview', 'a restored paused 12-light Layout survives its first slow picture', /previewRecovery|patternFrameIsolation|layoutFrameOwner|layout-cold-preview/i,
     'Delay the first picture on a paused piece. Reopen it and check it stays paused without taking control.']],
   ['opening', ['pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry', /(?:^|[/\\])(?:useIsolatedLayoutFrame|layoutOpeningRestore)(?:\.test)?\.js$/,
@@ -150,7 +154,7 @@ export function chooseCheck(rows, changed = []) {
   const matched = new Set();
   for (const file of changed) {
     // Prefer an exact filename over broad Layout or Controller matches on that file only.
-    const focused = ['opening', 'replies', 'history'].find(key => quickCases.get(key)[2].test(file));
+    const focused = ['opening', 'replies', 'history', 'misses'].find(key => quickCases.get(key)[2].test(file));
     if (focused) matched.add(focused);
     else {
       for (const [key, [, , re]] of quickCases) if (re.test(file)) matched.add(key);

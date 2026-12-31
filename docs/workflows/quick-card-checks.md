@@ -62,9 +62,11 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `popup` | A separate card window asks Studio to edit | The tracked window opens the correct project. The same suite checks unrelated windows and mismatched copies. |
 | `guest` | A Guest opens the other piece’s offline copy and switches back | Patterns, both autosaves and both local library entries keep their own names, light counts and card identity after reload. |
 | `lookup` | The default name is slow to answer | Entering an ID works immediately. A late reply cannot select another card. |
+| `misses` | A card appears to have answered on the first try after a failed lookup | Check an inactive card. After its first verified reading, Control shows the earlier failure separately. Nobody takes control. |
+| `refresh` | An update interrupts an automatic save | Offer an update while Patterns counts down. Hold the editable copy after the save. Expect one write and one refresh after verification. The full suite also covers Layout. |
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
 | `opening` | Layout loads in a hidden tab and asks for Retry | Keep the tab hidden past the startup deadline. The renderer starts once when the tab becomes visible and draws all 553 lights without Retry. |
-| `replies` | A second preview reply times out after one gets through | Drop two replies with one confirmation between them. Recent check shows one early timeout and one full wait while the link still needs four quick replies. Aurora saves once. |
+| `replies` | A second preview reply times out after one gets through | Drop two replies with one confirmation between them. Recent check and its copied text must say a frame was confirmed between the timeouts. Expect one early timeout, one full wait and one Aurora save. |
 | `history` | Ctrl+Z stops working after Check colors and closing Control | Leave focus on the Control button for two seconds. Expect no frames or saves. Undo should resume Ocean and save once on the same card without changing wiring. |
 | `mixed` | Forge and Ocean stop during playback | Withhold two replies from the attached renderer. A fresh picture must resume. A third immediate stall must stop with the cause shown. |
 | `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |

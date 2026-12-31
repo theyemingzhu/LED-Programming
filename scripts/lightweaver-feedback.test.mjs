@@ -94,6 +94,21 @@ test('remembered cable and current boot suggestions stay separate from existing 
   assert.equal(chooseCheck([record('boot', 4, 'failed')], [cable]), 'boot');
 });
 
+test('first reading and release update each select a separate check without displacing related checks', () => {
+  const samples = 'lightweaver/src/lib/cardStatusSamples.js';
+  const update = 'lightweaver/tests/harness/studioUpdate.ts';
+  for (const [path, key] of [
+    [samples, 'misses'], ['lightweaver/src/lib/cardStatusSamples.test.js', 'misses'],
+    ['lightweaver/src/components/card/ControllerRows.jsx', 'misses'],
+    [update, 'refresh'], ['lightweaver/tests/one-studio.spec.ts', 'refresh'],
+    ['lightweaver/src/lib/cardFind.js', 'lookup'], ['lightweaver/src/lib/keepOnPiece.js', 'revision'],
+    ['lightweaver/src/components/card/ControllerMenu.jsx', 'history'],
+  ]) assert.equal(chooseCheck([], [path]), key, path);
+  assert.equal(chooseCheck([], [samples, update]), 'parallel');
+  assert.equal(chooseCheck([record('misses', 1, 'failed')], [update]), 'misses');
+  assert.equal(chooseCheck([record('refresh', 1, 'failed')], [samples]), 'refresh');
+});
+
 test('Undo history stays distinct in the report and unresolved attempts still take priority', () => {
   const rows = [record('history', 1, 'failed'), record('history', 2)];
   const changed = ['lightweaver/src/lib/previewRequestTiming.js'];
