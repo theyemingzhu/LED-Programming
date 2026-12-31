@@ -12,6 +12,8 @@ const titles = {
 
 function summary(event) {
   const outcome = event.step === 'ok' && event.code === 'preview-only' ? 'preview only'
+    : event.kind === 'switch' && event.step === 'draft'
+      ? event.code === 'mismatch' ? 'editing a separate draft' : 'editing a draft · match unverified'
     : event.step === 'ok' && event.code === 'opened' && event.kind === 'restore' ? 'project opened'
     : event.step === 'ok' && event.code === 'opened' && ['usb', 'install'].includes(event.kind) ? 'card identified'
     : event.step === 'ok' ? 'confirmed' : event.step === 'start' ? 'started' : event.step;

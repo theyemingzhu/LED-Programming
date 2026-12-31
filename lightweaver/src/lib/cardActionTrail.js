@@ -10,6 +10,9 @@ const editScreen = kind => kind === 'layout-edit' ? 'layout' : kind === 'pattern
 const canTimeEdit = kind => Boolean(editScreen(kind));
 const steps = values('open port identity startup return wifi project selected sent accepted verified preview stored erase verify upload checking reply storing waiting timer layout');
 const outcomes = values('ok failed blocked cancelled');
+// The requested card opened, but the editor retained a separate design.
+// This is a normal switch result and must not displace an earlier issue.
+const validOutcome = (kind, step) => outcomes.has(step) || (kind === 'switch' && step === 'draft');
 // Closed vocabulary for both Recent check and its copy. Never persist the
 // runtime scope, source, arbitrary status strings or transport errors.
 const saveReasons = {
@@ -185,7 +188,7 @@ function restore(events) {
   return events.slice(-LIMIT).flatMap(event => {
     if (!event || !number(event.at) || event.at > 8640000000000000 || !number(event.elapsed)
       || !number(event.click) || !kinds.has(event.kind)
-      || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
+      || !(event.step === 'start' || steps.has(event.step) || validOutcome(event.kind, event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
     const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts, event.pauseCount) : {};
     const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
@@ -291,7 +294,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
-    if (!action || !outcomes.has(outcome)) return;
+    if (!action || !validOutcome(action.kind, outcome)) return;
     pending.delete(id);
     const details = allowed(context, windowId);
     if (pattern?.id === id && (outcome !== 'ok' || details.code !== 'frame-accepted')) pattern = null;

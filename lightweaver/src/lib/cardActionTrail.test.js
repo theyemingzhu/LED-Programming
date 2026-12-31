@@ -515,6 +515,24 @@ test('bounded history, quota errors, clear and late callbacks cannot disturb the
   assert.equal(t.read().persistent, false);
 });
 
+test('a separate draft survives reload without hiding a previous issue or exposing the design', () => {
+  const b = bench(), t = b.trail;
+  t.finish(t.begin('switch'), 'failed', { code: 'mismatch' });
+  const previous = t.read();
+  const id = t.begin('switch', { cardId: 'private-card' });
+  t.finish(id, 'draft', { code: 'unverified', projectId: 'private-layout', name: 'Private drawing' });
+  const next = b.load().read();
+  assert.deepEqual(next.firstIssue, previous.firstIssue);
+  assert.deepEqual(next.frozen, previous.frozen);
+  assert.equal(next.recent.at(-1).step, 'draft');
+  assert.match(formatCardActionTrail(next), /switch · draft .*unverified/);
+  assert.doesNotMatch(b.raw() + formatCardActionTrail(next), /private/i);
+  const usb = t.begin('usb');
+  t.finish(usb, 'draft');
+  t.finish(usb, 'failed', { code: 'no-port' });
+  assert.equal(t.read().recent.at(-1).step, 'failed');
+});
+
 test('a reply from a new boot never inherits the old project or revision', () => {
   const { trail: t } = bench();
   const before = { cardId: 'lw-123456789abc', bootId: 'before', projectId: 'old', revision: 9 };

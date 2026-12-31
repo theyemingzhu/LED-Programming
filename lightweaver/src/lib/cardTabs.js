@@ -106,6 +106,17 @@ export function checkedCardTab(press, tab, link, now = performance.now()) {
     && answer.projectId === tab.record.projectId ? 'switch' : 'menu';
 }
 
+// In-memory comparison only. A newer connection, boot or installation
+// must not supply the result for the tab that was just opened.
+export function switchTargetKey(link) {
+  const status = link?.readiness;
+  if (!status?.cardId || status.cardId !== link.card?.id || !status.bootId
+    || link.validatedBootId !== status.bootId || link.requiresStableRevalidation
+    || !['connected-direct', 'connected-bridge'].includes(link.state)) return '';
+  return JSON.stringify([link.operationGeneration, link.disconnectGeneration, status.cardId, status.bootId,
+    status.projectId, status.projectRevision, status.projectFingerprint, status.projectHead]);
+}
+
 /**
  * Which card holds the open layout, or ''. What a card says it plays comes
  * first; what Studio remembers counts only for a card that says nothing.

@@ -10,7 +10,8 @@ import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
 import { checkingJoinedPieceId, subscribePieceSetup } from '../../lib/pieceSetup.js';
-import { cardTabWidth, checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
+import { cardTabWidth, checkedCardTab, fitCardTabs, switchTargetKey, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
+import { useProject } from '../../state/ProjectContext.jsx';
 import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -152,6 +153,7 @@ export function CardTabs({
   const [width, setWidth] = useState(Infinity);
   const menuId = useId();
   const { openPiece, newLayout } = useFoundCard();
+  const { readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
   const [switchingId, setSwitchingId] = useState('');
   const [waiting, setWaiting] = useState(null);
   const [notice, setNotice] = useState('');
@@ -234,18 +236,50 @@ export function CardTabs({
   const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
     && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
   const canWait = tab => tab.firstCheck && actions.manage && connected && !switchingCard && edited?.id !== tab.id;
+  // The press closure still describes the previous editor. Settle the
+  // diagnostic from the committed session without delaying the switch.
+  const reporting = useRef(null);
+  const [opened, setOpened] = useState(null);
+  const cancelReport = useCallback(() => {
+    if (reporting.current) finishCardAction(reporting.current, 'cancelled', { code: 'superseded' });
+    reporting.current = null;
+  }, []);
+  useLayoutEffect(() => cancelReport, [cancelReport]);
+  const beginSwitch = tab => {
+    cancelReport();
+    reporting.current = beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+    return reporting.current;
+  };
+  useEffect(() => {
+    if (!opened || reporting.current !== opened.actionId) return;
+    const current = opened.target === switchTargetKey(getCardLinkState()) && isProjectLifecycleMarkerCurrent(opened.marker);
+    const ready = opened.target === switchTargetKey(link) && session.observation.freshness === 'current';
+    const matches = ready && session.capabilities.draftEdit;
+    // An exact layout can acquire its reverified installation in the
+    // shell's first effect. Allow that commit once, even without a poll.
+    if (current && !matches && !opened.checked) {
+      setOpened({ ...opened, checked: true });
+      return;
+    }
+    reporting.current = null;
+    if (!current || !ready) finishCardAction(opened.actionId, 'cancelled', { code: 'superseded' });
+    else finishCardAction(opened.actionId, matches ? 'ok' : 'draft', {
+      ...opened.details, code: matches ? 'opened' : session.draft.relationship === 'differs' ? 'mismatch' : 'unverified',
+    });
+    setOpened(null);
+  }, [opened, link, session, isProjectLifecycleMarkerCurrent]);
   const press = async (tab, waitingId) => {
     if (switchingId) return;
     const choice = canWait(tab) && waitForCardTab(tab, getCardLinkState());
     if (choice) {
       close(false);
-      const actionId = beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+      const actionId = beginSwitch(tab);
       noteCardAction(actionId, 'waiting', { cardId: tab.id });
       setWaiting({ ...choice, actionId });
       return;
     }
     if (!switches(tab)) { openMenu(tab); return; }
-    const actionId = waitingId ?? beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+    const actionId = waitingId ?? beginSwitch(tab);
     close(false);
     setSwitchingId(tab.id);
     let failure = '';
@@ -253,10 +287,11 @@ export function CardTabs({
       const result = await openPiece(tab.record, { preferInstalled: true });
       const now = getCardLinkState();
       const reading = now.readiness;
-      if (result?.ok && now.card?.id === tab.id && reading?.cardId === tab.id && reading.bootId
-        && reading.bootId === now.validatedBootId && !now.requiresStableRevalidation) {
-        finishCardAction(actionId, 'ok', { code: 'opened', bootId: reading.bootId, projectId: reading.projectId,
-          revision: reading.projectRevision, transport: now.transport });
+      const target = switchTargetKey(now);
+      if (result?.ok && reporting.current === actionId && now.card?.id === tab.id && target) {
+        const { generation, editedRevision } = readProjectLifecycle();
+        setOpened({ actionId, target, marker: { generation, revision: editedRevision },
+          details: { bootId: reading.bootId, projectId: reading.projectId, revision: reading.projectRevision, transport: now.transport } });
       } else if (result?.ok || result?.reason === 'cancelled') {
         finishCardAction(actionId, 'cancelled', { code: 'superseded' });
       } else finishCardAction(actionId, 'failed', { code: result?.reason === 'card-project-mismatch' ? 'mismatch' : 'unavailable' });

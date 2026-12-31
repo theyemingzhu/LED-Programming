@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as trail from './cardActionTrail.js';
 import * as editor from './editorTrail.js';
+import * as bar from './cardTabs.js';
+import { deriveCardSessionView } from './cardSessionView.js';
 import { sendToAll } from './placeSession.js';
 import { releaseCardControl } from './cardController.js';
 
@@ -78,31 +80,129 @@ test('only a deliberate release is recorded, preserving a real controller refusa
   assert.deepEqual(recent().map(e => [e.kind, e.step]), [['release', 'start'], ['release', 'blocked']]);
 });
 
-test('a switch waits for the actual opened target, never copying the last card into the reply', async () => {
+function switchPress() {
   const src = read('../components/card/CardTabs.jsx');
-  const press = src.slice(src.indexOf('const press = async'), src.indexOf('// The next gesture owns'));
-  let reply;
+  const press = src.slice(src.indexOf('const canWait = tab'), src.indexOf('// The next gesture owns'));
+  let reply, pending, cleanup, check, markerCurrent = true;
   const tab = { id: 'lw-111111111111', piece: 'Private name', record: {} };
   const live = { card: { id: tab.id }, state: 'connected-direct', validatedBootId: 'new-boot', transport: 'direct',
-    readiness: { cardId: tab.id, bootId: 'new-boot', projectId: 'sample-project', projectRevision: 7 } };
+    readiness: { cardId: tab.id, bootId: 'new-boot', projectId: 'sample-project', projectRevision: 7,
+      knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true, runtimePhase: 'ready',
+      projectFingerprint: 'a'.repeat(32), projectHead: 'b'.repeat(64) } };
+  const open = { id: live.readiness.projectId, revision: 7, fingerprint: live.readiness.projectFingerprint };
+  const action = { current: null };
   const deps = {
-    ...trail, switchingId: '', canWait: () => false, switches: () => true, close() {}, setSwitchingId() {},
+    ...trail, ...bar, link: live, switchingId: '', switches: () => true, close() {}, setSwitchingId() {},
     openPiece: () => new Promise(resolve => { reply = resolve; }), getCardLinkState: () => live,
+    useCallback: fn => fn, useRef: () => action, useState: () => [pending, value => { pending = value; }],
+    useLayoutEffect: effect => { cleanup = effect(); }, useEffect: effect => { check = effect; },
+    readProjectLifecycle: () => ({ generation: 3, editedRevision: 0 }), isProjectLifecycleMarkerCurrent: () => markerCurrent,
     look() {}, openCard() {}, setNotice() {},
   };
-  const click = Function(...Object.keys(deps), press + '\nreturn press;')(...Object.values(deps));
-  const pending = click(tab);
+  const render = Function(...Object.keys(deps), 'session', press + '\nreturn press;');
+  const commit = (project = open) => {
+    const click = render(...Object.values(deps), deriveCardSessionView({ link: live, project }));
+    check?.();
+    return () => click(tab);
+  };
+  const click = commit({ id: 'previous' });
+  return { click, live, open, commit, reply: value => reply(value), unmount: () => cleanup?.(),
+    replace: () => { markerCurrent = false; } };
+}
+
+test('a switch waits for the actual opened target, never copying the last card into the reply', async () => {
+  const { click, reply, commit } = switchPress();
+  const pending = click();
   assert.equal(recent()[0]?.kind, 'switch');
   assert.ok(!recent().some(e => e.step === 'ok'));
   reply({ ok: true });
   await pending;
+  commit();
   assert.equal(recent().at(-1).code, 'opened');
   assert.equal(recent().at(-1).revision, 7);
-  const rejected = click(tab);
+  const rejected = click();
   reply({ ok: false, reason: 'card-project-mismatch', message: 'Private message' });
   await rejected;
   assert.equal(recent().at(-1).step, 'failed');
   assert.doesNotMatch(JSON.stringify(recent()), /Private|sample-project/);
+});
+
+test('a connected switch to a different same-ID shared draft does not confirm the installation', async () => {
+  const { click, reply, commit, open } = switchPress();
+  const pending = click();
+  reply({ ok: true });
+  await pending;
+  const draft = { ...open, fingerprint: 'c'.repeat(32), name: 'Private comp' };
+  commit(draft);
+  commit(draft);
+  assert.deepEqual(recent().map(e => [e.step, e.code]), [['start', undefined], ['draft', 'mismatch']]);
+  assert.match(trail.formatCardActionTrail(), /switch · draft .*mismatch/);
+  assert.doesNotMatch(trail.formatCardActionTrail(), /Private|sample-project|new-boot/);
+});
+
+test('an unverified switch settles without polling, while a partial verified on the next render counts as opened', async () => {
+  for (const verified of [true, false]) {
+    trail.clearCardActionTrail();
+    const { click, reply, commit, live, open } = switchPress();
+    const pending = click();
+    reply({ ok: true });
+    await pending;
+    const partial = { id: open.id, origin: { kind: 'card-partial', cardId: live.card.id } };
+    commit(partial);
+    assert.equal(recent().length, 1);
+    commit(verified ? { ...partial, ...open } : partial);
+    assert.deepEqual(recent().map(e => e.step), ['start', verified ? 'ok' : 'draft']);
+    assert.equal(recent().at(-1).code, verified ? 'opened' : 'unverified');
+    commit(open);
+    assert.equal(recent().length, 2);
+  }
+});
+
+test('an unmount, changed foreground or newer selection cancels exactly the outstanding switch', async () => {
+  for (const change of [
+    t => t.unmount(), t => t.replace(),
+    t => { t.live.validatedBootId = t.live.readiness.bootId = 'again'; },
+    t => { t.live.card.id = t.live.readiness.cardId = 'other'; },
+    t => { t.live.readiness.projectFingerprint = 'c'.repeat(32); },
+    t => { t.live.readiness.projectRevision++; },
+    t => { t.live.operationGeneration = 2; },
+    t => { t.live.requiresStableRevalidation = true; },
+  ]) {
+    trail.clearCardActionTrail();
+    const trip = switchPress();
+    const pending = trip.click();
+    trip.reply({ ok: true });
+    await pending;
+    change(trip);
+    trip.commit();
+    trip.commit();
+    assert.deepEqual(recent().map(e => e.step), ['start', 'cancelled'], String(change));
+  }
+  for (const next of ['unmount', 'cancel', 'another click']) {
+    trail.clearCardActionTrail();
+    const t = switchPress();
+    const first = t.click();
+    if (next === 'unmount') t.unmount();
+    t.reply(next === 'cancel' ? { ok: false, reason: 'cancelled' } : { ok: true });
+    await first;
+    if (next === 'another click') {
+      const second = t.commit({ id: t.open.id })();
+      t.reply({ ok: true });
+      await second;
+    }
+    t.commit();
+    assert.deepEqual(recent().map(e => e.step), next === 'another click'
+      ? ['start', 'cancelled', 'start', 'ok'] : ['start', 'cancelled'], next);
+  }
+});
+
+test('Recent check describes the draft without claiming confirmation', () => {
+  const source = read('../components/card/CardActionTrail.jsx');
+  const summary = Function('saveReasonText', 'layoutSummary', source.slice(source.indexOf('const titles ='), source.indexOf('const durationLabel'))
+    + 'return summary;')(trail.saveReasonText, trail.layoutSummary);
+  const label = code => summary({ click: 2, kind: 'switch', step: 'draft', elapsed: 12, code });
+  assert.match(label('mismatch'), /Card switch · editing a separate draft/);
+  assert.match(label('unverified'), /editing a draft · match unverified/);
 });
 
 test('a group click distinguishes two commands, an actual reply and a lost reply verified by readback', async () => {
