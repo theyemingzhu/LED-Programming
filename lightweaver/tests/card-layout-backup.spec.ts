@@ -71,6 +71,39 @@ test('Card Home opens the stored layout once before reconstructing straight stri
   expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
 });
 
+for (const mode of ['hidden', 'prerender'] as const) {
+  test('a ' + mode + ' opening waits for visibility before asking for the card layout', async ({ page }) => {
+    const { card, backup } = curvedLayout();
+    Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500 });
+    await page.addInitScript(mode => {
+      if (window !== top) return;
+      Object.defineProperties(document, {
+        hidden: { configurable: true, value: true },
+        visibilityState: { configurable: true, value: 'hidden' },
+        prerendering: { configurable: true, value: mode === 'prerender' },
+      });
+    }, mode);
+    await openStudioOn(page, card);
+    await expect.poll(() => card.requests.some(r => r.path === '/api/status')).toBe(true);
+    // A project permission on 3500 replaces the other window's permission.
+    // Stay hidden past the ordinary 1.5 s pickup retry, even on a new boot.
+    await page.waitForTimeout(1800);
+    const visits = () => card.requests.filter(r => r.method === 'POST' || r.path.startsWith('/api/projects/'));
+    expect(visits().map(r => r.path)).toEqual([]);
+    await page.evaluate(() => {
+      for (const key of ['hidden', 'visibilityState', 'prerendering']) Reflect.deleteProperty(document, key);
+      document.dispatchEvent(new Event('prerenderingchange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const loaded = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
+    await expect.poll(loaded, { timeout: 12000 }).toMatchObject({
+      id: backup.id, name: backup.name, origin: { kind: 'card-partial' },
+    });
+    expect(visits().map(r => r.path)).toEqual(['/api/owner/capability', '/api/projects/list', '/api/projects/read']);
+    expect(card.frames).toHaveLength(0);
+  });
+}
+
 test('Card Home shows one opening message while reading the project without a sign-in step', async ({ page }) => {
   const { card, backup } = curvedLayout();
   const pins = [15, 17, 18, 21];
