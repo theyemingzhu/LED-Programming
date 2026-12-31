@@ -1904,5 +1904,5 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
-  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled || switchingCard, Boolean(saveDeadline))}</>;
+  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled || Boolean(layoutWait) || switchingCard, Boolean(saveDeadline))}</>;
 }

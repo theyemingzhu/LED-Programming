@@ -109,6 +109,32 @@ test('Card Home identifies a preview wait without disclosing window or unknown s
   assert.equal(deferredLayoutNotice(report('other-window', 'pattern', { patch: { projectHead: '' } })), '');
 });
 
+test('Card Home hides idle starter settings through a preview wait and pickup, keeping hardware operations mounted', t => {
+  const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../v3/lw-card.jsx', import.meta.url), 'utf8');
+  const showFacts = new Function('openingInstalled', 'hardwareActionState',
+    'return ' + card.match(/\{(\(!openingInstalled .*?\)) && <CardFacts/)[1]);
+  const deps = { installedHome: true, keepProjectForCardControls: () => false,
+    artworkReadOnly: false, deferPassiveLayoutRead, deferredLayoutNotice, switchingCard: false, saveDeadline: null };
+  const render = new Function(...Object.keys(deps), 'cardLink', 'session', 'untouchedStarter', 'pickupFinished', 'renderHomePanels',
+    setup.slice(setup.indexOf('  const autoPickupTarget ='), setup.indexOf('  useEffect(', setup.indexOf('  const openingInstalled =')))
+    + 'return ' + setup.match(/\{(renderHomePanels\?\.\([^}]+\))\}/)[1]);
+  const facts = (link, { untouched = true, status = 'idle', finished = '', ready = true } = {}) =>
+    render(...Object.values(deps), link, { capabilities: { installedControl: ready }, draft: { relationship: 'none' },
+      installation: { fingerprint: FP_A }, identity: link.readiness }, untouched, finished, pending => showFacts(pending, { status }));
+  const report = streamReports(t);
+  assert.equal(facts(report('', '', { patch: { projectHead: '' } })), true, 'nothing to wait for or open');
+  const active = report('writer', 'pattern');
+  assert.equal(facts(active), false);
+  assert.equal(facts(active, { status: 'loading' }), true);
+  assert.equal(facts(active, { untouched: false }), true);
+  assert.equal(facts(active, { ready: false }), true);
+  assert.equal(facts(report()), false, 'first clear still waits');
+  const stopped = report();
+  assert.equal(facts(stopped), false, 'ordinary pickup is now opening');
+  assert.equal(facts(stopped, { finished: stopped.card.id + ':' + stopped.validatedBootId }), true);
+});
+
 test('a visible viewer waits through the other editor’s screen change, then reads the same head once', async t => {
   const report = streamReports(t);
   const p = passivePickup(t, { initial: report('writer', 'pattern'), misses: 0 });
