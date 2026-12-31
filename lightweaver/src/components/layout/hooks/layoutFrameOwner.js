@@ -124,7 +124,17 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
       if (identity !== nextIdentity) { identity = nextIdentity; reset(); }
       queued = true; drain();
     },
-    retry() { if (!disposed && latest) { reset(); queued = true; drain(); } },
+    retry(target, visibility) {
+      if (disposed || !latest) return;
+      if (target) {
+        // A manual retry belongs to the current visible canvas, even if
+        // the failed request began before a tab switch.
+        const request = { ...latest, visibility };
+        if (!stopped || identity !== target || !isPreviewCurrent?.(target, request)) return;
+        latest = request;
+      }
+      reset(); queued = true; drain();
+    },
     dispose() { disposed = true; generation += 1; service?.dispose(); service = null; latest = null; queued = false; },
   };
 }

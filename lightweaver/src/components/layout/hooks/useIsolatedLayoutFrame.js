@@ -95,6 +95,11 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
   const requestRef = useRef(null);
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
+  const resumeOpening = useCallback(() => {
+    if (opening.pending !== identityRef.current || document.hidden || coveredRef.current?.()) return;
+    opening.pending = null;
+    requestRef.current();
+  }, [opening]);
   useEffect(() => {
     setWaiting(false);
     const owner = createLayoutFrameOwner({
@@ -120,14 +125,11 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
           opening.current = current;
           opening.pending = current;
         } else opening.current = false;
-      } else if (opening.pending === current) {
-        opening.pending = null;
-        requestRef.current();
-      }
+      } else resumeOpening();
     };
     document.addEventListener('visibilitychange', changed);
     return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
-  }, [store, opening]);
+  }, [store, opening, resumeOpening]);
   // The provider's placeholder is never a picture of the restored project.
   requestRef.current = () => inputs && ownerRef.current?.request(
     { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current, visibility: visibility.current }, identity,
@@ -137,13 +139,17 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
     if (!identity.openingStill) opening.current = false;
     // Chrome can prepare the page before navigation commits. Start the
     // first isolated job, with its own full deadline, only on activation.
-    if (!playing && !lit && document.hidden && (identity.openingStill || opening.pending)) {
+    if (!playing && !lit && (document.hidden || coveredRef.current?.()) && (identity.openingStill || opening.pending)) {
       opening.pending = identity;
       return;
     }
     opening.pending = null;
     requestRef.current();
   }, [identity, opening, playing, lit]);
+  // LayoutScreen re-renders when Timeline acquires or releases its picture.
+  // An unlit canvas has no clock tick to request a deferred opening.
+  const coveredStill = !playing && !lit && Boolean(covered?.());
+  useEffect(() => { if (!coveredStill) resumeOpening(); }, [coveredStill, resumeOpening]);
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;
@@ -163,6 +169,6 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null, pr
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
   }, [playing]);
-  const retry = useCallback(() => ownerRef.current?.retry(), []);
+  const retry = useCallback(() => ownerRef.current?.retry(identity, visibility.current), [identity]);
   return { store, error: error || (waiting ? { waiting: true } : null), retry };
 }
