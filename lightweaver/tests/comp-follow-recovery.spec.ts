@@ -236,6 +236,8 @@ test('another profile opening Studio during a named preview does not take the ca
     const waiting = viewer.getByTestId('card-layout-waiting');
     await expect(waiting).toHaveText('Another Studio window is sending from Patterns. The saved layout check is waiting.');
     await expect(viewer.locator('body')).not.toContainText("isn't in your library");
+    await expect(viewer.getByTestId('setup-identity-row')).toContainText('708 on GPIO 15, GPIO 16, GPIO 17, GPIO 18');
+    await expect(viewer.getByTestId('fact-outputs')).toHaveCount(0, { timeout: 3_000 });
     await expect(viewer.getByText('Open installed project', { exact: true })).toBeEnabled();
     await expect(viewer.getByTestId('installed-control-open')).toBeEnabled();
     const writer = card.httpLeaseLog.at(-1)?.windowId;
