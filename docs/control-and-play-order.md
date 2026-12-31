@@ -113,7 +113,7 @@ If **Last reply is out of date** appears, wait for a fresh reading before compar
 
 An unconfirmed picture leaves delivery uncertain. **Before a reply** means Studio received no response headers. **Unreadable reply** means a response arrived but its contents could not be read as JSON. Older records may have only the count. Keep gaps between status readings separate from missed requests and from a stop in the lights.
 
-If **Save countdown restarted** appears, check the whole timeline for that selection. A previous save can finish its layout backup while a new look is playing. Studio checks the new saved copy and starts a fresh countdown. **Final preview** covers the last interval only. **Earlier preview** lists separate evidence from before the restart when Studio can match it to the same selection and connection. Treat unavailable counts as unknown. A clean final interval alone cannot establish that every frame arrived.
+If **Save countdown restarted** appears, check the whole timeline for that selection. A previous save can finish its layout backup while a new look is playing. Studio checks the new saved copy and starts a fresh countdown. **Final preview** covers the last interval only. **Earlier preview** lists separate evidence from before the restart when Studio can match it to the same selection and connection. **Between previews** shows measured misses or long gaps after the earlier check ended and through the first confirmation in the next one. Treat unavailable counts as unknown. A clean final interval alone cannot establish that every frame arrived.
 
 ## Save and recovery boundaries
 
