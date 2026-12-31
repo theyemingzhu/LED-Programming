@@ -139,6 +139,20 @@ async function reloadIntoStudio(page: Page, url: string, update: boolean) {
   }), { times: 1 });
   await page.goto(url);
   await expect(page).toHaveTitle('Previous document');
+  // A trace normally records a second Playwright request for every Vite
+  // module. On a cold HTTPS run those 1,000+ copies can exhaust the entire
+  // connection deadline before Studio runs. Read just the development scripts
+  // once from this checkout. Keep every document and API call on its route.
+  const base = new URL(testBaseURL);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) || base.protocol !== 'http:') throw Error('Local preview required');
+  await page.route(url => url.origin === STUDIO_ORIGIN && /^\/(?:src|node_modules)\//.test(url.pathname), async route => {
+    const request = route.request();
+    if (request.method() !== 'GET' || request.resourceType() !== 'script') return route.fallback();
+    const { pathname, search } = new URL(request.url());
+    const response = await fetch(base.origin + pathname + search, { redirect: 'error' });
+    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    await route.fulfill({ status: response.status, contentType, body: Buffer.from(await response.arrayBuffer()) });
+  });
   if (update) {
     const to = currentStudioMarker().sourceRevision;
     const from = (to[0] === '0' ? '1' : '0') + to.slice(1);
