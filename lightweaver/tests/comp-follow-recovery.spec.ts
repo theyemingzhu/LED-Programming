@@ -233,12 +233,17 @@ test('another profile opening Studio during a named preview does not take the ca
     await viewer.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(viewer.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_ID, { timeout: 15_000 });
     await expect.poll(() => screens.has('pattern'), { timeout: 15_000 }).toBe(true);
+    const waiting = viewer.getByTestId('card-layout-waiting');
+    await expect(waiting).toHaveText('Another Studio window is sending from Patterns. The saved layout check is waiting.');
+    await expect(viewer.getByTestId('card-project-link-line')).not.toContainText("isn't in your library");
+    await expect(viewer.getByTestId('installed-control-open')).toBeEnabled();
     const writer = card.httpLeaseLog.at(-1)?.windowId;
     expect(writer).toBeTruthy();
     await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
     await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
     await follows();
     await expect.poll(() => screens.has('layout'), { timeout: 30_000 }).toBe(true);
+    await expect(waiting).toHaveText('Another Studio window is sending from Layout. The saved layout check is waiting.');
     expect(card.httpLeaseLog.at(-1)).toMatchObject({ windowId: writer, screen: 'layout' });
     const frames = card.frames.length;
     await expect.poll(() => card.frames.length).toBeGreaterThan(frames);
