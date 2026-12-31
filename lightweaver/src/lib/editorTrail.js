@@ -26,15 +26,15 @@ export function beginEditorSave(link, screen, automatic) {
   return beginCardAction('save', { ...actionTarget(link), screen, code: automatic ? 'quiet-save' : 'manual-save' });
 }
 
-export function storedByCard(id, cardId, config, bootId) {
+export function storedByCard(id, cardId, config, bootId, projectGeneration) {
   const receipt = { cardId, projectId: config.projectId || config.piece?.id, revision: config.projectRevision, bootId };
   noteCardAction(id, 'verified', receipt);
-  return finishCardAction(id, 'ok', { ...receipt, code: 'stored', projectFingerprint: config.projectFingerprint });
+  return finishCardAction(id, 'ok', { ...receipt, code: 'stored', projectFingerprint: config.projectFingerprint, projectGeneration });
 }
 
 // A background read can establish which installation is open, but only
 // the writer's own readback establishes whether it verified its copy.
-export function manualLayoutIssue(link, projectId, installation) {
+export function manualLayoutIssue(link, projectId, installation, projectGeneration) {
   const status = link?.readiness;
   const expected = link?.expectedCard?.id || link?.expectedCard?.cardId;
   if (!installation?.verified || !status?.cardId || !status.bootId || !status.projectFingerprint || !projectId
@@ -42,7 +42,7 @@ export function manualLayoutIssue(link, projectId, installation) {
     || link.card?.id !== status.cardId || link.validatedBootId !== status.bootId || status.projectId !== projectId
     || installation.cardId !== status.cardId || installation.projectRevision !== status.projectRevision
     || installation.projectFingerprint !== status.projectFingerprint) return '';
-  return layoutIssueFor(status);
+  return layoutIssueFor(status, projectGeneration);
 }
 
 // Only an actual rendered frame from this press may settle its preview.

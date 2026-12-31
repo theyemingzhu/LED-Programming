@@ -32,7 +32,7 @@ export function reviewCardOutputs(session, task) {
 }
 
 // A presentation of existing evidence, never a new transport or write gate.
-export function deriveCardSessionView({ link = {}, project = null, lifecycle = null, status = null, projectLifecycle = null } = {}) {
+export function deriveCardSessionView({ link = {}, project = null, lifecycle = null, status = null, projectLifecycle = null, layoutIssue = '' } = {}) {
   const life = lifecycle || deriveCardLifecycle({ link, project });
   const r = link.readiness || {};
   const current = ['connected-direct', 'connected-bridge'].includes(link.state)
@@ -88,6 +88,14 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
   const title = r.projectName || (sameInstallation && (freshStatus.projectName || freshStatus.piece?.name));
   const reportedTitle = typeof title === 'string' ? title.trim() : '';
   const namesDiffer = reportedTitle && project?.name && reportedTitle !== project.name;
+  // The installed fingerprint proves playback. Only a separate readback
+  // verifies the editable layout saved by this window.
+  const layoutNotice = layoutIssue && installedControl && r.identityValid !== false && installationState === 'installed'
+    && relationship === 'matches' && !partial && !namesDiffer
+    ? layoutIssue === 'full'
+      ? 'Playback matches. The offline backup did not fit on the card. Keep the original project.'
+      : 'Playback matches. Keep the original project until the layout is verified.'
+    : '';
   const verifiedPlayback = current && r.identityValid !== false
     && (!r.cardId || !link.card?.id || r.cardId === link.card.id);
   const summaryCode = life.state === 'wrong-card' ? 'WRONG_CARD' : !current ? (freshness === 'stale' ? 'DISCONNECTED' : 'CHECKING')
@@ -104,10 +112,11 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     checks: { count: 'unknown', colour: 'unknown', direction: 'unknown', source: 'No card-bound physical confirmation reported' },
     capabilities: { installedControl, draftEdit: installedControl && relationship === 'matches', projectReadback: current },
     summaryCode,
+    ...(layoutNotice ? { layoutNotice } : {}),
     primaryAction: installedControl ? 'Control installed project' : life.label,
     differenceCopy: untouchedStarter || !current ? '' : relationship === 'matches'
       ? namesDiffer ? 'The project names differ.'
-        : partial ? 'Playback matches. This copy lacks the original artwork.' : 'Studio and the card match.'
+        : partial ? 'Playback matches. This copy lacks the original artwork.' : layoutNotice || 'Studio and the card match.'
       : relationship === 'differs'
       ? changedDomains.includes('wiring') ? 'The light counts in Studio and on the card differ.' : 'The project in Studio differs from the one on the card.'
       : 'Studio can’t confirm that these copies match.',

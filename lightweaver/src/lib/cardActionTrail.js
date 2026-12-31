@@ -345,7 +345,9 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
   // stays in this closure, never in the persisted or displayed history.
   let lastStoredClick = 0;
   let failedLayout = null;
-  function layoutIssueFor(status) {
+  function layoutIssueFor(status, projectGeneration) {
+    if (projectGeneration !== undefined && (!Number.isSafeInteger(projectGeneration)
+      || projectGeneration < 0 || failedLayout?.projectGeneration !== projectGeneration)) return '';
     return failedLayout && failedLayout.cardId === status.cardId && failedLayout.bootId === status.bootId
       && failedLayout.projectId === status.projectId && failedLayout.revision === status.projectRevision
       && failedLayout.projectFingerprint === status.projectFingerprint ? failedLayout.layoutResult : '';
@@ -451,7 +453,8 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
           : ['head-conflict', 'full-project', 'different-project'].includes(result?.reason) ? 'protected'
           : 'unconfirmed';
         if (action.click === lastStoredClick && screen === 'card' && base.code === 'manual-save' && layoutResult !== 'verified') {
-          failedLayout = { cardId: context.cardId, bootId: context.bootId, projectId: context.projectId,
+          // This document marker stays private to the tab, outside the recorded trail.
+          failedLayout = { projectGeneration: context.projectGeneration, cardId: context.cardId, bootId: context.bootId, projectId: context.projectId,
             revision: context.revision, projectFingerprint: context.projectFingerprint, layoutResult };
         }
         append(action, 'layout', allowed({ cardId, bootId, projectId, revision, screen, transport,
@@ -483,7 +486,7 @@ export const noteCardTimer = (id, reason, pausedMs, counts, earlierCounts, betwe
 };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
-export const layoutIssueFor = status => trail().layoutIssueFor(status);
+export const layoutIssueFor = (status, projectGeneration) => trail().layoutIssueFor(status, projectGeneration);
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
 export const clearCardActionTrail = () => trail().clear();
 

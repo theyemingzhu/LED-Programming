@@ -875,7 +875,7 @@ export function CardPushControl({
         setPushStatus(message);
         return;
       }
-      const layoutReport = storedByCard(saveAction, verification.cardId, config, sample.status.bootId);
+      const layoutReport = storedByCard(saveAction, verification.cardId, config, sample.status.bootId, attempt.generation);
       try {
         await publishVerifiedReadiness(attempt.prepared, attempt.host);
         assertCurrentAttempt(attempt);
@@ -995,7 +995,7 @@ export function CardPushControl({
         intervalMs: 0,
         requireReady: true,
       });
-      if (!cardVerified) layoutReport = storedByCard(pending.saveAction, verification.cardId, pending.prepared.config, status.bootId);
+      if (!cardVerified) layoutReport = storedByCard(pending.saveAction, verification.cardId, pending.prepared.config, status.bootId, pending.generation);
       cardVerified = true;
       await publishVerifiedReadiness(pending.prepared, pending.host);
       assertCurrentAttempt(pending);
@@ -1163,7 +1163,7 @@ export function CardPushControl({
         setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
         confirmedSample = sample;
-        layoutReport = storedByCard(saveAction, verification.cardId, sample.status, sample.status.bootId);
+        layoutReport = storedByCard(saveAction, verification.cardId, sample.status, sample.status.bootId, confirmedAttempt.generation);
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
         // The rollback speaks for itself if the card cannot be read here.
