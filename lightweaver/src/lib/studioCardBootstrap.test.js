@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { bootstrapStudioCardConnection } from './studioCardBootstrap.js';
+import { forgetPickerCard, rememberPickerCard } from './cardPicker.js';
+import { singleGrantedEspPort } from './serialPortSelection.js';
 
 function changedAddress(overrides = {}) {
   const paired = { id: 'lw-441bf681feb0', address: '192.168.18.70', pickerSelectionId: 'first' };
@@ -33,6 +35,134 @@ function changedAddress(overrides = {}) {
   };
   return { options, calls, paired, next, reply };
 }
+
+function hostedCable(t) {
+  const previous = globalThis.window;
+  const stored = new Map();
+  const storage = {
+    get length() { return stored.size; },
+    key: i => [...stored.keys()][i] ?? null,
+    getItem: key => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: key => stored.delete(key),
+  };
+  const page = { isSecureContext: true, location: { origin: 'https://led.mandalacodes.com', hash: '' }, localStorage: storage };
+  page.top = page;
+  globalThis.window = page;
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { options, calls, paired, reply, next } = changedAddress({ canPushDirect: () => false });
+  paired.acknowledgedAt = new Date(Date.now() - 180000).toISOString();
+  storage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, ...paired }));
+  storage.setItem('lw_card_picker_label_v1:lw-33333333c123', 'Label only');
+  storage.setItem('lw_card_picker_card_v1:unrelated', 'Not a hardware ID');
+  assert.ok(rememberPickerCard({ ...paired, host: paired.address }));
+  const other = 'lw-22222222b123';
+  const remember = () => rememberPickerCard({ id: other, host: '192.168.18.72' });
+  const port = {
+    getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+    open: async () => { calls.push('open B'); },
+  };
+  const serial = { getPorts: async () => { calls.push('grant'); return [port]; } };
+  options.grantedPort = opts => singleGrantedEspPort(serial, opts);
+  options.hello = async ({ port }) => { await port.open(); return { ...reply, cardId: other }; };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  return { options, calls, paired, other, remember, port, serial, flush, next, reply, storage };
+}
+
+for (const forget of [false, true]) {
+  test('an old paired address answers after 600 ms without opening another known card, forget=' + forget, async t => {
+    const { options, calls, paired, other, remember, flush } = hostedCable(t);
+    assert.ok(remember());
+    options.probeTransport = async ({ host, expectedCardId }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      await new Promise(resolve => setTimeout(resolve, 600));
+      return { connected: true, host, card: paired, readiness: { cardId: paired.id, bootId: 'wifi-A' } };
+    };
+    const restoring = bootstrapStudioCardConnection(options);
+    await flush();
+    if (forget) assert.ok(forgetPickerCard(other));
+    t.mock.timers.tick(360);
+    await flush();
+    t.mock.timers.tick(240);
+    assert.equal((await restoring).host, paired.address);
+    assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+  });
+}
+
+for (const fault of ['broken record', 'missing record', 'mismatched id', 'length throws', 'key throws', 'key disappears']) {
+  test('an uncertain picker registry prevents automatic USB when ' + fault, async t => {
+    const { options, calls, paired, other, storage } = hostedCable(t);
+    const key = 'lw_card_picker_card_v1:' + other;
+    storage.setItem(key, fault === 'broken record' ? '{' : fault === 'missing record' ? '' : JSON.stringify({ id: paired.id }));
+    const fail = () => { throw new Error('Storage denied'); };
+    if (fault === 'length throws') Object.defineProperty(storage, 'length', { get: fail });
+    if (fault === 'key throws') storage.key = fail;
+    if (fault === 'key disappears') storage.key = () => null;
+    await bootstrapStudioCardConnection(options);
+    assert.deepEqual(calls, [paired.address]);
+  });
+}
+
+test('a new lookup after Forget can still recover the one paired card over an authorized cable', async t => {
+  const { options, calls, paired, other, remember, reply, next } = hostedCable(t);
+  assert.ok(remember());
+  assert.ok(forgetPickerCard(other));
+  options.hello = async () => { calls.push('hello A'); return reply; };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, next);
+  assert.deepEqual(calls, [paired.address, 'grant', 'hello A', next, 'save ' + next]);
+});
+
+test('a second remembered card does not block the saved Wi-Fi retry', async t => {
+  const { options, calls, paired, remember, flush } = hostedCable(t);
+  assert.ok(remember());
+  options.probeTransport = async ({ host, signal }) => {
+    calls.push(host);
+    if (calls.length > 1) return { connected: true, host, card: paired, readiness: { bootId: 'wifi-A' } };
+    return new Promise(resolve => signal.addEventListener('abort', () => resolve({ connected: false }), { once: true }));
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  t.mock.timers.tick(1200);
+  assert.equal((await restoring).host, paired.address);
+  assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
+test('a missed live route cannot open another known card over USB', async t => {
+  const { options, calls, paired, remember } = hostedCable(t);
+  assert.ok(remember());
+  options.getLinkState = () => ({
+    state: 'reconnecting', reason: 'card-stopped-answering', transport: 'direct', host: paired.address,
+    expectedCard: paired, validatedBootId: 'wifi-A', operationGeneration: 1, disconnectGeneration: 0,
+  });
+  options.reconnectSignal = new AbortController().signal;
+  await bootstrapStudioCardConnection(options);
+  assert.deepEqual(calls, []);
+});
+
+test('a second card remembered during USB enumeration blocks the hello', async t => {
+  const { options, calls, paired, port, serial, remember } = hostedCable(t);
+  serial.getPorts = async () => { calls.push('grant'); remember(); return [port]; };
+  await bootstrapStudioCardConnection(options);
+  assert.deepEqual(calls, [paired.address, 'grant']);
+});
+
+test('a second card remembered during a failed CH340 open blocks the automatic retry', async t => {
+  const { options, calls, paired, port, remember, flush } = hostedCable(t);
+  delete options.hello;
+  port.open = async () => {
+    calls.push('open');
+    throw new DOMException('Driver still releasing', 'NetworkError');
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  assert.deepEqual(calls, [paired.address, 'grant', 'open']);
+  assert.ok(remember());
+  t.mock.timers.tick(200);
+  await restoring;
+  assert.deepEqual(calls, [paired.address, 'grant', 'open']);
+});
 
 test('stale DHCP address heals with one authorized hello and one independent same-boot LAN check', async () => {
   const { options, calls, paired, next } = changedAddress();
