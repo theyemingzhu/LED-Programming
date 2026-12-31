@@ -959,9 +959,11 @@ test('Layout Undo keeps the elapsed quiet time across a brief frame gap and expl
   expect(posts('/api/projects/commit')).toHaveLength(copies + 1);
 });
 
-for (const secondLoss of [false, true]) test(secondLoss
-  ? 'Recent check distinguishes a lost reply while the same preview is warming up again'
-  : 'Recent check keeps an unanswered packed preview visible after a newer picture and one quiet save', async ({ page }, info) => {
+for (const [secondLoss, title] of [
+  [0, 'Recent check keeps an unanswered packed preview visible after a newer picture and one quiet save'],
+  [3, 'Recent check distinguishes a lost reply while the same preview is warming up again'],
+  [2, 'Recent check reports two missed replies with no confirmed picture in between'],
+] as const) test(title, async ({ page }, info) => {
   test.setTimeout(defaultTimingName() === 'real' ? 160_000 : 90_000);
   const { card, pick, follows } = await tree(page, undefined, { firstSave: true, wholePlasma: true, packedHttpFrames: true });
   const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
@@ -975,15 +977,16 @@ for (const secondLoss of [false, true]) test(secondLoss
   await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(start + 8);
   expect(card.frames.at(-1)).toHaveLength(48);
   const attempts: Array<{ sequence: number; leaseId: string; rgbBase64: string }> = [];
-  const expectedAttempts = secondLoss ? 4 : 2;
+  // One attempt after the last withheld reply must reach the same stream.
+  const expectedAttempts = (secondLoss || 1) + 1;
   let release!: () => void;
   const lost = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/stream/frame', async route => {
     if (route.request().method() !== 'POST' || attempts.length >= expectedAttempts) return route.fallback();
     attempts.push(route.request().postDataJSON());
-    // Confirm a picture between losses. One reply proves the current
-    // stream but is not enough to treat the connection as fast again.
-    if (attempts.length === 1 || attempts.length === 3) {
+    // When the third reply is lost, the second proves the current stream
+    // but is not enough to treat the connection as fast again.
+    if (attempts.length === 1 || attempts.length === secondLoss) {
       await lost;
       return route.abort('timedout');
     }
@@ -995,8 +998,8 @@ for (const secondLoss of [false, true]) test(secondLoss
     expect(attempts[1].leaseId).toBe(attempts[0].leaseId);
     expect(attempts[1].rgbBase64).not.toBe(attempts[0].rgbBase64);
     if (secondLoss) {
-      expect(attempts[2].sequence).toBe(attempts[1].sequence + 1);
-      expect(attempts[3].sequence).toBe(attempts[2].sequence);
+      if (secondLoss === 3) expect(attempts[2].sequence).toBe(attempts[1].sequence + 1);
+      expect(attempts[secondLoss].sequence).toBe(attempts[secondLoss - 1].sequence);
       expect(new Set(attempts.map(a => a.leaseId)).size).toBe(1);
       expect(writes()).toHaveLength(1);
     }
@@ -1012,9 +1015,12 @@ for (const secondLoss of [false, true]) test(secondLoss
   await expect(timing).toContainText(secondLoss ? '2 unconfirmed' : '1 unconfirmed');
   if (secondLoss) {
     await expect(timing).toContainText('1 long gap');
-    await expect(timing).toContainText('1 while waiting for four quick replies');
-    await expect(page.getByTestId('card-action-text')).toHaveValue(/1 while waiting for four quick replies/);
-    const confirmation = /At least one frame was confirmed between those two timeouts\./;
+    if (secondLoss === 3) {
+      await expect(timing).toContainText('1 while waiting for four quick replies');
+      await expect(page.getByTestId('card-action-text')).toHaveValue(/1 while waiting for four quick replies/);
+    }
+    const confirmation = secondLoss === 2 ? /No frame was confirmed between those two timeouts\./
+      : /At least one frame was confirmed between those two timeouts\./;
     await expect(timing).toContainText(confirmation);
     await expect(page.getByTestId('card-action-text')).toHaveValue(confirmation);
   } else {
