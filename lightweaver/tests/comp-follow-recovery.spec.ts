@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { cardState } from './harness/cardStates';
 import { addColumn, activeColumnId, columnView } from '../src/lib/compColumns.js';
@@ -199,6 +199,14 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
 }
 
 test('another profile opening Studio during a named preview does not take the card grant', async ({ page, browser, baseURL }) => {
+  await checkViewerDuringPreview(page, browser, baseURL, '/');
+});
+
+test('the direct Card link puts the active editor before starter and reset choices', async ({ page, browser, baseURL }) => {
+  await checkViewerDuringPreview(page, browser, baseURL, '/#screen=card');
+});
+
+async function checkViewerDuringPreview(page: Page, browser: Browser, baseURL: string | undefined, entry: string) {
   const { card, follows } = await tree(page, undefined, { packedHttpFrames: true });
   const other = await browser.newContext({ baseURL, serviceWorkers: 'block' });
   try {
@@ -230,11 +238,16 @@ test('another profile opening Studio during a named preview does not take the ca
       const report = await response.json().catch(() => null);
       if (report?.studioStream && report.streamWindow && report.capabilities?.studioStreamPriority) screens.add(report.streamScreen);
     });
-    await viewer.goto('/', { waitUntil: 'domcontentloaded' });
+    await viewer.goto(entry, { waitUntil: 'domcontentloaded' });
     await expect(viewer.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_ID, { timeout: 15_000 });
     await expect.poll(() => screens.has('pattern'), { timeout: 15_000 }).toBe(true);
     const waiting = viewer.getByTestId('card-layout-waiting');
     await expect(waiting).toHaveText('Another Studio window is sending from Patterns. The saved layout check is waiting.');
+    // The row can be mounted a full page below an unrelated setup prompt.
+    // Check before clicking, scrolling, or focusing any viewer control.
+    await expect(waiting).toBeInViewport({ timeout: 3_000 });
+    await expect(viewer.getByRole('heading', { name: 'Choose a project', exact: true })).not.toBeInViewport();
+    await expect(viewer.getByRole('button', { name: 'Flash card and start fresh', exact: true })).not.toBeInViewport();
     await expect(viewer.locator('body')).not.toContainText("isn't in your library");
     await expect(viewer.getByTestId('setup-identity-row')).toContainText('708 on GPIO 15, GPIO 16, GPIO 17, GPIO 18');
     await expect(viewer.getByTestId('fact-outputs')).toHaveCount(0, { timeout: 3_000 });
@@ -254,7 +267,7 @@ test('another profile opening Studio during a named preview does not take the ca
   } finally {
     await other.close();
   }
-});
+}
 
 test('What plays explains TEST in Patterns and Layout and can reveal, bring forward and undo', async ({ page }, info) => {
   const { card, follows } = await tree(page);
