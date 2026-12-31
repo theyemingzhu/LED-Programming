@@ -528,6 +528,42 @@ test('a comp chip clicked by hand takes the canvas back from the Timeline', asyn
   await expect.poll(tint).toBeLessThan(0);
 });
 
+test('the first Add a Moment press stays on the button while the empty Timeline opens', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  const timeline = page.getByTestId('timeline');
+  await expect(timeline).toHaveAttribute('data-open', 'false');
+  // A locator click waits for motion to finish. Keep the first usable point
+  // instead, like a pointer that stays still from press through release.
+  const first = await timeline.evaluateHandle(root => {
+    const point = { x: 0, y: 0 };
+    const watch = new MutationObserver(() => {
+      const add = root.querySelector('[data-testid="timeline-add"]');
+      if (!add) return;
+      const box = add.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (!add.contains(document.elementFromPoint(x, y))) return;
+      Object.assign(point, { x, y });
+      watch.disconnect();
+    });
+    watch.observe(root, { childList: true, subtree: true });
+    return point;
+  });
+  await page.getByTestId('timeline-toggle').click();
+  const { x, y } = await first.jsonValue();
+  expect(x).toBeGreaterThan(0);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(timeline).not.toHaveAttribute('data-gliding', 'true');
+  const add = page.getByTestId('timeline-add');
+  const overAdd = await add.evaluate((button, p) => button.contains(document.elementFromPoint(p.x, p.y)), { x, y });
+  await page.mouse.up();
+  expect(overAdd).toBe(true);
+  await page.getByTestId('timeline-add-comp-g1').click();
+  await expect(page.getByTestId('timeline-moment-comp-g1')).toBeVisible();
+  await expect.poll(async () => (await playlist(page)).map((entry: any) => entry.id)).toEqual(['comp-g1']);
+});
+
 test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses the kind, its edge the length, and the loop seam edits the first Moment', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);
