@@ -72,6 +72,7 @@ import { formatGpio } from '../../../lib/cardPinout.js';
 import { recordInstallerWiringConfirmation } from '../../../lib/installerWiringSheet.js';
 import { displayStripName } from '../../../lib/stripLabels.js';
 import { InstallerSetupProgress } from '../../card/InstallerSetupProgress.jsx';
+import { UiCard } from '../../ui/UiCard.jsx';
 import { runCardWallCheck } from '../../../lib/wallCheckCard.js';
 
 const LOCAL_BRIDGE_RECOVERY_REASONS = new Set([
@@ -229,10 +230,12 @@ export function CardPushControl({
       }).catch(() => ({ ok: false, reason: 'failed' }));
       layoutReport?.finish(result);
       if (latestBackupRef.current !== token) return;
-      if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
-      else if (layoutReport && (!result.ok || !result.verifiedHead)) {
-        setPushStatus(current => current + ' Studio could not verify the offline layout copy.');
-      }
+      const text = result.reason === 'too-big' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE
+        : layoutReport && (!result.ok || !result.verifiedHead) ? 'Studio could not verify the offline layout copy.' : '';
+      if (text) setLayoutWarning({
+        text, cardId: attempt.prepared.cardId, projectId: attempt.projectId,
+        generation: attempt.generation, revision: attempt.revision,
+      });
     } finally {
       releaseUpdate();
     }
@@ -308,6 +311,10 @@ export function CardPushControl({
     }
   };
   const [pushStatus, setPushStatus] = useState(() => (autoStart && !disabled ? 'Checking card…' : ''));
+  const [layoutWarning, setLayoutWarning] = useState(null);
+  const showLayoutWarning = layoutWarning && layoutWarning.cardId === link.card?.id
+    && layoutWarning.projectId === projectId && layoutWarning.generation === projectLifecycle.generation
+    && layoutWarning.revision === projectLifecycle.editedRevision;
   const [staleLookIds, setStaleLookIds] = useState([]);
   const [action, dispatchAction] = useReducer(cardActionReducer, { confirmedRevision: projectLifecycle.installedRevision }, createCardActionState);
   const [pushFallbackJson, setPushFallbackJson] = useState('');
@@ -442,6 +449,7 @@ export function CardPushControl({
     const cleanHost = retryAttempt?.host || pushHost.trim().toLowerCase() || 'lightweaver.local';
     installInFlightRef.current = true;
     latestBackupRef.current = null;
+    setLayoutWarning(null);
     setStorageFull(false);
     setPushStatus(current => current || 'Checking card…');
     // While the install checks a slow card, the footer does not call it gone.
@@ -1409,6 +1417,11 @@ export function CardPushControl({
           ) : action.status === 'failed' && (
             <button className="btn" title="Try the failed card installation again using the same prepared project." data-tooltip="Try the failed card installation again using the same prepared project." onClick={() => void retryAfterCardRestart()}>Retry</button>
           )}
+        </div>
+      )}
+      {showLayoutWarning && action.status === 'confirmed' && (
+        <div role="status" data-testid="card-layout-warning">
+          <UiCard tone="warning" title={layoutWarning.text} />
         </div>
       )}
       {lookLoss && (
