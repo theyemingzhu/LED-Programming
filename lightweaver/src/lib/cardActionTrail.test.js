@@ -440,6 +440,38 @@ test('interrupted frame replies stay distinct from timeouts on the same preview 
   }
 });
 
+test('the final preview counts only the measured interval before a reply or on unreadable JSON', () => {
+  const start = { accepted: 4, missed: 5, timeouts: 0, httpErrors: 0, gaps: 0,
+    beforeReplyErrors: 3, unreadableReplies: 2, interruptedReplies: 0, sequenceRecoveries: 0 };
+  const end = { ...start, accepted: 1975, missed: 7, beforeReplyErrors: 4, unreadableReplies: 3 };
+  const counts = frameCountDelta(start, end);
+  const log = quietSave({ counts: { ...counts, sequenceRecoveries: 1, message: 'private' } });
+  assert.deepEqual(recentSaveTiming(log).counts, { accepted: 1971, missed: 2, timeouts: 0, httpErrors: 0, gaps: 0,
+    beforeReplyErrors: 1, unreadableReplies: 1 });
+  const report = formatCardActionTrail(log);
+  assert.match(report, /1971 frames accepted · 2 unconfirmed · 0 timed out · 0 HTTP errors/);
+  assert.match(report, /1 before a reply/);
+  assert.match(report, /1 unreadable reply/);
+  assert.doesNotMatch(report, /interrupted frame|mismatch resolved|unclassified|private/);
+});
+
+test('unclassified deliveries exclude observations already counted and never reclassify an old receipt', () => {
+  const old = { accepted: 20, missed: 7, timeouts: 1, httpErrors: 1, interruptedReplies: 1, gaps: 0 };
+  const measured = { ...old, beforeReplyErrors: 1, unreadableReplies: 2 };
+  const report = formatCardActionTrail(quietSave({ counts: measured }));
+  assert.match(report, /1 interrupted frame reply/);
+  assert.match(report, /1 before a reply/);
+  assert.match(report, /2 unreadable replies/);
+  assert.match(report, /1 unclassified/);
+  assert.match(formatCardActionTrail(quietSave({ counts: { ...old, beforeReplyErrors: 0, unreadableReplies: 0 } })), /4 unclassified/);
+  for (const invalid of [old, { ...old, beforeReplyErrors: 1 }, { ...old, unreadableReplies: 1 },
+    ...[-1, 0.5, 'private', 1_000_001, 3].map(beforeReplyErrors => ({ ...measured, beforeReplyErrors }))]) {
+    const log = quietSave({ counts: invalid });
+    assert.deepEqual(recentSaveTiming(log).counts, old);
+    assert.doesNotMatch(formatCardActionTrail(log), /before a reply|unreadable|unclassified|private/);
+  }
+});
+
 test('the final preview records only bounded, consistent totals, including on reload', () => {
   const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
   const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });

@@ -189,12 +189,55 @@ test('frame counters separate long replies, unanswered requests, timeouts and HT
     slowSends: 0, lateStarts: 0, timeoutGaps: 1, recentGaps: [1800, 2200],
     frameTimeouts: 0, afterHeaders: 0, withStatus: 0, withPermission: 0, newerFrameTimeouts: 0,
     samePictureTimeouts: 0, noQueuedPictureTimeouts: 0, changedOwnerTimeouts: 0, linkNotWarmTimeouts: 0, ineligibleTimeouts: 0,
-    interruptedReplies: 0, sequenceRecoveries: 0 });
+    interruptedReplies: 0, sequenceRecoveries: 0, beforeReplyErrors: 0, unreadableReplies: 0 });
   assert.equal(before.accepted, 1);
   assert.deepEqual(before.recentGaps, []);
   await session.stop();
   onHealth({ delivered: true });
   assert.equal(session.deliveryStats().accepted, 3);
+});
+
+test('only a pending exact frame fetch or its fresh HTTP 200 JSON can identify an unconfirmed delivery', async t => {
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  t.after(() => session.stop());
+  const { onHealth } = streams[0].options;
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  });
+  const id = 'lw-123412341235', host = 'card.local';
+  const status = { cardId: id, bootId: 'current', capabilities: { exactWrites: { version: 1 } } };
+  const frame = '/api/stream/frame';
+  const failures = [
+    ['local throw', () => { throw new TypeError('private'); }],
+    ['cancelled fetch', async cancel => { cancel(); throw new TypeError('private'); }],
+    ['cancelled body', async cancel => { cancel(); return new Response('{'); }],
+    ['not HTTP 200', async () => new Response('{', { status: 202 })],
+    ['permission', async () => { throw new TypeError('private'); }, '/api/owner/capability'],
+    ['legacy', async () => { throw new TypeError('private'); }],
+  ];
+  for (const [kind, fail, path = frame] of failures) {
+    const exact = kind !== 'legacy';
+    const pairing = JSON.stringify({ version: 1, id, address: host, exactWritesRequired: exact });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+      value: { getItem: key => key === 'lw_card_identity_v1' ? pairing : null } });
+    const controller = new AbortController();
+    const calls = [];
+    const transport = createTransportAuthority({ host, transport: CARD_TRANSPORTS.DIRECT, status, card: { id },
+      fetchImpl: url => { calls.push(new URL(url).pathname); return fail(() => controller.abort()); } });
+    await assert.rejects(transport.request(path, { method: 'POST', signal: controller.signal }), error => {
+      assert.ok(error instanceof TypeError || error instanceof SyntaxError, kind);
+      onHealth({ delivered: false, lastError: error });
+      return true;
+    });
+    assert.deepEqual(calls, [exact ? path.replace('/api/', '/api/exact/v1/') : path], kind);
+  }
+  const stats = session.deliveryStats();
+  assert.equal(stats.missed, failures.length);
+  assert.deepEqual([stats.timeouts, stats.interruptedReplies, stats.beforeReplyErrors, stats.unreadableReplies], [0, 0, 0, 0]);
+  assert.doesNotMatch(JSON.stringify(stats), /private|card\.local|lw-1234/);
 });
 
 test('multiple timeouts count once per long gap and are cleared even by a quick confirmation', async () => {

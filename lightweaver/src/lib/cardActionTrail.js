@@ -51,6 +51,14 @@ const frameTimeoutKeys = ['frameTimeouts', 'afterHeaders', 'withStatus', 'withPe
 const waitKeys = ['samePictureTimeouts', 'noQueuedPictureTimeouts', 'changedOwnerTimeouts', 'linkNotWarmTimeouts', 'ineligibleTimeouts'];
 const isPause = reason => reason === 'frame-wait' || reason === 'renderer-wait';
 const bounded = n => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000;
+// A missing counter is not zero. Older receipts did not observe these
+// failures, so only show a remainder with a complete, consistent pair.
+function unclassifiedDeliveries({ missed, timeouts, httpErrors, interruptedReplies = 0, beforeReplyErrors, unreadableReplies }) {
+  if (!bounded(beforeReplyErrors) || !bounded(unreadableReplies) || !bounded(interruptedReplies)) return null;
+  const remaining = missed - timeouts - httpErrors - interruptedReplies - beforeReplyErrors - unreadableReplies;
+  return remaining >= 0 ? remaining : null;
+}
+
 function timerDetails(reason, ms, counts, pauseCount) {
   const details = pauseDuration(reason, ms);
   if (reason !== 'timer-due') return details;
@@ -61,6 +69,7 @@ function timerDetails(reason, ms, counts, pauseCount) {
   const measured = gapKeys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
     && counts.slowSends + counts.lateStarts <= counts.gaps;
   const keys = measured ? [...counterKeys, ...gapKeys] : [...counterKeys];
+  if (counts.missed && unclassifiedDeliveries(counts) !== null) keys.push('beforeReplyErrors', 'unreadableReplies');
   if (bounded(counts.timeoutGaps) && counts.timeoutGaps <= Math.min(counts.gaps, counts.timeouts)) keys.push('timeoutGaps');
   let uncertain = 0;
   if (bounded(counts.interruptedReplies) && counts.interruptedReplies > 0
@@ -114,7 +123,7 @@ export function frameCountDelta(start, end) {
   const first = intervalSamples.get(start), last = intervalSamples.get(end);
   if (first?.session !== last?.session) return undefined;
   const keys = [...counterKeys, ...gapKeys, 'timeoutGaps', ...frameTimeoutKeys, 'newerFrameTimeouts', ...waitKeys,
-    'interruptedReplies', 'sequenceRecoveries']
+    'interruptedReplies', 'sequenceRecoveries', 'beforeReplyErrors', 'unreadableReplies']
     .filter(key => Number.isSafeInteger(start[key]) && start[key] >= 0 && Number.isSafeInteger(end[key]));
   const delta = Object.fromEntries(keys.map(key => [key, end[key] - start[key]]));
   if (first?.intervals != null && last?.intervals != null) delta.frameTimeoutIntervals = last.intervals - first.intervals;
@@ -132,9 +141,13 @@ export function frameCountText(counts) {
   const { accepted, missed, timeouts, httpErrors, gaps, slowSends, lateStarts, interruptedReplies, sequenceRecoveries } = counts;
   const measured = gaps > 0 && slowSends != null && lateStarts != null;
   const other = gaps - slowSends - lateStarts;
+  const unclassified = unclassifiedDeliveries(counts);
   return [accepted + (accepted === 1 ? ' frame accepted' : ' frames accepted'), missed + ' unconfirmed',
     timeouts + ' timed out', httpErrors + (httpErrors === 1 ? ' HTTP error' : ' HTTP errors'),
     interruptedReplies && interruptedReplies + (interruptedReplies === 1 ? ' interrupted frame reply' : ' interrupted frame replies'),
+    unclassified !== null && counts.beforeReplyErrors && counts.beforeReplyErrors + ' before a reply',
+    unclassified !== null && counts.unreadableReplies && counts.unreadableReplies + (counts.unreadableReplies === 1 ? ' unreadable reply' : ' unreadable replies'),
+    unclassified && unclassified + ' unclassified',
     sequenceRecoveries && sequenceRecoveries + (sequenceRecoveries === 1 ? ' frame number mismatch resolved' : ' frame number mismatches resolved'),
     gaps + (gaps === 1 ? ' long gap' : ' long gaps'),
     measured && slowSends + ' during send', measured && lateStarts + ' before send',

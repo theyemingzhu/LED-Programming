@@ -139,6 +139,7 @@ for (const applied of [false, true]) {
     assert.ok(states.every(s => !s.stalledMs));
     const stats = session.deliveryStats();
     assert.equal(stats.interruptedReplies, 1);
+    assert.deepEqual([stats.beforeReplyErrors, stats.unreadableReplies], [0, 0]);
     assert.equal(stats.sequenceRecoveries, applied ? 1 : 0);
     assert.equal(stats.missed, 1);
     assert.equal(stats.timeouts, 0);
@@ -183,6 +184,23 @@ test('an interrupted reply can resolve just one frame number on the same lease',
   assert.ok(!calls.includes('/api/exact/v1/stream/stop'));
 });
 
+for (const interruption of ['before', 'invalid']) {
+  test('one unconfirmed frame followed by normal delivery: ' + interruption, async t => {
+    const { tick, frames, leases, waiting, director, session } = await preview(t, { interruption });
+    waiting.cut();
+    await tick(1000);
+    const stats = session.deliveryStats();
+    assert.equal(director.getState().state, 'live');
+    assert.equal(leases(), 1);
+    assert.deepEqual(frames.slice(8, 11).map(f => f.seq), [9, 9, 10]);
+    assert.ok(frames[9].value > frames[8].value, 'only a new picture uses the next send slot');
+    assert.equal(stats.accepted, frames.length - 1);
+    assert.deepEqual([stats.missed, stats.timeouts, stats.httpErrors, stats.interruptedReplies, stats.sequenceRecoveries],
+      [1, 0, 0, 0, 0]);
+    assert.deepEqual([stats.beforeReplyErrors, stats.unreadableReplies], interruption === 'before' ? [1, 0] : [0, 1]);
+  });
+}
+
 for (const [kind, options] of [
   ['before a reply', { interruption: 'before' }],
   ['in malformed JSON', { interruption: 'invalid' }],
@@ -198,6 +216,8 @@ for (const [kind, options] of [
     assert.deepEqual(frames.slice(8).map(f => f.seq), [9, 9, 9]);
     assert.equal(session.deliveryStats().sequenceRecoveries, 0);
     assert.equal(session.deliveryStats().interruptedReplies, 0);
+    assert.equal(session.deliveryStats().beforeReplyErrors, options.interruption === 'before' ? 1 : 0);
+    assert.equal(session.deliveryStats().unreadableReplies, options.interruption === 'invalid' ? 1 : 0);
   });
 }
 
