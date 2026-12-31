@@ -1014,8 +1014,13 @@ for (const secondLoss of [false, true]) test(secondLoss
     await expect(timing).toContainText('1 long gap');
     await expect(timing).toContainText('1 while waiting for four quick replies');
     await expect(page.getByTestId('card-action-text')).toHaveValue(/1 while waiting for four quick replies/);
+    const confirmation = /At least one frame was confirmed between those two timeouts\./;
+    await expect(timing).toContainText(confirmation);
+    await expect(page.getByTestId('card-action-text')).toHaveValue(confirmation);
   } else {
     await expect(timing).not.toContainText('waiting for four quick replies');
+    await expect(timing).not.toContainText('between those two timeouts');
+    await expect(page.getByTestId('card-action-text')).not.toHaveValue(/between those two timeouts/);
   }
   await expect(timing).toContainText('Aurora');
   expect(writes()).toHaveLength(2);
