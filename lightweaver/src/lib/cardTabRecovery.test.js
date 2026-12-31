@@ -83,7 +83,7 @@ function guest({ direct = false, fail, change = () => {} } = {}) {
 
 // Run the tab press twice with the same mounted footer. Setup has already
 // opened the installed strips and a different browser Tree also exists.
-async function returnTrip(trial, { leaving = () => {}, away = () => {} } = {}) {
+async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferInstalled = true, verify = true } = {}) {
   const { records, link, open, status } = trial;
   const project = structuredClone(records[1].project);
   const state = { generation: 1, editedRevision: 0, installedRevision: 0, installation: {
@@ -102,7 +102,7 @@ async function returnTrip(trial, { leaving = () => {}, away = () => {} } = {}) {
     sortHomeItems: () => [], buildHomeItems: () => [], OPEN_PROBLEM: 'open failed',
     openOnCard: (card, run) => {
       live = card === another ? other : link;
-      return run(live, { projectId: live.readiness.projectId, current: () => true, verifyTarget: async () => true });
+      return run(live, { projectId: live.readiness.projectId, current: () => true, verifyTarget: async () => verify });
     },
     useOpenCardProject: () => options => live === other ? { ok: true } : open(options) };
   const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
@@ -115,23 +115,83 @@ async function returnTrip(trial, { leaving = () => {}, away = () => {} } = {}) {
   lifecycle = { generation: 2, editedRevision: 0 };
   away(trial);
   cursor = 0;
-  return render(...Object.values(deps))(link.card, { preferInstalled: true });
+  return render(...Object.values(deps))(link.card, { preferInstalled });
 }
 
-test('one tab press returns to the verified strips among three same-ID Trees without opening a draft', async () => {
-  const trial = guest();
-  const { records, app, calls, status } = trial;
+function threeTrees(options) {
+  const trial = guest(options);
+  const { records } = trial;
   const draft = structuredClone(records[0].project);
   draft.devices.standaloneController.led.brightnessLimit = 0.45;
   draft.layout.svgText = '<svg/>';
-  records.unshift(createProjectLibraryRecord(draft));
   // The installed readback sits between another partial and a Studio original.
+  records.unshift(createProjectLibraryRecord(draft));
+  return trial;
+}
+
+test('one tab press returns to the verified strips among three same-ID Trees without opening a draft', async () => {
+  const trial = threeTrees();
+  const { records, app, calls, status } = trial;
   const before = structuredClone(records);
   assert.equal((await returnTrip(trial)).ok, true);
   assert.equal(app.opened.devices.standaloneController.defaultLook.patternId, 'fire');
   assert.equal(app.receipt?.projectFingerprint, status.projectFingerprint);
   assert.deepEqual(calls, ['save outgoing', 'replace', 'unassociated', 'installed']);
   assert.deepEqual(records, before);
+});
+
+test('a deliberate tab return preserves the restored installation without taking the same-ID online drawing', async () => {
+  const trial = threeTrees();
+  trial.actions.openLibraryProject = () => assert.fail('the installed selection already had its own proof');
+  const result = await returnTrip(trial, { leaving: ({ project, state }) => {
+    state.restored = true;
+    Object.assign(project.layout, { sectionFamilies: [], stripDensities: {}, stripCountOverrides: {}, svgText: '' });
+  } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(trial.app.opened, trial.records[1].project);
+  assert.equal(trial.app.receipt?.projectRevision, trial.status.projectRevision);
+});
+
+test('a draft, stale receipt, different installation or changed local document cannot claim a previous tab selection', async () => {
+  for (const options of [
+    { preferInstalled: false },
+    { leaving: ({ state }) => { state.editedRevision++; } },
+    { leaving: ({ state }) => { state.installation.verified = false; } },
+    { leaving: ({ state }) => { state.installation.studioFingerprint = 'a'.repeat(16); } },
+    { leaving: ({ project }) => { project.cardBinding.projectRevision++; } },
+    { leaving: ({ project }) => { project.origin.cardId = 'lw-112233445566'; } },
+    { away: ({ link }) => { link.validatedBootId = link.readiness.bootId = 'restart'; } },
+    { away: ({ link }) => { link.readiness.projectRevision++; } },
+    { away: ({ link }) => { link.readiness.projectFingerprint = '1'.repeat(64); } },
+    { away: ({ link }) => { link.readiness.projectHead = '2'.repeat(64); } },
+    { away: ({ link }) => { link.readiness.buildId = '3'.repeat(40); } },
+    { away: ({ link }) => { link.readiness.wifi = { transitionPending: true }; } },
+    { away: ({ records }) => { records[1].project.layout.svgText = '<svg/>'; } },
+    { away: ({ records }) => { records.splice(1, 1); } },
+  ]) {
+    const trial = threeTrees();
+    const fallback = [];
+    trial.actions.openLibraryProject = async () => { fallback.push('ordinary open'); return { ok: true }; };
+    await returnTrip(trial, options);
+    assert.deepEqual(fallback, ['ordinary open'], String(options.leaving || options.away || 'explicit choice'));
+    assert.equal(trial.app.receipt, undefined);
+  }
+});
+
+test('the remembered selection still needs an outgoing save, exact target and stable record through replacement', async () => {
+  for (const fault of [
+    { fail: 'save' }, { verify: false }, { fail: 'marker' },
+    { change: ({ records }) => { records[1].project.name = 'My draft'; } },
+    { change: ({ records }) => { records[1].updatedAt++; } },
+    { fail: 'association' },
+  ]) {
+    const trial = threeTrees(fault);
+    const result = await returnTrip(trial, fault);
+    assert.equal(result.ok, false);
+    assert.equal(trial.calls.includes('replace'), fault.fail === 'association');
+    assert.equal(Boolean(result.replacementCommitted), fault.fail === 'association');
+    assert.equal(trial.app.receipt, undefined);
+  }
 });
 
 for (const direct of [true, false]) test('Guest returns to current Fire, not the older same-head Plasma copy: '

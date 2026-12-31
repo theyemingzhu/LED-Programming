@@ -528,6 +528,7 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } =
   const deps = {
     useCallback: fn => fn, starter: false, openCardProject: open, cloud: null,
     project: { id: 'tree' }, lifecycle: () => ({}), departingTabPickup, tabPickups: { current: new Map() },
+    listProjectLibraryRecords: () => [],
     cards: { tabs: polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
     beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: async () => {},
     readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),

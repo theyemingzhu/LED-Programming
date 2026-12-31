@@ -203,7 +203,7 @@ export function useOpenCardProject() {
       return { ok: true };
     };
     const returning = prior && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy && !cloudId && !rebuild
-      ? returningTabPickup(getCardLinkState(), prior, listProjectLibraryRecords) : null;
+      ? returningTabPickup(getCardLinkState, prior, listProjectLibraryRecords) : null;
     // The card's offline layout copy: strips and wiring, no artwork.
     const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };

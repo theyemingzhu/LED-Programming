@@ -331,7 +331,9 @@ export function useFoundCard() {
   const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
     const previous = preferInstalled && getCardLinkState();
-    const leaving = previous && !cloud?.activeRemoteProject && departingTabPickup(previous, project, lifecycle());
+    const from = previous && lifecycle();
+    const leaving = previous && !cloud?.activeRemoteProject
+      && departingTabPickup(previous, project, from, listProjectLibraryRecords);
     // Find and the tab poll independently. Pin the project the person
     // pressed in Find, including its revision, before changing the link.
     const expectedProject = foundProject && card.projectId ? card : undefined;
@@ -342,11 +344,13 @@ export function useFoundCard() {
       const starterCurrent = starter ? guardStarterPickup(selected, lifecycle, () => true) : undefined;
       let message = '';
       const report = value => { if (value?.message) message = value.message; };
+      const current = lifecycle();
+      const unedited = leaving && from.generation === current.generation && from.editedRevision === current.editedRevision;
       const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.current.get(card.id);
       const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior });
       if (result?.ok && previous?.card?.id) {
         tabPickups.current.delete(previous.card.id);
-        if (leaving) tabPickups.current.set(previous.card.id, leaving);
+        if (unedited) tabPickups.current.set(previous.card.id, leaving);
       }
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
     }, { expectedProject, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
