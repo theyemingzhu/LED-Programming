@@ -1535,6 +1535,61 @@ test('All can play a verified built-in pattern with no common saved look', async
   await page.screenshot({ path: info.outputPath('live-built-in.png') });
 });
 
+test('All refuses a live-only mood after Look again when the cards share a saved look', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { cards, library } = await studio(page, baseURL!, { linked: true, installedTogether: true, durablePair: true });
+  const pair = [cards.tree, cards.mandala];
+  const starts = pair.map(card => card.requests.length);
+  // An installed look may use a built-in ID. Matching names on both cards
+  // mean All offers the saved look instead of the live pattern buttons.
+  for (const [i, card] of pair.entries()) {
+    const id = i ? 'ring-dusk' : 'aurora';
+    Object.assign(card.state, { currentIndex: 0, currentId: id, playlistPlaying: false, patterns: [{ id, label: 'Dusk' }] });
+  }
+  await page.getByTestId('topbar-brand').click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+  await projects.getByRole('button', { name: 'All together' }).click();
+  const panel = page.getByTestId('place-panel');
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found', { timeout: 15_000 });
+  await panel.getByTestId('place-chooser').getByRole('radio', { name: 'All', exact: true }).click();
+  const dusk = panel.getByTestId('wall-looks').getByRole('button', { name: 'Dusk', exact: true });
+  await expect(dusk).toHaveAttribute('aria-pressed', 'true');
+  const saveMood = async (name: string) => {
+    await panel.getByRole('button', { name: 'Save as mood' }).click();
+    await panel.getByLabel('Mood name').fill(name);
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  };
+  await saveMood('Evening');
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Evening is saved.');
+  const saved = structuredClone([...library.scenes.values()]);
+  expect(saved).toHaveLength(1);
+  expect(saved[0].payload.pieces.map(piece => piece.lookId).sort()).toEqual(['aurora', 'ring-dusk']);
+
+  // Another controller selects compiled Fire on just one card, leaving
+  // its installed list untouched. Studio learns this only from Look again.
+  Object.assign(cards.mandala.state, { currentIndex: -1, currentId: 'fire' });
+  const refresh = pair.map(card => card.requests.length);
+  const before = library.requestLog.length;
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(dusk).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  for (const [i, card] of pair.entries()) {
+    expect(card.requests.slice(refresh[i]).some(r => r.method === 'GET' && r.path === '/api/patterns')).toBe(true);
+  }
+  await expect(panel.getByTestId('wall-live-patterns')).toHaveCount(0);
+  await saveMood('Bonfire');
+  const warning = panel.getByTestId('place-sentence');
+  await expect(warning).toHaveText('Built-in patterns are live only. Choose a saved look before saving a mood.');
+  await expect(warning).toBeVisible();
+  expect(library.requestLog.slice(before).filter(line => /^(POST|PUT|DELETE) \/places\/[^/]+\/scenes/.test(line))).toEqual([]);
+  expect([...library.scenes.values()]).toEqual(saved);
+  for (const [i, card] of pair.entries()) {
+    expect(card.requests.slice(starts[i]).filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(card.frames).toHaveLength(0);
+  }
+});
+
 test('All keeps built-ins out of an incomplete set of saved looks', async ({ page, baseURL }) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
   const { cards } = await studio(page, baseURL!, { linked: true, installedTogether: true, durablePair: true });
