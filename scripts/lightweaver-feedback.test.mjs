@@ -64,6 +64,32 @@ test('first Wi-Fi lookup, Guest project identity and a cold picture select the m
   assert.equal(chooseCheck([], ['lightweaver/src/lib/cardPickup.js', 'lightweaver/src/lib/cardFind.js']), 'parallel');
 });
 
+test('specific opening, reply and Undo changes beat broad matches only for the same file', () => {
+  const opening = 'lightweaver/src/components/layout/hooks/useIsolatedLayoutFrame.js';
+  const history = 'lightweaver/src/components/layout/hooks/useLayoutCanvasInteraction.js';
+  for (const [key, paths] of [
+    ['opening', [opening, 'lightweaver/src/lib/layoutOpeningRestore.test.js']],
+    ['replies', ['lightweaver/src/lib/cardFrameStream.js', 'lightweaver/src/lib/previewRequestTiming.js', 'lightweaver/src/lib/editorFrameDeadline.test.js']],
+    ['history', [history, 'lightweaver/src/lib/layoutUndoExact.test.js', 'lightweaver/src/components/card/ControllerMenu.jsx']],
+  ]) {
+    for (const path of paths) assert.equal(chooseCheck([], [path]), key, path);
+    assert.equal(chooseCheck([], paths), key);
+  }
+  assert.equal(chooseCheck([], [opening, history]), 'parallel');
+  assert.equal(chooseCheck([], [opening, 'lightweaver/src/lib/projectLifecycle.js']), 'parallel');
+  assert.equal(chooseCheck([], [history, 'lightweaver/src/lib/editorControl.js']), 'parallel');
+});
+
+test('Undo history stays distinct in the report and unresolved attempts still take priority', () => {
+  const rows = [record('history', 1, 'failed'), record('history', 2)];
+  const changed = ['lightweaver/src/lib/previewRequestTiming.js'];
+  assert.equal(chooseCheck(rows, changed), 'history');
+  assert.match(summarizeRuns(rows), /history · single · prior · recovered/);
+  rows.push(record('history', 3));
+  assert.equal(chooseCheck(rows, changed), 'replies');
+  assert.match(summarizeRuns(rows), /1 of 1 affected checks passed twice/);
+});
+
 test('timing needs an equivalent path and six successes, never a fast failure, retry or skip', () => {
   const runs = [1020,1000,980,100,100].map(ms=>record('pair', ms));
   runs.push(record('pair',1,'failed'), record('save',1),record('pair',1,'passed','parallel'),record('pair',1,'skipped'));

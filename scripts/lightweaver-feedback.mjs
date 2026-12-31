@@ -38,6 +38,12 @@ export const quickCases = new Map([
     'Hold the default name lookup open. Check the typed card first and reject a late answer from the other one.']],
   ['preview', ['layout-cold-preview', 'a restored paused 12-light Layout survives its first slow picture', /previewRecovery|patternFrameIsolation|layoutFrameOwner|layout-cold-preview/i,
     'Delay the first picture on a paused piece. Reopen it and check it stays paused without taking control.']],
+  ['opening', ['pattern-preview-recovery', 'an initially hidden Layout gets its first picture on activation without Retry', /(?:^|[/\\])(?:useIsolatedLayoutFrame|layoutOpeningRestore)(?:\.test)?\.js$/,
+    'Keep Layout hidden past startup. Check that the renderer starts once when the page becomes visible and draws all 553 lights without Retry.']],
+  ['replies', ['comp-follow-recovery', 'Recent check distinguishes a lost reply while the same preview is warming up again', /(?:^|[/\\])(?:cardFrameStream|previewRequestTiming|editorFrameDeadline)(?:\.test)?\.js$/,
+    'Lose two replies with one confirmation between them. Check for one early timeout, one full wait for four quick replies and one quiet save.']],
+  ['history', ['comp-follow-recovery', 'Layout Undo after closing Control following Check colors resumes only the intended edit', /(?:^|[/\\])(?:useLayoutCanvasInteraction|layoutUndoExact|ControllerMenu)(?:\.test)?\.jsx?$/,
+    'End Check colors and close Control. Expect no frames or saves while waiting. Undo should resume Ocean and save once on the same card without changing wiring.']],
   ['mixed', ['pattern-preview-recovery', 'a playing Forge and Ocean preview recovers after two attached stalls', /PatternPreview\.jsx$|pattern-preview-recovery\.spec\.ts$/,
     'Keep Forge under an Ocean override. Withhold two frame replies, require fresh frames to resume and stop on a third stall.']],
   ['reinstall', ['find-card-one-screen', 'after a missed USB confirmation the same blank Spirit', /cardCommissioning(Return|Flow)|useFirmwareReleaseIdentity|lw-setup\.jsx/i,
@@ -137,8 +143,17 @@ export function chooseCheck(rows, changed = []) {
       }
     }
   }
-  const matched = [...quickCases].filter(([, [, , re]]) => changed.some(f => re.test(f)));
-  return matched.length > 1 ? 'parallel' : matched[0]?.[0] ?? 'pair';
+  const matched = new Set();
+  for (const file of changed) {
+    // Prefer an exact filename over broad Layout or Controller matches on that file only.
+    const focused = ['opening', 'replies', 'history'].find(key => quickCases.get(key)[2].test(file));
+    if (focused) matched.add(focused);
+    else {
+      for (const [key, [, , re]] of quickCases) if (re.test(file)) matched.add(key);
+    }
+    if (matched.size > 1) return 'parallel';
+  }
+  return matched.values().next().value ?? 'pair';
 }
 
 export function summarizeRuns(rows) {
