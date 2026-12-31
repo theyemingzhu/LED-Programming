@@ -1123,17 +1123,20 @@ export function SetupScreen({
     && /^[a-f0-9]{16,64}$/.test(session.installation.fingerprint || '')
     && !String(cardLink?.readiness?.productionJobId || '')
     ? `${session.identity.cardId}:${session.identity.bootId}` : '';
-  const autoPickupKey = autoPickupTarget && !deferPassiveLayoutRead(cardLink, { starter: true }) ? autoPickupTarget : '';
+  // A matching saved project opens without requesting layout permission.
+  const savedMatch = autoPickupTarget && resolution.kind === 'saved-match'
+    && ['cardId', 'bootId', 'projectId', 'projectRevision', 'projectFingerprint'].every(key =>
+      cardState.evidence?.[key] === cardLink.readiness?.[key]);
+  const autoPickupKey = autoPickupTarget && !deferPassiveLayoutRead(cardLink, { starter: true, savedMatch }) ? autoPickupTarget : '';
   // A project already opening from this card needs no sign-in, second
   // Open button or new setup. Keep the usual recovery actions on failure.
-  const layoutPending = Boolean(autoPickupTarget && cardLink?.readiness?.projectHead
-    && !artworkReadOnly && pickupFinished !== autoPickupTarget);
-  const openingInstalled = layoutPending && Boolean(autoPickupKey);
+  const layoutPending = Boolean(autoPickupTarget && !artworkReadOnly && pickupFinished !== autoPickupTarget);
+  const openingInstalled = layoutPending && Boolean(autoPickupKey && cardLink?.readiness?.projectHead);
   const layoutWait = layoutPending && !autoPickupKey ? deferredLayoutNotice(cardLink) : '';
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     const current = automaticPickupCurrent(cardLink);
-    const canStart = automaticStarterCurrent(cardLink, readProjectLifecycle, current);
+    const canStart = automaticStarterCurrent(cardLink, readProjectLifecycle, current, savedMatch);
     return whenPickupVisible(() => {
       if (!canStart()) { setPickupFinished(autoPickupKey); return; }
       autoPickupKeyRef.current = autoPickupKey;

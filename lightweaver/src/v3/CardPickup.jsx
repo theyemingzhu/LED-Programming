@@ -76,11 +76,11 @@ export function guardStarterPickup(link, readLifecycle, stillHere) {
         active.readiness?.[key] === before?.[key]);
   };
 }
-export function automaticStarterCurrent(selected, readLifecycle, current = automaticPickupCurrent(selected)) {
+export function automaticStarterCurrent(selected, readLifecycle, current = automaticPickupCurrent(selected), savedMatch = false) {
   const link = { ...selected, card: { ...selected.card }, readiness: { ...selected.readiness } };
   return guardStarterPickup(link, readLifecycle, () => {
     const live = getCardLinkState();
-    return current() && !deferPassiveLayoutRead(live, { starter: true }) && live.card?.id === link.card?.id && live.validatedBootId === link.validatedBootId
+    return current() && !deferPassiveLayoutRead(live, { starter: true, savedMatch }) && live.card?.id === link.card?.id && live.validatedBootId === link.validatedBootId
       && live.operationGeneration === link.operationGeneration && live.host === link.host && live.transport === link.transport
       && live.readiness?.projectRevision === link.readiness?.projectRevision;
   });

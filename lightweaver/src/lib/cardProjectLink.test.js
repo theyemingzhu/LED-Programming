@@ -94,6 +94,132 @@ function streamReports(t) {
   };
 }
 
+const restarting = { buildNumber: 3500, resetReason: 3, uptimeMs: 4000 };
+
+for (const projectHead of ['', 'previous']) {
+  test(`a restarted layout waits before passive permission even with ${projectHead || 'no'} head`, async t => {
+    const report = streamReports(t);
+    const first = report('', '', { patch: { ...restarting, projectHead } });
+    const p = passivePickup(t, { initial: first, misses: 0 });
+    await p.flush();
+    assert.deepEqual(p.requested, []);
+    assert.equal(p.stored(), null);
+    assert.equal(deferPassiveLayoutRead(first, { starter: true }), true, 'do not reconstruct before the first commit');
+    assert.equal(deferredLayoutNotice(first), 'The card just restarted. The saved layout will be checked shortly.');
+    const update = (uptimeMs, at) => report('', '', { at, patch: { ...restarting, uptimeMs, projectHead: 'committed' } });
+    p.render(update(11999));
+    p.render(update(12000, -1)); // A response to an older request is not proof of a fresh check.
+    p.render(update(12000, null));
+    p.render(update(undefined));
+    await p.flush();
+    assert.deepEqual(p.requested, []);
+    p.render(update(12000));
+    await p.flush();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+    p.cleanup();
+  });
+}
+
+function restartHeartbeat(t, uptime) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const host = 'practice.invalid', card = { id: 'lw-123456789abc' };
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const readiness = { ...restarting, app: 'Lightweaver', provisioningContractVersion: 1, runtimePhase: 'ready',
+    cardId: card.id, bootId: 'first', firmwareVersion: '1.9.1', buildId: 'b'.repeat(40),
+    knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true,
+    projectId: 'tree', projectRevision: 0, projectHead: '', projectFingerprint: FP_A };
+  const requests = [];
+  const link = createCardLink({ host, visibilityTarget: page, directPingIntervalMs: 20000, fetchImpl: async url => {
+    assert.equal(url, 'http://practice.invalid/api/status');
+    requests.push(now);
+    return { ok: true, json: async () => ({ ...readiness, uptimeMs: uptime(now, requests.length) }) };
+  } });
+  t.after(() => link.destroy());
+  const report = (patch, at = now) => link.dispatch({ type: 'direct-status', host, card, expectedCard: card,
+    connected: true, readiness: recordStatusRead({ ...readiness, ...patch }, at) });
+  const tick = async ms => { now += ms; t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  return { link, page, requests, tick, report };
+}
+
+test('a restarted layout brings forward one ordinary status only for the remaining uptime', async t => {
+  const { link, requests, tick, report } = restartHeartbeat(t, (_, i) => i === 1 ? 11999 : 12000);
+  report({ commandReady: false, runtimePhase: 'recovering' });
+  report({ commandReady: true });
+  await tick(7999);
+  assert.deepEqual(requests, []);
+  await tick(1);
+  assert.deepEqual(requests, [9000]);
+  await tick(19999);
+  assert.equal(requests.length, 1);
+  assert.equal(deferPassiveLayoutRead(link.getState()), true);
+  await tick(1);
+  assert.equal(requests.length, 2);
+  assert.equal(deferPassiveLayoutRead(link.getState()), false);
+});
+
+test('a restarted layout keeps the first deadline across an early check, a visibility bounce and stale status', async t => {
+  const { link, page, requests, tick, report } = restartHeartbeat(t, now => 3000 + now);
+  report();
+  await tick(1000);
+  assert.ok(link.checkForController(link.getState()));
+  await tick(1);
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  await tick(1400);
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  await tick(1);
+  report({ uptimeMs: 60000 }, 500);
+  await tick(5597);
+  assert.deepEqual(requests, [2001, 3402]);
+  assert.equal(deferPassiveLayoutRead(link.getState()), true);
+  await tick(1);
+  assert.deepEqual(requests, [2001, 3402, 9000]);
+  assert.equal(deferPassiveLayoutRead(link.getState()), false);
+});
+
+test('a restarted layout wait is confined to the verified legacy software boot and installed project', t => {
+  for (const change of [
+    { resetReason: 1 }, { resetReason: '3' }, { buildNumber: 3499 }, { buildNumber: 3501 },
+    { uptimeMs: -1 }, { uptimeMs: null }, { uptimeMs: '4000' }, { uptimeMs: 12000 },
+    { capabilities: { controllerLease: 1 } }, { knownGoodProject: false }, { projectId: '' },
+    { projectRevision: null }, { projectFingerprint: '' }, { provisionalSetup: true }, { safeMode: true },
+  ]) {
+    const link = streamReports(t)('', '', { patch: { ...restarting, ...change } });
+    assert.equal(deferPassiveLayoutRead(link), false, JSON.stringify(change));
+  }
+  const report = streamReports(t);
+  const link = report('', '', { patch: { ...restarting, projectRevision: 0 } });
+  assert.equal(deferPassiveLayoutRead(link), true);
+  assert.equal(deferPassiveLayoutRead(link, { starter: true, savedMatch: true }), false);
+  for (const change of [{ host: 'other.local' }, { operationGeneration: 8 }, { validatedBootId: 'changed' },
+    { card: { id: 'lw-123456789999' } }, { state: 'connected-bridge', transport: 'bridge' }]) {
+    assert.equal(deferPassiveLayoutRead({ ...link, ...change }), false);
+  }
+});
+
+test('a restarted layout does not interrupt a local writer or bypass a named preview', async t => {
+  const report = streamReports(t);
+  const p = passivePickup(t, { initial: report('', '', { patch: restarting }), writing: true, misses: 0 });
+  const live = report('writer', 'pattern', { patch: restarting });
+  assert.equal(deferPassiveLayoutRead(live, { starter: true, savedMatch: true }), true);
+  assert.match(deferredLayoutNotice(live), /Another Studio window/);
+  p.render(live);
+  const clear = () => report('', '', { patch: { ...restarting, uptimeMs: 12001 } });
+  const first = clear();
+  assert.match(deferredLayoutNotice(first), /confirm the preview has stopped/);
+  p.render(first);
+  p.render(clear());
+  await p.tick();
+  assert.deepEqual(p.requested, []);
+  p.initialWriter.release();
+  await p.tick();
+  assert.deepEqual(p.requested, [[p.cardId, true]]);
+  p.cleanup();
+});
+
 test('Card Home identifies a preview wait without disclosing window or unknown screen labels', t => {
   const report = streamReports(t);
   assert.equal(deferredLayoutNotice(report('other-window', 'layout')),
@@ -114,7 +240,7 @@ test('Card Home hides idle starter settings through a preview wait and pickup, k
   const card = readFileSync(new URL('../v3/lw-card.jsx', import.meta.url), 'utf8');
   const showFacts = new Function('openingInstalled', 'hardwareActionState',
     'return ' + card.match(/\{(\(!openingInstalled .*?\)) && <CardFacts/)[1]);
-  const deps = { installedHome: true, keepProjectForCardControls: () => false,
+  const deps = { installedHome: true, keepProjectForCardControls: () => false, resolution: { kind: 'none' }, cardState: {},
     artworkReadOnly: false, deferPassiveLayoutRead, deferredLayoutNotice, switchingCard: false, saveDeadline: null };
   const render = new Function(...Object.keys(deps), 'cardLink', 'session', 'untouchedStarter', 'pickupFinished', 'renderHomePanels',
     setup.slice(setup.indexOf('  const autoPickupTarget ='), setup.indexOf('  useEffect(', setup.indexOf('  const openingInstalled =')))
@@ -124,6 +250,16 @@ test('Card Home hides idle starter settings through a preview wait and pickup, k
       installation: { fingerprint: FP_A }, identity: link.readiness }, untouched, finished, pending => showFacts(pending, { status }));
   const report = streamReports(t);
   assert.equal(facts(report('', '', { patch: { projectHead: '' } })), true, 'nothing to wait for or open');
+  const recent = report('', '', { patch: { ...restarting, projectHead: '' } });
+  assert.equal(facts(recent), false, 'the first layout may still arrive after a restart');
+  assert.equal(facts(recent, { untouched: false }), true);
+  assert.equal(facts(recent, { status: 'loading' }), true);
+  deps.resolution.kind = 'saved-match';
+  deps.cardState.evidence = { ...recent.readiness, bootId: 'previous' };
+  assert.equal(facts(recent), false, 'a different boot cannot expedite pickup');
+  deps.cardState.evidence = recent.readiness;
+  assert.equal(facts(recent), true, 'an exact local copy can open now');
+  deps.resolution.kind = 'none';
   const active = report('writer', 'pattern');
   assert.equal(facts(active), false);
   assert.equal(facts(active, { status: 'loading' }), true);
