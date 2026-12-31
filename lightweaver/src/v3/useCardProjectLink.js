@@ -4,7 +4,7 @@
 // this browser's memory), asks lib/cardProjectLink.js, and runs the action the
 // answer offers. Nothing here decides wording.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { getCardWriteLeaseRegistry } from '../lib/cardWriteLease.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
@@ -103,6 +103,7 @@ export function useCardProjectLink() {
     return !now.includes(recorded);
   }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
   const bootKey = backupSelectionKey(cardLink);
+  const statusOnly = deferPassiveLayoutRead(cardLink);
   // An old result cannot describe the new card, even for the render before
   // the effect runs. Only an actual empty list confirms there is no copy.
   const backupPending = backupRead?.key !== bootKey;
@@ -135,9 +136,9 @@ export function useCardProjectLink() {
         if (tries > 1) retry(tries - 1);
       });
     };
-    if (connected && cardId) attempt(6);
+    if (connected && cardId && !statusOnly) attempt(6);
     return () => { live = false; if (timer) clearTimeout(timer); };
-  }, [connected, cardId, bootKey, installedId, readiness?.projectHead]);
+  }, [connected, cardId, bootKey, installedId, readiness?.projectHead, statusOnly]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.
   const memory = cardId ? readCardProjectMemory()[cardId] || null : null;

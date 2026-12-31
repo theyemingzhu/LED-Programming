@@ -218,7 +218,7 @@ export function CardPushControl({
   // artwork) goes into the card's own project store so the layout can be
   // reopened with no internet. Its readback can outlive this screen.
   const latestBackupRef = useRef(null);
-  const writeOfflineBackup = async (attempt, layoutReport) => {
+  const writeOfflineBackup = async (attempt, layoutReport, confirmedBoot) => {
     const releaseUpdate = holdUpdateForCardSave();
     const token = Symbol();
     latestBackupRef.current = token;
@@ -227,6 +227,11 @@ export function CardPushControl({
         host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
         previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
         layoutCheck: layoutReport?.check,
+        currentReplacement: confirmedBoot && layoutReport && attempt.replaceProjectIntent ? bootId => {
+          const live = readProjectLifecycle();
+          return latestBackupRef.current === token && confirmedBoot === bootId
+            && live.generation === attempt.generation && live.editedRevision === attempt.revision;
+        } : undefined,
       }).catch(() => ({ ok: false, reason: 'failed' }));
       layoutReport?.finish(result);
       if (latestBackupRef.current !== token) return;
@@ -888,7 +893,7 @@ export function CardPushControl({
         if (attempt.compSentences?.length) showCompSaveNotice(attempt.compSentences);
         recordArtworkVersion({ cardId: verification.cardId });
         onInstalled?.();
-        void writeOfflineBackup(attempt, layoutReport);
+        void writeOfflineBackup(attempt, layoutReport, sample.status.bootId);
       } catch (postVerifyError) {
         // Exact card readback already succeeded. A later Studio publish or
         // local project change cannot turn that fact into "card missing".

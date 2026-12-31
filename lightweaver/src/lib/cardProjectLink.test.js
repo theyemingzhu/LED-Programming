@@ -5,6 +5,7 @@ import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion }
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
+import { deferPassiveLayoutRead } from './cardLink.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 
 const FP_A = 'a'.repeat(32);
@@ -30,7 +31,7 @@ function passivePickup(t, { misses = 1, writing = false } = {}) {
   const deps = {
     cardLink, readiness, cardId, installedId: readiness.projectId, connected: true, backupRead: null, EMPTY_CARD_BACKUP,
     getCardLinkState: () => selected, isCardLinkConnected: link => Boolean(link?.card), installedProjectIdFromCardStatus,
-    getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
+    deferPassiveLayoutRead, getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
     setTimeout: (fn, ms) => { assert.equal(ms, 1500); timer = fn; return 1; }, clearTimeout: () => { timer = null; },
     setBackupRead: value => { if (value) results.push(value); },
     readCardBackupResult: link => readCardLayoutBackup({

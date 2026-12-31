@@ -400,6 +400,15 @@ export function sameLayoutBackupSelection(link, copy) {
     && sameInstallation(link.readiness, copy));
 }
 
+// This sample reconciles controller state only. The next ordinary status
+// may check for a layout even if its head is identical.
+const statusOnly = new WeakMap();
+export function deferPassiveLayoutRead(link) {
+  const sample = statusOnly.get(link?.readiness);
+  return Boolean(sample && link.transport === 'direct' && sample.projectHead === link.readiness.projectHead
+    && sameLayoutBackupSelection(link, sample));
+}
+
 // A confirmation can predate this browser's own layout-only copy. Only
 // advance the frozen expectation. Fresh replies must match it exactly.
 export function projectAfterLayoutBackup(link, expected) {
@@ -1145,12 +1154,13 @@ export function createCardLink({
     }, delayMs);
   }
 
-  function scheduleDirectPing(delayMs = directPingIntervalMs) {
+  function scheduleDirectPing(delayMs = directPingIntervalMs, afterRefusal) {
     stopDirectKeepalive();
     if (destroyed) return;
+    const epoch = visibilityEpoch;
     directPingTimer = setTimeout(() => {
       directPingTimer = null;
-      void runDirectPing();
+      void runDirectPing(afterRefusal, epoch);
     }, delayMs);
   }
 
@@ -1256,9 +1266,14 @@ export function createCardLink({
     return directPingIntervalMs;
   };
 
-  async function runDirectPing() {
+  async function runDirectPing(afterRefusal, scheduledEpoch) {
     if (destroyed || directPinging || !directPingable()) return;
-    if (isHidden()) {
+    const writerCurrent = () => {
+      if (!afterRefusal) return true;
+      try { return scheduledEpoch === visibilityEpoch && afterRefusal(); }
+      catch { return false; }
+    };
+    if (isHidden() || !writerCurrent()) {
       scheduleDirectPing();
       return;
     }
@@ -1266,7 +1281,7 @@ export function createCardLink({
     const epoch = visibilityEpoch;
     const generation = state.operationGeneration;
     const isCurrent = () => epoch === visibilityEpoch && state.host === pingHost
-      && state.operationGeneration === generation && directPingable();
+      && state.operationGeneration === generation && directPingable() && writerCurrent();
     directPinging = true;
     const askDirectOnce = async () => {
       const fetcher = fetchImpl || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
@@ -1305,6 +1320,12 @@ export function createCardLink({
         readiness = await askDirectOnce();
       }
       if (isCurrent()) {
+        if (afterRefusal && typeof readiness === 'object'
+          && (!sameInstallation(readiness, state.readiness) || readiness.projectHead !== state.readiness.projectHead)) {
+          const { cardId, bootId, projectId, projectRevision, projectFingerprint, projectHead } = readiness;
+          statusOnly.set(readiness, { cardId, bootId, projectId, projectRevision, projectFingerprint, projectHead,
+            host: pingHost, operationGeneration: generation, disconnectGeneration: state.disconnectGeneration });
+        }
         dispatch({
           type: 'direct-ping-ok', host: pingHost, readiness,
           card: normalizeCardIdentity(readiness, pingHost),
@@ -1487,12 +1508,12 @@ export function createCardLink({
   return {
     getState: () => state,
     probeTimeout,
-    // A second window just finished a save. Bring forward the normal read
-    // of this connection only. Its reply follows every ordinary link guard.
-    checkForController(expected) {
+    // A second window finished saving or our own commit needs a fresh
+    // status. Bring forward the normal poll with all ordinary link guards.
+    checkForController(expected, afterRefusal) {
       if (destroyed || state !== expected || isHidden() || state.handoffCorrelation || state.requiresStableRevalidation) return false;
-      if (state.state === 'connected-direct' && !directPinging) scheduleDirectPing(0);
-      else if (state.state === 'connected-bridge' && !pinging) schedulePing(0);
+      if (state.state === 'connected-direct' && !directPinging) scheduleDirectPing(0, afterRefusal);
+      else if (!afterRefusal && state.state === 'connected-bridge' && !pinging) schedulePing(0);
       else return false;
       return true;
     },

@@ -6,8 +6,10 @@ import { classifyCardReadiness } from './cardReadiness.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { activeCardUpdateState } from './cardLifecycle.js';
 import { recordStatusRead } from './cardConnection.js';
-import { canControlCard, cardControlGeneration, knownController, observeCardController } from './cardController.js';
-import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
+import { canControlCard, cardControlGeneration, getCardController, knownController, observeCardController } from './cardController.js';
+import { getActiveCardTransportAuthority, reacquireCardTransportAuthority, readPersistedCardIdentity } from './cardTransport.js';
+import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
+import { cardSwitchPending } from './cardSwitch.js';
 import { LAYOUT_BACKUP_KIND, noteLayoutIssue, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
 import { layoutBackupSignal } from './cardProjectRepository.js';
 
@@ -58,6 +60,7 @@ export async function saveInstalledLayoutBackup({
   linkState = getCardLinkState, getAuthority = getActiveCardTransportAuthority,
   reacquire = reacquireCardTransportAuthority, read = readCardLayoutBackup,
   write = writeCardLayoutBackup, wait = delay, layoutCheck,
+  currentReplacement, checkForController = (link, current) => getSharedCardLink().checkForController(link, current),
   publish = event => getSharedCardLink().dispatch(event),
 } = {}) {
   try {
@@ -192,8 +195,32 @@ export async function saveInstalledLayoutBackup({
     writing = pending;
     try {
       if (layoutCheck) layoutCheck.stage = 'prepare';
+      // A direct Card replacement can return to Patterns before the first
+      // normal status poll. If its layout GET was refused, ask for status
+      // sooner while this exact writer is current. The commit is not proof.
+      const selected = replaceProject && currentReplacement && readPersistedCardIdentity();
+      const watchRefusal = selected?.id === cardId && authority.exactWritesRequired && supportsExactCardWrites(status)
+        && !status.capabilities?.controllerLease && typeof projectHead === 'string';
+      const onReadRefused = sameCommit => {
+        const writerGeneration = cardControlGeneration(cardId);
+        const current = () => {
+          const live = linkState(), paired = readPersistedCardIdentity(), writers = getCardWriteLeaseRegistry();
+          return (!writing || writing === pending) && currentReplacement(bootId) && sameCommit()
+            && !cardSwitchPending() && getAuthority(host) === authority && sameLayoutBackupSelection(live, copy)
+            && live.state === 'connected-direct' && live.transport === 'direct' && !live.missedPings
+            && live.expectedCard?.id === cardId && live.readiness.projectHead === projectHead
+            && supportsExactCardWrites(live.readiness) && !live.readiness.capabilities?.controllerLease
+            && !live.readiness.hasCandidate && !live.readiness.wiringProbation?.active
+            && authority.operationGeneration === operationGeneration && paired?.id === cardId
+            && paired.pickerSelectionId === selected.pickerSelectionId && paired.exactWritesRequired
+            && writerGeneration === cardControlGeneration(cardId) && canControlCard(live) && !getCardController(cardId).busy
+            && !writers.holds(cardId) && !writers.readOwner(cardId);
+        };
+        if (writing === pending && current()) checkForController(linkState(), current);
+      };
       pending.done = write({
-        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(), layoutCheck,
+        authority, project, card: status, owner, expectedHead: head, layoutCheck,
+        signal: layoutBackupSignal(watchRefusal ? onReadRefused : undefined),
       });
       const result = await pending.done;
       if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected(result.verifiedHead)) {
