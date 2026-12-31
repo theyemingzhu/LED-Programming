@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createLightsDirector, LIGHTS_LEVEL, lightsHeld } from './lightsDirector.js';
 import { suspendLights } from './lightsHold.js';
 import { beginCompAction } from './editorTrail.js';
-import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
+import { clearCardActionTrail, createFrameCountSnapshot, frameCountDelta, readCardActionTrail, startPreviewCounts } from './cardActionTrail.js';
 import { nextKeepQuietTime, quietTimerReason } from './keepQuietTime.js';
 
 // A clock and timers the test advances by hand.
@@ -121,6 +121,82 @@ for (const screen of ['pattern', 'layout']) test('only an accepted, exact ' + sc
   assert.notEqual(proof().stream, second.stream, 'same claim after reopening the stream');
   claim.release();
   assert.equal(proof(), null);
+});
+
+test('a brief release for the same editor keeps a separate measurement ending before its next confirmation', async () => {
+  const { director, sessions } = setup({ undelivered: true });
+  director.setFrontScreen('pattern');
+  const target = { ...editorTarget, controllerGeneration: 8 };
+  const claim = () => claimOf(director, 'editor', '#abba11', { ...editorClaim, ...target,
+    screen: 'pattern', source: 'By GPIO · Aurora', validate: () => true });
+  const first = claim();
+  await director.whenSettled();
+  const session = sessions[0];
+  const snapshot = createFrameCountSnapshot();
+  let accepted = 1, missed = 0;
+  session.deliveryStats = () => snapshot({ accepted, missed, timeouts: 0, httpErrors: 0, gaps: 0,
+    beforeReplyErrors: missed / 2, unreadableReplies: missed / 2 }, 0);
+  const confirm = () => {
+    session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+    return director.patternDelivery(target);
+  };
+  const start = confirm();
+  const receipt = {}, selection = {};
+  startPreviewCounts(receipt, { head: 'initial' }, start, selection);
+  accepted = 20;
+  missed = 2;
+  // A layout commit changes the clock scope. The same editor returns
+  // before its queued Stop begins, so this is still one measured session.
+  first.release({ immediate: true });
+  const second = claim();
+  await director.whenSettled();
+  assert.equal(sessions.length, 1);
+  assert.equal(director.patternDelivery(target), null);
+  accepted++;
+  const resumed = confirm();
+  assert.notEqual(start.stream, resumed.stream);
+  startPreviewCounts(receipt, { head: 'after-backup' }, resumed, selection);
+  assert.deepEqual(receipt.earlierCounts, {
+    accepted: 19, missed: 2, timeouts: 0, httpErrors: 0, gaps: 0, beforeReplyErrors: 1, unreadableReplies: 1,
+  });
+  accepted += 48;
+  assert.deepEqual(frameCountDelta(receipt.startCounts, confirm().counts),
+    { accepted: 48, missed: 0, timeouts: 0, httpErrors: 0, gaps: 0 });
+  second.release({ immediate: true });
+  await director.whenSettled();
+});
+
+test('a changed driver, source, boot, grant or competing claim cannot carry earlier counts', async () => {
+  for (const change of ['driver', 'source', 'boot', 'generation', 'test', 'round-trip']) {
+    const { director, sessions, clock } = setup({ undelivered: true });
+    director.setFrontScreen('pattern');
+    const target = { ...editorClaim, controllerGeneration: 8, screen: 'pattern', source: 'Aurora', validate: () => true };
+    const first = claimOf(director, 'editor', '#010101', target);
+    await director.whenSettled();
+    const confirm = () => {
+      const session = sessions.at(-1);
+      session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+      return director.patternDelivery(target);
+    };
+    sessions[0].deliveryStats = () => ({ accepted: 20, missed: 2 });
+    assert.ok(confirm()?.delivered);
+    if (change === 'test') {
+      const test = claimOf(director, 'test', '#010101', { ...target, level: 'test' });
+      test.release();
+    } else if (change === 'round-trip') {
+      first.setSource('Plasma');
+      first.setSource('Aurora');
+    } else {
+      first.release({ immediate: true });
+      if (change === 'boot') target.bootId = 'boot-2';
+      if (change === 'generation') target.controllerGeneration++;
+      if (change === 'source') target.source = 'Plasma';
+      claimOf(director, change === 'driver' ? 'other' : 'editor', '#010101', target);
+    }
+    await director.whenSettled();
+    await clock.advance(70);
+    assert.equal(confirm().stream.earlier, undefined, change);
+  }
 });
 
 test('quiet saves need a frame prepared after their wait, even if an older reply arrives late', async () => {

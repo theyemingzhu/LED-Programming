@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
-  frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
+  earlierPreviewText, frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
 } from '../../lib/cardActionTrail.js';
 import { CURRENT_BOOT_MAX_AGE_MS, currentBootReport } from '../../lib/cardCrashReport.js';
 import './card-action-trail.css';
@@ -43,6 +43,7 @@ function SaveTiming({ timing }) {
       {timing.pauseCount > 0 && <p>{pauseText(timing)}</p>}
       {timing.pausedMs > 0 && <p>Pauses in the final countdown are part of the wait before saving.</p>}
       {timing.reset && <p>{timing.reset} · {durationLabel(timing.resetAt)} after {timing.kind === 'layout-edit' ? 'edit' : 'selection'}.</p>}
+      {timing.earlierCounts !== undefined && <p>{earlierPreviewText(timing.earlierCounts)}</p>}
       {timing.counts && <>
         <p>Final preview · {frameCountText(timing.counts)}</p>
         {timing.counts.frameTimeouts > 0 && <p>{frameTimeoutText(timing.counts)}</p>}

@@ -59,12 +59,19 @@ function unclassifiedDeliveries({ missed, timeouts, httpErrors, interruptedRepli
   return remaining >= 0 ? remaining : null;
 }
 
-function timerDetails(reason, ms, counts, pauseCount) {
+function timerDetails(reason, ms, counts, pauseCount, earlierCounts) {
   const details = pauseDuration(reason, ms);
   if (reason !== 'timer-due') return details;
   if (bounded(pauseCount) && pauseCount > 0) details.pauseCount = pauseCount;
+  const final = checkedCounts(counts);
+  if (final) details.counts = final;
+  if (earlierCounts !== undefined) details.earlierCounts = checkedCounts(earlierCounts) ?? null;
+  return details;
+}
+
+function checkedCounts(counts) {
   if (!counts || !counterKeys.every(key => bounded(counts[key]))
-    || counts.timeouts + counts.httpErrors > counts.missed || counts.gaps > counts.accepted) return details;
+    || counts.timeouts + counts.httpErrors > counts.missed || counts.gaps > counts.accepted) return undefined;
   // Older local receipts did not measure these two intervals.
   const measured = gapKeys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
     && counts.slowSends + counts.lateStarts <= counts.gaps;
@@ -104,7 +111,7 @@ function timerDetails(reason, ms, counts, pauseCount) {
   if (bounded(counts.sequenceRecoveries) && counts.sequenceRecoveries > 0
     && counts.sequenceRecoveries <= Math.min(uncertain, counts.accepted)) keys.push('sequenceRecoveries');
   if (counts.gaps > 0 && bounded(counts.longestGapMs) && counts.longestGapMs >= 1500) keys.push('longestGapMs');
-  return { ...details, counts: Object.fromEntries(keys.map(key => [key, counts[key]])) };
+  return Object.fromEntries(keys.map(key => [key, counts[key]]));
 }
 
 // Only live snapshots can establish ordering. Aggregate and older receipts
@@ -112,8 +119,9 @@ function timerDetails(reason, ms, counts, pauseCount) {
 const intervalSamples = new WeakMap();
 export function createFrameCountSnapshot() {
   const session = {};
+  let order = 0;
   return (counts, intervals) => {
-    intervalSamples.set(counts, { session, intervals });
+    intervalSamples.set(counts, { session, intervals, order: ++order });
     return Object.freeze(counts);
   };
 }
@@ -133,7 +141,30 @@ export function frameCountDelta(start, end) {
     const gaps = end.recentGaps.slice(-delta.gaps);
     if (gaps.every(ms => bounded(ms) && ms >= 1500)) delta.longestGapMs = Math.max(...gaps);
   }
-  return timerDetails('timer-due', 0, delta).counts;
+  return checkedCounts(delta);
+}
+
+// Only the immediately preceding measured turn of this same press can
+// explain earlier failures. Never sum across breaks or restored samples.
+export function startPreviewCounts(receipt, scope, delivery, selection) {
+  const { stream, counts } = delivery;
+  if (receipt.startCounts && (selection || receipt.selection)) {
+    const prior = stream.earlier;
+    const start = intervalSamples.get(receipt.startCounts);
+    const release = intervalSamples.get(prior?.counts);
+    const next = intervalSamples.get(counts);
+    const same = selection && selection === receipt.selection && receipt.earlierCounts === undefined
+      && prior && prior.turn === receipt.stream.turn && prior.turn + 2 === stream.turn
+      && start && start.session === release?.session && start.session === next?.session
+      && start.order < release.order && release.order < next.order;
+    receipt.earlierCounts = same ? frameCountDelta(receipt.startCounts, prior.counts) ?? null : null;
+  }
+  Object.assign(receipt, { scope, stream, startCounts: counts, selection });
+}
+
+export function earlierPreviewText(counts) {
+  if (counts === undefined) return '';
+  return counts ? 'Earlier preview · ' + frameCountText(counts) : 'Earlier preview counts unavailable.';
 }
 
 export function frameCountText(counts) {
@@ -254,7 +285,7 @@ function restore(events) {
       || !number(event.click) || !kinds.has(event.kind)
       || !(event.step === 'start' || steps.has(event.step) || validOutcome(event.kind, event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
-    const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts, event.pauseCount) : {};
+    const pause = canTimeEdit(kind) && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts, event.pauseCount, event.earlierCounts) : {};
     const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
     return [{ click, kind, at, step, elapsed, ...build, ...allowed(event), ...pause }];
   });
@@ -337,7 +368,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
   }
   // The timer can outlive a successful frame receipt. Keep its notes on
   // that one press, never on a later action. Preserve the original receipt.
-  function timer(id, saveReason, pausedMs, counts) {
+  function timer(id, saveReason, pausedMs, counts, earlierCounts) {
     if (!pattern || pattern.id !== id || !saveReasonText(saveReason) || pattern.last === saveReason) return;
     if (pending.has(id)) { pattern.waiting = saveReason; return; }
     if (isPause(saveReason) && !isPause(pattern.last)) pattern.pauses++;
@@ -354,7 +385,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
       const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== pause && i !== latest && i !== reset);
       if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
-    append(pattern.action, 'timer', { screen: pattern.action.details.screen, saveReason, ...timerDetails(saveReason, pausedMs, counts, pattern.pauses) }, now());
+    append(pattern.action, 'timer', { screen: pattern.action.details.screen, saveReason, ...timerDetails(saveReason, pausedMs, counts, pattern.pauses, earlierCounts) }, now());
   }
   function finish(id, outcome, context) {
     const action = pending.get(id);
@@ -411,7 +442,7 @@ let shared;
 const trail = () => shared ||= createCardActionTrail();
 export const beginCardAction = (kind, context) => trail().begin(kind, context);
 export const noteCardAction = (id, step, context) => trail().note(id, step, context);
-export const noteCardTimer = (id, reason, pausedMs, counts) => { if (id) trail().timer(id, reason, pausedMs, counts); };
+export const noteCardTimer = (id, reason, pausedMs, counts, earlierCounts) => { if (id) trail().timer(id, reason, pausedMs, counts, earlierCounts); };
 export const finishCardAction = (id, outcome, context) => trail().finish(id, outcome, context);
 export const readCardActionTrail = () => trail().read();
 export const subscribeCardActionTrail = listener => trail().subscribe(listener);
@@ -464,6 +495,7 @@ export function recentSaveTiming(snapshot) {
     pausedMs: due.pausedMs, playbackMs: stored?.elapsed ?? null, completionMs: last.elapsed,
     ...(firstPause && firstPause.elapsed <= due.elapsed && { firstPauseMs: firstPause.elapsed, pauseCount: due.pauseCount }),
     reset: reset && saveReasonText(reset.saveReason), resetAt: reset?.elapsed, counts: due.counts,
+    ...(reset && !layout && due.earlierCounts !== undefined && { earlierCounts: due.earlierCounts }),
   };
 }
 
@@ -486,6 +518,7 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
     [timing.firstFrameMs != null && 'First frame ' + timing.firstFrameMs + ' ms', 'Save began after ' + seconds(timing.untilWriteMs),
       timing.pausedMs && 'Paused ' + seconds(timing.pausedMs), 'Save step ' + seconds(timing.completionMs)].filter(Boolean).join(' · '));
   if (timing?.pauseCount) lines.push(pauseText(timing));
+  if (timing?.earlierCounts !== undefined) lines.push(earlierPreviewText(timing.earlierCounts));
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
   if (timing?.counts?.frameTimeouts) lines.push(frameTimeoutText(timing.counts));
   const failure = frozen.at(-1);

@@ -9,7 +9,7 @@ import { getCardLinkState } from '../lib/cardLink.js';
 import { subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { getLightsDirector } from '../lib/lightsDirector.js';
 import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent, quietTimerReason } from '../lib/keepQuietTime.js';
-import { beginCardAction, frameCountDelta, noteCardTimer } from '../lib/cardActionTrail.js';
+import { beginCardAction, frameCountDelta, noteCardTimer, startPreviewCounts } from '../lib/cardActionTrail.js';
 import { actionTarget } from '../lib/editorTrail.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
@@ -100,10 +100,19 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   // An unrelated hold, a new edit or a different attempt retires the
   // entire scope, even while waiting for a picture or its acknowledgement.
   const clock = useRef(null);
-  const target = active && !paused && eligible(control, {}) && keepQuietTarget(getCardLinkState(), cardId, projectId);
+  const link = active && !paused && eligible(control, {}) && getCardLinkState();
+  const target = link && keepQuietTarget(link, cardId, projectId);
   const route = globalThis.location?.hash;
   const scope = useMemo(() => target ? { screen } : null,
     [target, route, screen, cardId, projectId, control.generation, loadKey, editKey, marker, tries, follow.who]);
+  // A late backup head restarts the real clock above. It needn't hide
+  // earlier observations for the same press on the same installed edit.
+  const selection = useRef(null);
+  selection.current = useMemo(() => screen === 'pattern' && compEdit ? {} : null,
+    [screen, compEdit, route, cardId, projectId, control.generation, loadKey, editKey, marker, tries,
+      link?.operationGeneration, link?.disconnectGeneration, link?.expectedCard?.pickerSelectionId,
+      link?.host, link?.transport, link?.validatedBootId, link?.readiness?.buildId,
+      link?.readiness?.projectRevision, link?.readiness?.projectFingerprint]);
   saveRef.current = due ? { scope, save } : null;
   // An owed draft alone has no authority. Only a live edit in its current
   // editor can hold the update, including short waits for a fresh frame.
@@ -128,12 +137,12 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       bootId: link.validatedBootId, controllerGeneration: control.generation }, screen);
   };
   useEffect(() => {
-    const note = (reason, pausedMs, counts) => {
+    const note = (reason, pausedMs, counts, earlierCounts) => {
       const receipt = observed.current;
       if (!reason || !receipt || receipt.marker !== marker) return;
       if (receipt.binding ? receipt.binding !== keepQuietTarget(getCardLinkState(), cardId, projectId)
         || marker.superseded || marker.documentGeneration !== documentGeneration : !compAction?.current) return;
-      noteCardTimer(receipt.id, reason, pausedMs, counts);
+      noteCardTimer(receipt.id, reason, pausedMs, counts, earlierCounts);
     };
     if (!scope) {
       note(quietTimerReason(clock.current, null, follow.state, due));
@@ -169,7 +178,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const receipt = observed.current;
       if (receipt && receipt.marker === marker && next?.stream && delivery?.delivered && delivery.counts
         && (receipt.scope !== scope || receipt.stream !== next.stream)) {
-        Object.assign(receipt, { scope, stream: next.stream, startCounts: delivery.counts });
+        startPreviewCounts(receipt, scope, delivery, selection.current);
       }
       note(quietTimerReason(clock.current, next, state, due, delivery));
       clock.current = next;
@@ -187,7 +196,10 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
         if (!quietDeliveryCurrent(next, finalDelivery)) { note('frame-unverified'); schedule(); return; }
         const sameStream = receipt && receipt === observed.current && receipt.scope === scope && next.stream
           && receipt.stream === next.stream && next.stream === finalDelivery?.stream;
-        note('timer-due', Math.round(next.spent), sameStream ? frameCountDelta(receipt.startCounts, finalDelivery.counts) : undefined);
+        const earlier = receipt?.earlierCounts;
+        const incomplete = earlier && (!sameStream || receipt.selection !== selection.current);
+        note('timer-due', Math.round(next.spent), sameStream ? frameCountDelta(receipt.startCounts, finalDelivery.counts) : undefined,
+          incomplete ? null : earlier);
         setTries(count => count + 1);
         saveRef.current.save();
       };
