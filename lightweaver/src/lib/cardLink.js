@@ -418,12 +418,21 @@ function otherEditorStreaming(link) {
 // commit. Even asking to list an empty store would replace its permission.
 const LAYOUT_STARTUP_MS = 12000;
 const layoutStartup = new WeakMap();
+const resumedLayout = new WeakMap();
 function pendingLayoutStartup(link) {
   const wait = layoutStartup.get(link?.readiness);
   return wait && exactLegacyDirect(link) && sameLayoutBackupSelection(link, wait) ? wait : null;
 }
 
-function trackLayoutStartup(link, event, previous) {
+// Keep the first checked head tied to the original, held transport. This
+// observes a read target only. It is not a receipt for a successful save.
+export function sameRestartLayout(initial, current) {
+  const held = pendingLayoutStartup(initial);
+  return Boolean(held && resumedLayout.get(current?.readiness) === held
+    && sameLayoutBackupSelection(current, held) && exactLegacyDirect(current) && !deferPassiveLayoutRead(current));
+}
+
+function trackLayoutStartup(link, event, before) {
   const status = link.readiness;
   if (status?.buildNumber !== 3500 || status.resetReason !== 3 || !exactLegacyDirect(link)
     || !isFreshCardLinkConnected(link) || status.provisionalSetup || status.productionJobId || !installedProjectIdFromCardStatus(status)
@@ -432,10 +441,14 @@ function trackLayoutStartup(link, event, previous) {
   // The head may advance while we wait. Only a subsequent status request
   // can lift the hold, never elapsed time or a locally updated receipt.
   const validUptime = Number.isInteger(status.uptimeMs) && status.uptimeMs >= 0 && status.uptimeMs <= 0xffffffff;
+  const held = pendingLayoutStartup(before);
+  const previous = held || (before.readiness?.projectHead === status.projectHead && resumedLayout.get(before.readiness));
   if (sameLayoutBackupSelection(link, previous)) {
     const fresh = status === event.readiness && ['direct-status', 'direct-ping-ok'].includes(event.type)
       && statusReadAfter(status, previous.observedAt);
-    if (!fresh || !validUptime || status.uptimeMs < LAYOUT_STARTUP_MS) layoutStartup.set(status, previous);
+    if (fresh && validUptime && status.uptimeMs >= LAYOUT_STARTUP_MS) {
+      if (!event.explicitRecheck && status.buildId === before.readiness.buildId) resumedLayout.set(status, previous);
+    } else if (held) layoutStartup.set(status, previous);
     return;
   }
   if (!validUptime || status.uptimeMs >= LAYOUT_STARTUP_MS) return;
@@ -1463,7 +1476,7 @@ export function createCardLink({
     const prev = state;
     if (next.readiness !== prev.readiness) {
       previewForPickup = trackPreviewForPickup(next, event, previewForPickup);
-      trackLayoutStartup(next, event, pendingLayoutStartup(prev));
+      trackLayoutStartup(next, event, prev);
     }
     state = next;
     // Polls already in flight predate a successful explicit recheck.

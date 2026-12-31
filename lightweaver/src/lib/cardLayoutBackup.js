@@ -128,6 +128,7 @@ export async function readCardLayoutBackup({
     // must name the layout head just reported by the installed project.
     if ((card?.cardId && card.cardId !== authority.cardId) || (card?.bootId && card.bootId !== authority.bootId)) return null;
     const binding = !card && layoutLink ? authority.layoutReadBinding?.(layoutLink) : null;
+    if (binding?.reader) authority = binding.reader;
     const head = binding?.head ?? card?.projectHead;
     let grant;
     const current = () => !binding || (binding.readCurrent() && grant && grant === authority.ownerCapability);
