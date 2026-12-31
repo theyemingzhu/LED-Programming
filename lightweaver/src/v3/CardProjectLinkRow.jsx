@@ -7,7 +7,7 @@ import { useCardProjectLink } from './useCardProjectLink.js';
 
 const QUIET_STATES = new Set(['matches', 'blank']);
 
-export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = false, versionsOnly = false }) {
+export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = false, versionsOnly = false, layoutWaiting = false }) {
   const { link, run } = useCardProjectLink();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -45,7 +45,7 @@ export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = fa
 
   return (
     <div className="lw-card-link" data-testid="card-project-link" data-state={link.state}>
-      <p data-testid="card-project-link-line">{link.line}</p>
+      {!(layoutWaiting && link.state === 'different-not-in-library') && <p data-testid="card-project-link-line">{link.line}</p>}
       {link.hint && !(savePending && reviewingSave) && <p data-testid="card-project-link-hint">{link.hint}</p>}
       {link.primary && !(savePending && reviewingSave) && (
         <button type="button" className={savePending ? 'btn primary' : 'btn'} data-testid="card-project-link-primary" disabled={busy} onClick={() => act(link.primary)}>

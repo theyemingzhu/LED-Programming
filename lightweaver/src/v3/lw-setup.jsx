@@ -30,7 +30,7 @@ import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
-import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, deferPassiveLayoutRead, deferredLayoutNotice, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
 import { activateCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
@@ -188,6 +188,7 @@ export function SetupScreen({
   // as the typed-count form below; SetupScreen hands the editor up.
   onCountEditor = null,
   onLoadOfferChange,
+  onLayoutWaitChange,
   installAction = null,
   startOwnsPrimary = false,
   startActions = null,
@@ -1115,17 +1116,20 @@ export function SetupScreen({
       : resolution.resolved?.source === 'current' ? 'Check open project' : 'Open saved copy';
   const cardCopyWarning = 'The copy from the card may be missing the original artwork.';
   const replaceWarning = `Saving “${openProjectName}” to this card replaces the project on it.`;
-  const autoPickupKey = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
+  const autoPickupTarget = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
     && session.draft.relationship === 'none'
     // Only a card that proves exactly what it holds: a legacy card (no
     // fingerprint) or a production job card still asks the owner first.
     && /^[a-f0-9]{16,64}$/.test(session.installation.fingerprint || '')
     && !String(cardLink?.readiness?.productionJobId || '')
     ? `${session.identity.cardId}:${session.identity.bootId}` : '';
+  const autoPickupKey = autoPickupTarget && !deferPassiveLayoutRead(cardLink, { starter: true }) ? autoPickupTarget : '';
   // A project already opening from this card needs no sign-in, second
   // Open button or new setup. Keep the usual recovery actions on failure.
-  const openingInstalled = Boolean(autoPickupKey && cardLink?.readiness?.projectHead
-    && !artworkReadOnly && pickupFinished !== autoPickupKey);
+  const layoutPending = Boolean(autoPickupTarget && cardLink?.readiness?.projectHead
+    && !artworkReadOnly && pickupFinished !== autoPickupTarget);
+  const openingInstalled = layoutPending && Boolean(autoPickupKey);
+  const layoutWait = layoutPending && !autoPickupKey ? deferredLayoutNotice(cardLink) : '';
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     const current = automaticPickupCurrent(cardLink);
@@ -1139,6 +1143,16 @@ export function SetupScreen({
       });
     });
   }, [autoPickupKey]);
+  // Keep project choices below a waiting card until that same pickup ends.
+  const pendingTarget = layoutWait || openingInstalled ? autoPickupTarget : '';
+  const layoutWaiting = Boolean(layoutWait);
+  React.useLayoutEffect(() => {
+    if (!pendingTarget || !onLayoutWaitChange) return;
+    return () => onLayoutWaitChange(false);
+  }, [pendingTarget, onLayoutWaitChange]);
+  React.useLayoutEffect(() => {
+    if (layoutWaiting) onLayoutWaitChange?.(true);
+  }, [layoutWaiting, pendingTarget, onLayoutWaitChange]);
   const identityStatus = finishingTest ? 'Checking card' : wiringTestActive
     ? 'Testing lights'
     : identityLifecycle.connectionLabel || identityLifecycle.label;
@@ -1592,6 +1606,7 @@ export function SetupScreen({
     // Identity row and phase ladder therefore spanned the whole window while
     // every other Studio screen sat in 720px. It is now the column.
     <div
+      key="journey"
       className="lw-setup-journey"
       hidden={switchingCard}
       data-testid="setup-journey"
@@ -1717,7 +1732,7 @@ export function SetupScreen({
                   >
                     Control installed project
                   </button>
-                  {playbackText && <small>{playbackText}</small>}
+                  {playbackText && !(layoutWait && session.playback.source === 'external') && <small>{playbackText}</small>}
                 </div>
               )}
               {/* No Patterns/Layout doors on a blank card: until the lights are
@@ -1807,7 +1822,8 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
+            {layoutWait && <p role="status" data-testid="card-layout-waiting">{layoutWait}</p>}
+            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow layoutWaiting={Boolean(layoutWait)} onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
             <CheckForNewVersion />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">
@@ -1900,5 +1916,10 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
-  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled || switchingCard, Boolean(saveDeadline))}</>;
+  return <>
+    {layoutWaiting && panel}
+    {!openingInstalled && firstRunGuide}
+    {!layoutWaiting && panel}
+    {renderHomePanels?.(openingInstalled || Boolean(layoutWait) || switchingCard, Boolean(saveDeadline))}
+  </>;
 }

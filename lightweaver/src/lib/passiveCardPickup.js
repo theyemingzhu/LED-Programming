@@ -5,15 +5,15 @@ import { cardSwitchPending, subscribeCardSwitch } from './cardSwitch.js';
 export function whenPickupVisible(start, page = globalThis.document) {
   const ready = () => !page?.hidden && !page?.prerendering
     && page?.visibilityState !== 'hidden' && page?.visibilityState !== 'prerender';
-  if (ready()) {
+  if (ready() && !cardSwitchPending()) {
     start();
     return;
   }
   let unsubscribe;
   const cancel = () => {
     unsubscribe?.();
-    page.removeEventListener('visibilitychange', resume);
-    page.removeEventListener('prerenderingchange', resume);
+    page?.removeEventListener('visibilitychange', resume);
+    page?.removeEventListener('prerenderingchange', resume);
   };
   const resume = () => {
     if (!ready()) return;
@@ -26,7 +26,8 @@ export function whenPickupVisible(start, page = globalThis.document) {
     cancel();
     start();
   };
-  page.addEventListener('visibilitychange', resume);
-  page.addEventListener('prerenderingchange', resume);
+  page?.addEventListener('visibilitychange', resume);
+  page?.addEventListener('prerenderingchange', resume);
+  if (ready()) resume();
   return cancel;
 }

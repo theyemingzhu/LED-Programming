@@ -1225,6 +1225,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   // Load for this card's project — the Matching-card-project panel below
   // suppresses its duplicate offer while it is (one project, one Load).
   const [setupLoadOffer, setSetupLoadOffer] = useState(false);
+  const [layoutWaiting, setLayoutWaiting] = useState(false);
   const [countEditor, setCountEditor] = useState(null);
   const rememberedHost = readStoredCardHost() || cardHost;
   const sharedJourney = useSetupJourney({
@@ -1464,7 +1465,6 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   // close Card settings under the owner who just changed one.
   const playbackKey = playbackHome ? JSON.stringify([installed.cardId, installed.projectId]) : '';
   const showPlayback = playbackHome && settingsFor !== playbackKey;
-  const settingsHasNewCardLink = playbackHome && !showPlayback;
   const toggleSettings = show => {
     setSettingsFor(show ? playbackKey : '');
     requestAnimationFrame(() => {
@@ -1482,10 +1482,12 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   const stripCount = cardLifecycle?.exactProject && !freshWorkspace && lightCount > 0
     && studioLightCount === lightCount
     ? physicalStrips(currentProject?.layout?.strips || []).length : 0;
-  const showProjectStart = route.section === 'overview' && !playbackHome && !showPublicWorkerStart
+  const offerProjectStart = route.section === 'overview' && !playbackHome && !showPublicWorkerStart
     && !(setupLoadOffer && currentProject?.id && currentProject.id === cardLink?.readiness?.projectId)
     && !installIntentOpen && !cardRoute.get('task') && !wiringTestActive && !cardBlackedOut
     && !['updating', 'update-recovering', 'wrong-card', 'update-rolled-back', 'wiring-test-restart', 'discovery-setup'].includes(cardLifecycle?.state);
+  const showProjectStart = offerProjectStart && !layoutWaiting;
+  const choicesBelow = (playbackHome && !showPlayback) || (offerProjectStart && layoutWaiting);
   const canContinue = !freshWorkspace && Boolean(currentProject?.name);
   const library = useOptionalCloudLibrary();
   const onlineDrawing = showProjectStart && !pendingInstallationVerification
@@ -1659,7 +1661,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           inspectedId: usbCheck?.kind === 'inspection' ? checkedId : '',
           retire: () => { setFirstCable(null); setUsbCheck(null); },
         }}
-        settingsHasNewCardLink={settingsHasNewCardLink}
+        settingsHasNewCardLink={choicesBelow}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}
@@ -1694,6 +1696,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
         onSaveProject={onSaveProject}
         firmwareReleaseManifest={firmwareReleaseManifest}
         onLoadOfferChange={setSetupLoadOffer}
+        onLayoutWaitChange={setLayoutWaiting}
         onCountEditor={setCountEditor}
         installAction={installAction}
         chipHost={chipSlot}
@@ -1942,8 +1945,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                 </div>
               )}
               <div className="card-settings-grid">{content}</div>
-              {settingsHasNewCardLink && <p><NewCardLink /></p>}
-              {playbackHome && !showPlayback && (
+              {choicesBelow && <p><NewCardLink /></p>}
+              {choicesBelow && (
                 <div className="card-first-run-options">
                   <section className="card-project-start" aria-label="Choose a project">
                     <h2>Choose a project</h2>

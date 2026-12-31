@@ -286,6 +286,11 @@ export function statusReadBefore(status, time) {
   return Number.isFinite(time) && statusReadTimes.get(status) < time;
 }
 
+// An untagged reply cannot prove a new request started after an observation.
+export function statusReadAfter(status, time) {
+  return Number.isFinite(time) && statusReadTimes.get(status) > time;
+}
+
 async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard, keepHost }) {
   const ctrl = new AbortController();
   controllers.push(ctrl);
