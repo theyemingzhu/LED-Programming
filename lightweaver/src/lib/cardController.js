@@ -682,13 +682,15 @@ export function createCardController({
   // The card can publish the new offline head while its commit reply is
   // still travelling. This poll alone cannot confirm a save. Fence both
   // bindings until the exact commit reply and this same observation agree.
+  // The first copy has an explicit empty head. targetOf also normalizes
+  // missing heads to '', so require the actual reported value here.
   function holdLayoutCommit(link, generation, body, signal) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (entry?.layoutCommit || (entry?.flight && !target.localOnly)) throw failed('controller-busy');
     if (!valid(target, entry) || entry.expected || entry.activation || entry.testing || entry.snapshot.busy || selected !== target.id
       || !confirmedConfig(target) || link.validatedBootId !== target.bootId || !supportsExactCardWrites(target.status)
-      || !target.head || !target.status.projectFingerprint
+      || typeof target.status.projectHead !== 'string' || !target.status.projectFingerprint
       || !Number.isSafeInteger(target.status.projectRevision) || !body?.projectId || body.projectId !== target.status.projectId
       || body.cardId !== target.id || body.bootId !== target.bootId || body.expectedHead !== target.head
       || !Number.isSafeInteger(body.operationGeneration) || body.operationGeneration < 1 || body.operationGeneration !== link.operationGeneration
@@ -697,6 +699,7 @@ export function createCardController({
     const visit = selectionVersion;
     const finish = holdCommand(link, generation);
     const matches = (current, observed, key) => observed?.key === key && observed.localOnly === target.localOnly
+      && typeof observed.status.projectHead === 'string'
       && observed.host === target.host && observed.transport === target.transport && current.state === link.state
       && current.validatedBootId === target.bootId && supportsExactCardWrites(observed.status)
       && current.operationGeneration === link.operationGeneration && current.disconnectGeneration === link.disconnectGeneration
