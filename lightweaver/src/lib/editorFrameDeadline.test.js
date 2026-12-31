@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTransportAuthority } from './cardTransport.js';
 import { createCardFrameStream } from './cardFrameStream.js';
+import { beginCompAction } from './editorTrail.js';
 import { createLightsDirector } from './lightsDirector.js';
 import { frameTimeoutDetails, interruptedFrameReply, readFrameReply } from './previewRequestTiming.js';
 import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.js';
@@ -10,6 +11,7 @@ import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
   at = 9, priorReplies = {}, body = false, interruption = '', moving = true, pauseAfter = Infinity, priority = true, editorFollow = true,
+  render, getColorProfile, fps = 18, canRelease,
   conflict = 'sequence is not nextSequence', refusal = null, takeAfterStatus = '', repeatRefusal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
@@ -33,7 +35,7 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     physicalFrameOrder: { version: 1 }, studioStreamPriority: priority ? 1 : 0 } };
   const calls = [], frames = [], states = [];
   let replacement = false, tookAt = 0;
-  let leases = 0, next = 1, waiting, session, ready = true, value = 0, samples = 0;
+  let leases = 0, next = 1, waiting, session, stream, ready = true, value = 0, samples = 0;
   const fetchImpl = async (url, { body: data, headers, signal }) => {
     const path = new URL(url).pathname;
     calls.push(path);
@@ -114,22 +116,182 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
   await authority.issueOwnerCapability({ commissioningProof: 'practice' });
   const target = { host, cardId: id, bootId, projectId: 'example', controllerGeneration: 1 };
   const director = createLightsDirector({
-    createSession: options => (session = createLeanLightsSession({ ...options, authority,
-      createStream: opts => createCardFrameStream({ ...opts, ownershipCoordinator: null }) })),
+    fps,
+    createSession: options => (session = createLeanLightsSession({ ...options, authority, getColorProfile,
+      canRelease: canRelease ?? options.canRelease,
+      createStream: opts => (stream = createCardFrameStream({ ...opts, ownershipCoordinator: null })) })),
   });
   director.setFrontScreen(screen);
   director.subscribe(() => states.push(director.getState()));
   const claim = director.claim({ ...target, screen, id: 'edit', source: 'example', level, livePreview: true,
     editorFollow, validate: () => ready,
-    getFrame: () => ++samples > pauseAfter ? null : Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
+    getFrame: () => ++samples > pauseAfter ? null : render ? render(samples)
+      : Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
   await director.whenSettled();
   const delays = Object.values(priorReplies).reduce((sum, ms) => sum + (Number.isFinite(ms) ? ms : 0), 0);
   for (let ms = 0; frames.length < at && ms < 1000 + delays; ms += 10) await tick(10);
-  assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
-  return { tick, frames, calls, states, waiting, status, claim, session, director,
+  if (at !== null) assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
+  return { tick, frames, calls, states, waiting, status, claim, session, director, stream,
     resumeMotion: () => { value = 1; moving = true; },
     tookAt: () => tookAt, invalidate: () => { ready = false; }, leases: () => leases };
 }
+
+function repeatingEditor(t, options = {}) {
+  useFrameDeadlines(t);
+  return preview(t, { at: null, moving: false, ...options });
+}
+
+for (const count of [12, 553]) {
+  test('confirmed repeats keep real progress without extra requests or synthetic acknowledgements: ' + count, async t => {
+    const { tick, frames, stream, session, states, leases } = await repeatingEditor(t, { count });
+    await tick(450);
+    assert.equal(frames.length, 8);
+    const before = stream.getStats();
+    await tick(60);
+    const ninth = { sent: frames.length, stats: stream.getStats(), accepted: session.deliveryStats().accepted };
+    await tick(7490);
+    assert.equal(frames.length, 75, '8 quick confirmations then every second 56 ms tick');
+    assert.deepEqual(ninth, { sent: 8, stats: before, accepted: 8 });
+    assert.ok(frames.slice(1).every((frame, i) => frame.time - frames[i].time <= 125));
+    assert.ok(frames.every((frame, i) => frame.seq === i + 1));
+    assert.ok(states.every(state => !state.stalledMs));
+    assert.equal(leases(), 1);
+    const stats = stream.getStats();
+    assert.deepEqual([stats.sentFrames, stats.droppedFrames, stats.undeliveredFrames], [frames.length, 0, 0]);
+    assert.equal(session.deliveryStats().accepted, frames.length);
+    assert.equal(session.deliveryStats().missed, 0);
+  });
+}
+
+test('confirmed repeats leave all changed samples on their original pump tick', async t => {
+  // Every seventh picture matches its predecessor. The first such pair
+  // arrives before the eight confirmed pictures and still goes in full.
+  const { tick, frames, session } = await repeatingEditor(t, {
+    render: n => Array(12).fill((n % 7 ? n : n - 1).toString(16).padStart(6, '0')),
+  });
+  await tick(7900);
+  assert.equal(frames.length, 122);
+  assert.equal(session.deliveryStats().accepted, frames.length);
+  for (let n = 1; n <= 141; n++) {
+    if (n % 7) assert.equal(frames.find(f => f.value === n)?.time, 10000 + Math.ceil(n * 56 / 10) * 10);
+  }
+});
+
+test('confirmed repeats never delay a changed pixel and compare the calibrated picture', async t => {
+  const { tick, frames } = await repeatingEditor(t, {
+    getColorProfile: () => ({ blue: 0.5 }),
+    render: n => Array(12).fill(n <= 8 ? '000001' : n === 9 ? '000003' : n === 10 ? '000004' : '000005'),
+  });
+  await tick(620);
+  assert.deepEqual(frames.slice(7).map(f => [f.time, f.value]), [[10450, 1], [10510, 2], [10620, 3]]);
+});
+
+test('confirmed repeats use the actual send clock rather than a late reply', async t => {
+  const { tick, frames } = await repeatingEditor(t, { priorReplies: { 8: 90 } });
+  await tick(570);
+  assert.equal(frames[8].time, 10560);
+  assert.ok(frames[8].time - frames[7].time <= 125);
+});
+
+test('confirmed repeats keep the original tick when waiting one more would reach 125 ms', async t => {
+  const { tick, frames } = await repeatingEditor(t);
+  await tick(450);
+  t.mock.timers.tick(69); // A late pump plus the next 56 ms interval.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(frames[8].time - frames[7].time, 69);
+});
+
+test('confirmed repeats never defer the frame awaited by a quiet save', async t => {
+  const { tick, frames, director } = await repeatingEditor(t, { priorReplies: { 9: 90 } });
+  await tick(400);
+  const callbacks = [];
+  director.afterNextEditorFrame(() => callbacks.push(frames.length));
+  await tick(110);
+  assert.equal(frames.length, 9);
+  assert.deepEqual(callbacks, []);
+  await tick(90);
+  assert.deepEqual(callbacks, [9]);
+});
+
+test('confirmed repeats send even a change at the last physical light immediately', async t => {
+  const { tick, frames } = await repeatingEditor(t, { render(n) {
+    const picture = Array(553).fill('000001');
+    if (n === 9) picture[552] = '000002';
+    return picture;
+  } });
+  await tick(560);
+  assert.deepEqual(frames.slice(7).map(f => f.time), [10450, 10510, 10560]);
+});
+
+test('confirmed repeats resume only after eight fresh confirmations following a failure', async t => {
+  const { tick, frames, session } = await repeatingEditor(t, {
+    priorReplies: { 8() { throw new TypeError('Unconfirmed'); } },
+  });
+  await tick(900);
+  assert.equal(frames.length, 16);
+  assert.equal(session.deliveryStats().missed, 1);
+  assert.equal(session.deliveryStats().accepted, 15);
+  await tick(60);
+  assert.equal(frames.length, 16);
+  await tick(50);
+  assert.equal(frames.length, 17);
+  assert.equal(session.deliveryStats().accepted, 16);
+});
+
+test('confirmed repeats do not drain a deferred picture after Stop', async t => {
+  const { tick, frames, session, stream, calls } = await repeatingEditor(t, { pauseAfter: 9, canRelease: () => true });
+  await tick(510);
+  assert.equal(frames.length, 8);
+  await session.stop();
+  await tick(250);
+  assert.equal(stream.isActive(), false);
+  assert.equal(calls.at(-1), '/api/exact/v1/stream/stop');
+  assert.equal(stream.start(), true);
+  await tick(200);
+  assert.equal(frames.length, 8);
+  const stats = stream.getStats();
+  assert.deepEqual([stats.sentFrames, stats.droppedFrames, stats.undeliveredFrames], [8, 0, 0]);
+});
+
+test('confirmed repeats never defer a new press with identical pixels', async t => {
+  const { tick, frames } = await repeatingEditor(t, { render(n) {
+    const pixels = Array(12).fill('000001');
+    if (n === 9) {
+      const press = beginCompAction({ cardId: 'lw-000000000001', bootId: 'start' }, 'example', 'forge', [], true);
+      press.tag(pixels, [{ sourcePatternId: 'forge' }]);
+    }
+    return pixels;
+  } });
+  await tick(510);
+  assert.equal(frames.length, 9);
+});
+
+for (const [why, options] of [
+  ['a test', { level: 'test' }], ['non-editor', { editorFollow: false }],
+  ['no priority', { priority: false }], ['a slower pump', { fps: 14 }],
+  ['a failed frame', { priorReplies: { 8() { throw new TypeError('Unconfirmed'); } } }],
+  ['a partial frame', { priorReplies: { 8: ({ success }) => Response.json({ ...success(), truncated: true }) } }],
+  ['a lease about to expire', { priorReplies: { 8: ({ success }) => Response.json({ ...success(), expiresInMs: 90 }) } }],
+]) {
+  test('confirmed repeats leave the original cadence for ' + why, async t => {
+    const { tick, frames } = await repeatingEditor(t, options);
+    await tick(Math.round(1000 / (options.fps || 18)) * 11);
+    assert.equal(frames.length, 11);
+  });
+}
+
+test('confirmed repeats never carry over a released turn or send after invalidation', async t => {
+  const { tick, frames, claim, invalidate } = await repeatingEditor(t);
+  await tick(450);
+  claim.setSource('replacement');
+  claim.setSource('example');
+  await tick(170);
+  assert.ok(frames.length >= 10);
+  const before = frames.length;
+  invalidate();
+  await tick(250);
+  assert.equal(frames.length, before);
+});
 
 for (const applied of [false, true]) {
   test('interrupted HTTP 200 frame body keeps the verified preview, applied=' + applied, async t => {

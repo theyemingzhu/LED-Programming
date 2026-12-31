@@ -521,6 +521,8 @@ export const HTTP_FRAME_RETRIES = 3;
 // Local evidence only. A JSON reply cannot set this marker.
 const RECOVERED_SEQUENCE = Symbol('recovered sequence');
 const PREVIEW_RUN = Symbol('confirmed single-request previews');
+const CAN_DEFER_REPEAT = Symbol('can defer a confirmed repeat');
+const MAX_REPEAT_INTERVAL_MS = 125;
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
@@ -782,6 +784,12 @@ export function createHttpFrameTransport(host = '', {
     kind: 'http',
     get [PREVIEW_RUN]() {
       return !revoked && lease && nowImpl() < lease.expiresAt ? lease.previewRun : null;
+    },
+    [CAN_DEFER_REPEAT]() {
+      assertAuthority();
+      return lease && !lease.lostReply && !authority.readOnlyPermission
+        && lease.expiresAt - nowImpl() > Math.max(leaseRefreshMarginMs, MAX_REPEAT_INTERVAL_MS)
+        && authority.ownerCapabilityRemainingMs > MAX_REPEAT_INTERVAL_MS;
     },
     cancelPendingOpen,
     studioOwner,
@@ -1059,6 +1067,7 @@ export function createCardFrameStream({
   let latest = null;
   let latestTag;
   let latestDirty = false;
+  let deferredRepeat = false;
   let inflightPromise = null;
   let sendGeneration = 0;
   let stoppingPromise = null;
@@ -1105,24 +1114,49 @@ export function createCardFrameStream({
   // A single slower acceptance on an otherwise quick editor stream need
   // not cost another four replies. Keep only eight send times, scoped to
   // this lease and director turn. A second delay needs fresh evidence.
-  function rememberPreview(tag, sentAt, size, result) {
+  function rememberPreview(tag, sentAt, frame, result) {
     const run = wire[PREVIEW_RUN];
     const elapsed = lastSentAt - sentAt;
     if (!run || !tag?.following || !tag.valid || tag.press || result?.truncated || elapsed < 0 || elapsed >= 500) {
       recent = null;
       return;
     }
-    if (!continuesPreview(run, tag, sentAt, size)) {
-      recent = { run, size, screen: tag.screen, source: tag.source, valid: tag.valid, quick: [] };
+    if (!continuesPreview(run, tag, sentAt, frame.length)) {
+      recent = { run, size: frame.length, screen: tag.screen, source: tag.source, valid: tag.valid, quick: [] };
     }
     recent.acceptedAt = lastSentAt;
     if (elapsed < 250) {
+      recent.frame = frame;
+      if (result.expiresInMs <= MAX_REPEAT_INTERVAL_MS) recent.shortLeaseAt = sentAt;
       if (recent.quick.length === 8) recent.quick.shift();
       recent.quick.push(sentAt);
     } else {
       recent.since = recent.quick.length === 8 ? recent.quick[0] : null;
       recent.quick.length = 0;
     }
+  }
+
+  // Allow one more tick only if scheduled within 125 ms of the last
+  // request start, including time spent waiting for its reply. Presses
+  // and fresh proof requests always keep their original send slot.
+  function canDeferRepeat(tag, frame, sentAt) {
+    return recent?.quick.length === 8 && sentAt - recent.quick[0] < 2000
+      && (recent.shortLeaseAt == null || recent.shortLeaseAt < recent.quick[0])
+      && sentAt - recent.quick[7] + Math.round(1000 / frameFps) < MAX_REPEAT_INTERVAL_MS
+      && tag?.level === 'screen' && (tag.screen === 'pattern' || tag.screen === 'layout')
+      && typeof tag.source === 'string' && tag.source && Object.hasOwn(tag, 'press') && !tag.press
+      && tag.waiting === null && typeof tag.valid === 'function' && typeof tag.following === 'function'
+      && continuesPreview(wire[PREVIEW_RUN], tag, sentAt, frame.length)
+      && recent.frame.every((pixel, i) => pixel === frame[i])
+      && tag.following() === true && wire[CAN_DEFER_REPEAT]();
+  }
+
+  function clearPendingFrame() {
+    latest = null;
+    latestTag = null;
+    latestDirty = false;
+    deferredRepeat = false;
+    recent = null;
   }
 
   // A partially delivered frame is NOT a failure — what was sent is genuinely
@@ -1176,8 +1210,7 @@ export function createCardFrameStream({
     active = false;
     sendGeneration += 1;
     if (timer !== null) { clearIntervalImpl(timer); timer = null; }
-    latest = null;
-    latestDirty = false;
+    clearPendingFrame();
     const reclaimed = nextClaim?.type === 'reclaim';
     const error = new Error(reclaimed
       ? 'Recover lights reclaimed this card from active browser frame streams.'
@@ -1197,7 +1230,7 @@ export function createCardFrameStream({
   async function pump() {
     if (!active || inflightPromise || !canSendFrame()) return;
     const idleTooLong = latest && (now() - lastSentAt) >= keepaliveMs;
-    if (!latestDirty && !idleTooLong) return;
+    if (!latestDirty && !deferredRepeat && !idleTooLong) return;
     const frame = latest;
     const frameTag = latestTag;
     if (frameTag?.valid && !frameTag.valid()) return;
@@ -1213,6 +1246,13 @@ export function createCardFrameStream({
       const sentAt = now();
       let sequenceRecovered = false;
       try {
+        // Leave the pending sample replaceable for just one pump tick.
+        // Leave all delivery counters untouched until an actual send.
+        if (!deferredRepeat && canDeferRepeat(frameTag, frame, sentAt) && isCurrent()) {
+          deferredRepeat = true;
+          return;
+        }
+        deferredRepeat = false;
         // Leave a slow link its full deadline. Only abandon the wait for
         // a stale picture on a warm, responsive link with a newer one ready.
         const warm = quickReplies >= 4;
@@ -1257,7 +1297,7 @@ export function createCardFrameStream({
           sequenceRecovered = result?.[RECOVERED_SEQUENCE] === true;
           quickReplies = frameTag?.following && lastSentAt >= sentAt && lastSentAt - sentAt < 250
             ? Math.min(4, quickReplies + 1) : 0;
-          rememberPreview(frameTag, sentAt, frame.length, result);
+          rememberPreview(frameTag, sentAt, frame, result);
           sentFrames += 1;
           lastError = null;
           consecutiveFailures = 0;
@@ -1322,8 +1362,7 @@ export function createCardFrameStream({
     active = false;
     sendGeneration += 1;
     if (timer !== null) { clearIntervalImpl(timer); timer = null; }
-    latest = null;
-    latestDirty = false;
+    clearPendingFrame();
     // Release the card's frame-source claim so its own pattern resumes —
     // the existing control path, never a bespoke stop message.
     stoppingPromise = (async () => {
