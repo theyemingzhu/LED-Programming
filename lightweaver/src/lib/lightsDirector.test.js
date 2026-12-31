@@ -4,6 +4,7 @@ import { createLightsDirector, LIGHTS_LEVEL, lightsHeld } from './lightsDirector
 import { suspendLights } from './lightsHold.js';
 import { beginCompAction } from './editorTrail.js';
 import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
+import { nextKeepQuietTime, quietTimerReason } from './keepQuietTime.js';
 
 // A clock and timers the test advances by hand.
 function makeClock() {
@@ -1122,9 +1123,10 @@ async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutE
   } });
   director.setFrontScreen(screen);
   const target = { ...editorTarget, cardId, controllerGeneration: 3 };
-  const claim = claimOf(director, 'comp', '#111111', { ...editorClaim, ...target,
+  const start = () => claimOf(director, 'comp', '#111111', { ...editorClaim, ...target,
     getFrame: () => Array(screen === 'layout' ? 553 : 12).fill('#111111'), screen, source: 'By GPIO · Plasma',
     validate: () => state.allowed });
+  const claim = start();
   await director.whenSettled();
   const ack = () => {
     const session = sessions.at(-1);
@@ -1139,8 +1141,121 @@ async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutE
   const first = proof().stream;
   await clock.advance(40000);
   assert.deepEqual(calls, [0, 40000]);
-  return { state, link, claim, calls, clock, sessions, director, proof, first };
+  return { state, link, claim, calls, clock, sessions, director, proof, first, start, ack };
 }
+
+for (const screen of ['layout', 'pattern']) test(screen + ' reuses a 28.89 s old grant without moving its renewal past expiry', async () => {
+  const run = await runningCompRenewal({ screen, missedCheck: 0 });
+  const { clock, director, calls, proof } = run;
+  // The first preview opened 17.557 s after the edit in this example.
+  // A short drawing pause ends at +86.447. The latest grant is from +57.557.
+  await clock.advance(28_000);
+  run.claim.release({ immediate: true });
+  await director.whenSettled();
+  await clock.advance(890);
+  const next = run.start();
+  await director.whenSettled();
+  run.ack();
+  const resumed = proof().stream;
+  assert.notEqual(resumed, run.first);
+  assert.deepEqual(calls, [0, 40_000], 'reuse the current permission without another request');
+  await clock.advance(31_110);
+  assert.equal(proof()?.stream, resumed, 'the same preview must still be live at +117.557 s');
+  assert.deepEqual(calls, [0, 40_000, 80_000]);
+  await clock.advance(20_000);
+  assert.deepEqual(calls, [0, 40_000, 80_000, 120_000]);
+  assert.equal(run.sessions.length, 2);
+  next.release({ immediate: true });
+  await director.whenSettled();
+  await clock.advance(80_000);
+  assert.equal(calls.length, 4, 'a stopped editor must not renew');
+});
+
+test('permission age includes the response time and a stopped preview leaves no early renewal', async () => {
+  const calls = [];
+  const { director, clock } = setup({ director: {
+    ensurePermission: async () => {
+      calls.push(clock.now());
+      await new Promise(resolve => clock.setTimeoutImpl(resolve, 1500));
+      return true;
+    },
+  } });
+  const warming = director.prewarm({ host: 'card.local' });
+  await clock.advance(0);
+  await clock.advance(29_000);
+  await warming;
+  const claim = claimOf(director, 'arrange', '#111111');
+  await director.whenSettled();
+  assert.deepEqual(calls, [0]);
+  await clock.advance(11_000);
+  assert.deepEqual(calls, [0, 40_000], 'do not add the network wait to the grant lifetime');
+  claim.release({ immediate: true });
+  await director.whenSettled();
+  await clock.advance(70_000);
+  assert.deepEqual(calls, [0, 40_000]);
+  claimOf(director, 'arrange', '#111111');
+  await clock.advance(0);
+  await clock.advance(1500);
+  await director.whenSettled();
+  assert.deepEqual(calls, [0, 40_000, 110_000]);
+});
+
+test('a false permission result cannot warm a new preview or extend the original grant', async () => {
+  for (const skipped of [0, 40_000]) {
+    const calls = [];
+    const { director, clock } = setup({ director: {
+      ensurePermission: async () => { calls.push(clock.now()); return clock.now() !== skipped; },
+    } });
+    if (skipped === 0) await director.prewarm({ host: 'card.local' });
+    else {
+      const old = claimOf(director, 'old', '#111111');
+      await director.whenSettled();
+      await clock.advance(skipped);
+      old.release({ immediate: true });
+      await director.whenSettled();
+    }
+    await clock.advance(1000);
+    claimOf(director, 'new', '#222222');
+    await director.whenSettled();
+    assert.deepEqual(calls, skipped === 0 ? [0, 1000] : [0, 40_000, 41_000]);
+  }
+});
+
+test('retiring a cached grant before its early renewal cannot reissue permission', async () => {
+  let current = true, checks = 0;
+  const { director, clock } = setup({ director: {
+    permissionCurrent: () => current,
+    ensurePermission: async () => { checks++; return true; },
+  } });
+  await director.prewarm({ host: 'card.local' });
+  await clock.advance(28_890);
+  const claim = claimOf(director, 'arrange', '#111111');
+  await director.whenSettled();
+  current = false;
+  await clock.advance(80_000);
+  assert.equal(checks, 1, 'no catch-up requests from an invalid session');
+  claim.release({ immediate: true });
+});
+
+test('missing transport at renewal cannot mark a different transport as fresh', async () => {
+  let available = true;
+  const calls = [];
+  const { director, clock } = setup({ director: {
+    permissionCurrent: () => available,
+    ensurePermission: async () => { calls.push(clock.now()); return true; },
+  } });
+  const first = claimOf(director, 'arrange', '#111111');
+  await director.whenSettled();
+  available = undefined;
+  await clock.advance(40_000);
+  first.release({ immediate: true });
+  await director.whenSettled();
+  available = true;
+  await clock.advance(1000);
+  claimOf(director, 'arrange', '#222222');
+  await director.whenSettled();
+  assert.deepEqual(calls, [0, 41_000]);
+});
 
 test('one lost 40 s renewal on the same healthy comp keeps the original stream beyond 60 s', async () => {
   for (const failure of [new DOMException('late', 'TimeoutError'), new TypeError('Failed to fetch')]) {
@@ -1206,9 +1321,20 @@ for (const screen of ['pattern', 'layout']) test(screen + ' ends a second missed
   assert.deepEqual(run.calls, [0, 40000, 42500]);
   assert.equal(run.state.expires, 60000);
   assert.equal(run.state.authority.ownerCapabilityRemainingMs, 1);
+  const before = run.proof();
+  const options = { scope: { screen }, who: screen === 'layout' ? 'arrange' : 'patterns', due: true, quietMs: 120_000 };
+  const timer = nextKeepQuietTime(null, { ...options, now: run.clock.now(), state: 'follows', delivery: before });
+  await run.clock.advance(1);
+  assert.equal(run.director.getState().state, 'reconnecting');
+  assert.equal(run.proof(), null);
+  const stopped = nextKeepQuietTime(timer, { ...options, now: run.clock.now(), state: 'reconnecting', delivery: run.proof() });
+  assert.equal(stopped, null);
+  assert.equal(quietTimerReason(timer, stopped, 'reconnecting', true, null), 'preview-permission');
   await run.clock.advance(1001);
   assert.equal(run.sessions.length, 2);
   assert.notEqual(run.proof().stream, run.first);
+  const restarted = nextKeepQuietTime(stopped, { ...options, now: run.clock.now(), state: 'follows', delivery: run.proof() });
+  assert.equal(restarted.deadline, run.clock.now() + 120_000, 'a new session starts a full countdown');
 });
 
 test('a local HTTP page requests the exact owner permission before streaming to a paired card', async () => {

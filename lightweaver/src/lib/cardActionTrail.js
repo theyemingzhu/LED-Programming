@@ -28,6 +28,7 @@ const saveReasons = {
   'renderer-resume': 'Save countdown resumed after drawing the picture',
   'new-stream': 'Save countdown restarted with a new preview session or picture source',
   'stream-reset': 'No save deadline while the preview reconnects',
+  'preview-permission': 'Save countdown stopped because Studio could no longer confirm preview permission',
   'no-deadline': 'Changes pending with no save deadline',
   'save-held': 'Save on hold during a light check, blackout or another card operation',
   'timer-ended': 'Save countdown stopped',
@@ -39,7 +40,7 @@ const saveReasons = {
   'wiring-check': 'The wiring needs a check before saving',
 };
 export const saveReasonText = key => typeof key === 'string' && Object.hasOwn(saveReasons, key) ? saveReasons[key] : '';
-const timerResets = values('timer-restart new-stream stream-reset timer-ended hidden frame-unverified frame-limit renderer-limit pause-limit');
+const timerResets = values('timer-restart new-stream stream-reset preview-permission timer-ended hidden frame-unverified frame-limit renderer-limit pause-limit');
 // Only the bounded time excluded from this countdown. Never store the
 // delivery receipt or the timer scope in the log.
 const pauseDuration = (reason, ms) => reason === 'timer-due' && Number.isSafeInteger(ms) && ms > 0 && ms <= 30_000

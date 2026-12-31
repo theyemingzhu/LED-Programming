@@ -81,6 +81,23 @@ test('a long save keeps the start and the latest clock reset through repeated sh
   assert.match(formatCardActionTrail(b.load().read()), /Save countdown reached its deadline · 27\.0 s paused/);
 });
 
+test('Recent check keeps only the fixed explanation when preview permission ends a countdown', () => {
+  const b = bench(), t = b.trail;
+  const id = t.begin('layout-edit', { screen: 'layout', cardId: 'private-card' });
+  t.timer(id, 'timer-set');
+  b.advance(100_000);
+  t.timer(id, 'preview-permission', undefined, { error: 'not for the trail' });
+  t.timer(id, 'timer-set');
+  for (let i = 0; i < 12; i++) {
+    t.timer(id, 'frame-wait');
+    t.timer(id, 'frame-resume');
+  }
+  const log = b.load().read();
+  assert.equal(log.recent.find(e => e.saveReason === 'preview-permission')?.elapsed, 100_000);
+  assert.match(formatCardActionTrail(log), /could no longer confirm preview permission/);
+  assert.doesNotMatch(b.raw(), /not for the trail|private-card/);
+});
+
 test('timer durations are bounded numbers on the deadline only', () => {
   for (const pausedMs of [-1, 30_001, NaN, 'private', {}, 0]) {
     const b = bench(), t = b.trail;
