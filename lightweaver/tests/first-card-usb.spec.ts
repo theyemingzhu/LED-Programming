@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator, type CardSimulator } from './harness/cardSimulator';
+import { LibraryFixture } from './harness/libraryFixture';
 import { cardState } from './harness/cardStates';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
@@ -129,9 +130,19 @@ for (const [fault, entry] of [
   });
 }
 
-async function delayedWifiReturn(page: Page, native: boolean) {
+async function delayedWifiReturn(page: Page, native: boolean, accountOnly = false) {
   // Opening even a read-only USB port may restart its board. Counting writes
   // alone misses this. The browser has one grant, for the *other* artwork.
+  await installHttpsStudio(page, testBaseURL);
+  if (accountOnly) {
+    const library = new LibraryFixture('owner');
+    library.accountCards = [{
+      cardId, address: host, hostname: 'lightweaver-bbcc.local', name: 'South', firmwareVersion: '1.9.1',
+      buildNumber: 3500, projectId: null, projectTitle: null, lastSeenAt: '2026-12-25T10:00:00.000Z',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    }];
+    await library.install(page);
+  }
   const cable = await installCable(page, true, 'boot-matrix-1', native ? 'native-restart' : '');
   const id = 'lw-02a0b1c2d3e4';
   const address = '192.168.18.71';
@@ -140,24 +151,17 @@ async function delayedWifiReturn(page: Page, native: boolean) {
     projectId: 'lwproj-wifi-return', projectName: 'North',
   }, { cardId: id });
   await wifi.install(page, [address]);
-  await installHttpsStudio(page, testBaseURL);
-  await page.addInitScript(({ id, address, other, host }) => {
+  await page.addInitScript(({ id, address, other, host, accountOnly }) => {
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
       version: 1, id, address, exactWritesRequired: true, acknowledgedAt: new Date(Date.now() - 600_000).toISOString(),
     }));
     localStorage.setItem('lw_chip_card_host', address);
-    localStorage.setItem('lw_card_picker_card_v1:' + other, JSON.stringify({
+    if (!accountOnly) localStorage.setItem('lw_card_picker_card_v1:' + other, JSON.stringify({
       id: other, host, address: host, exactWrites: true, cardName: 'South',
     }));
-  }, { id, address, other: cardId, host });
-  let slowReplies = 0;
-  await page.route('http://' + address + '/api/status*', async route => {
-    if (route.request().method() === 'GET') {
-      slowReplies++;
-      await new Promise(resolve => setTimeout(resolve, 680));
-    }
-    return route.fallback();
-  });
+  }, { id, address, other: cardId, host, accountOnly });
+  // Use the card's own delay so drainReplies also waits for the late polls.
+  wifi.answerAfter('/api/status', 680, 10);
   await page.goto(STUDIO_ORIGIN + (native ? '/#screen=layout' : '/'), { waitUntil: 'domcontentloaded' });
   if (native) {
     await expect(page.locator('.ct-tab[data-card="' + id + '"]')).toHaveAttribute('data-dot', 'on', { timeout: 12_000 });
@@ -165,7 +169,15 @@ async function delayedWifiReturn(page: Page, native: boolean) {
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
   }
   await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
-  expect(slowReplies).toBeGreaterThan(0);
+  if (accountOnly) {
+    await expect(page.locator('.ct-tab[data-card="' + cardId + '"]')).toBeVisible();
+    expect(await page.evaluate(key => localStorage.getItem(key), 'lw_card_picker_card_v1:' + cardId)).toBeNull();
+  }
+  expect(wifi.requests.some(r => r.method === 'GET' && r.path === '/api/status')).toBe(true);
+  // The editor can still be importing chunks after the card has connected.
+  // Let the intercepted reads finish before navigating away and check that
+  // no late background step opened the port either.
+  await page.waitForLoadState('networkidle', { timeout: 15_000 });
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
   for (const card of [wifi, cable]) {
@@ -183,6 +195,10 @@ test('a delayed Wi-Fi return leaves the other remembered card’s authorized USB
 
 test('reopening Layout on slow Wi-Fi leaves the second card’s native USB serial port closed', async ({ page }) => {
   await delayedWifiReturn(page, true);
+});
+
+test('a card remembered only by the account also prevents a silent USB open on Wi-Fi return', async ({ page }) => {
+  await delayedWifiReturn(page, true, true);
 });
 
 test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
