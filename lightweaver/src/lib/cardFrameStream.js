@@ -520,6 +520,7 @@ function revokedStreamError(reason = 'authority-revoked') {
 export const HTTP_FRAME_RETRIES = 3;
 // Local evidence only. A JSON reply cannot set this marker.
 const RECOVERED_SEQUENCE = Symbol('recovered sequence');
+const PREVIEW_RUN = Symbol('confirmed single-request previews');
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
@@ -738,7 +739,17 @@ export function createHttpFrameTransport(host = '', {
           ...(Number.isInteger(seg) ? { seg } : {}),
           ...(physicalOrder ? { lwPhysical: 1 } : {}),
         }, replaceable ? newerFrame : undefined);
-        if (lease) lease.lostReply = false;
+        // Private continuity evidence only. A new lease, a retry or an
+        // incomplete acknowledgement cannot inherit a run of quick replies.
+        if (lease) {
+          if (replaceable && newerFrame && authority.exactWritesRequired && last?.ok === true
+            && last.nextSequence === wireSequence + 1
+            && Number.isSafeInteger(last.expiresInMs) && last.expiresInMs > 0
+            && (last.acceptedSequence === undefined || last.acceptedSequence === wireSequence)) {
+            lease.previewRun ??= Symbol();
+          } else lease.previewRun = null;
+          lease.lostReply = false;
+        }
         // Every accepted frame extends the card's lease; follow it, so a
         // running stream is not stopped and re-leased every second.
         if (lease && Number(last?.expiresInMs) > 0) lease.expiresAt = nowImpl() + Number(last.expiresInMs);
@@ -769,6 +780,9 @@ export function createHttpFrameTransport(host = '', {
 
   return Object.freeze({
     kind: 'http',
+    get [PREVIEW_RUN]() {
+      return !revoked && lease && nowImpl() < lease.expiresAt ? lease.previewRun : null;
+    },
     cancelPendingOpen,
     studioOwner,
     async sendFrame(pixels, seg, options = {}) {
@@ -1055,6 +1069,7 @@ export function createCardFrameStream({
   let undeliveredFrames = 0;
   let consecutiveFailures = 0;
   let quickReplies = 0;
+  let recent = null;
   let failingSince = 0;
   let lastError = null;
   let truncatedFrames = 0;
@@ -1071,6 +1086,7 @@ export function createCardFrameStream({
 
   function noteFailure(error) {
     quickReplies = 0;
+    recent = null;
     lastError = error;
     consecutiveFailures += 1;
     undeliveredFrames += 1;
@@ -1078,6 +1094,35 @@ export function createCardFrameStream({
     // The frame never reached the card — keep it dirty so the very next tick
     // retries instead of waiting out the keepalive window.
     latestDirty = true;
+  }
+
+  function continuesPreview(run, tag, sentAt, size) {
+    return run && recent?.run === run && sentAt >= recent.acceptedAt
+      && recent.size === size && recent.screen === tag.screen && recent.source === tag.source
+      && recent.valid();
+  }
+
+  // A single slower acceptance on an otherwise quick editor stream need
+  // not cost another four replies. Keep only eight send times, scoped to
+  // this lease and director turn. A second delay needs fresh evidence.
+  function rememberPreview(tag, sentAt, size, result) {
+    const run = wire[PREVIEW_RUN];
+    const elapsed = lastSentAt - sentAt;
+    if (!run || !tag?.following || !tag.valid || tag.press || result?.truncated || elapsed < 0 || elapsed >= 500) {
+      recent = null;
+      return;
+    }
+    if (!continuesPreview(run, tag, sentAt, size)) {
+      recent = { run, size, screen: tag.screen, source: tag.source, valid: tag.valid, quick: [] };
+    }
+    recent.acceptedAt = lastSentAt;
+    if (elapsed < 250) {
+      if (recent.quick.length === 8) recent.quick.shift();
+      recent.quick.push(sentAt);
+    } else {
+      recent.since = recent.quick.length === 8 ? recent.quick[0] : null;
+      recent.quick.length = 0;
+    }
   }
 
   // A partially delivered frame is NOT a failure — what was sent is genuinely
@@ -1178,11 +1223,12 @@ export function createCardFrameStream({
             return false;
           }
           if (!isCurrent() || !frameTag.following()) return false;
-          if (!warm) { note?.('link-not-warm'); return false; }
           if (!latestDirty) { note?.('not-queued'); return false; }
           if (latest?.length !== frame.length || !latestTag.valid?.()) return false;
-          if (latest.some((pixel, i) => pixel !== frame[i])) return true;
-          note?.('same-picture');
+          if (!latest.some((pixel, i) => pixel !== frame[i])) { note?.('same-picture'); return false; }
+          if (warm || (recent?.since != null && sentAt - recent.since < 2000
+            && continuesPreview(wire[PREVIEW_RUN], frameTag, sentAt, frame.length))) return true;
+          note?.('link-not-warm');
           return false;
         } : undefined;
         const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder, newerFrame });
@@ -1211,6 +1257,7 @@ export function createCardFrameStream({
           sequenceRecovered = result?.[RECOVERED_SEQUENCE] === true;
           quickReplies = frameTag?.following && lastSentAt >= sentAt && lastSentAt - sentAt < 250
             ? Math.min(4, quickReplies + 1) : 0;
+          rememberPreview(frameTag, sentAt, frame.length, result);
           sentFrames += 1;
           lastError = null;
           consecutiveFailures = 0;

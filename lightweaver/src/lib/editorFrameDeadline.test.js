@@ -9,7 +9,7 @@ import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.
 // Run the actual director, pump, lease and exact-write path against a local
 // double. Losing a reply need not mean the card lost that picture.
 async function preview(t, { screen = 'pattern', applied = false, count = 12, level = 'screen',
-  at = 9, body = false, interruption = '', moving = true, pauseAfter = Infinity, priority = true, editorFollow = true,
+  at = 9, priorReplies = {}, body = false, interruption = '', moving = true, pauseAfter = Infinity, priority = true, editorFollow = true,
   conflict = 'sequence is not nextSequence', refusal = null, takeAfterStatus = '', repeatRefusal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10000 });
   const tick = async ms => {
@@ -70,7 +70,14 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
       return Response.json({ error: conflict }, { status: 409 });
     }
     const success = () => ({ ok: true, nextSequence: ++next, expiresInMs: 6000 });
-    if (frames.length !== at) return Response.json(success());
+    if (frames.length !== at) {
+      // Before the unanswered request, model a delayed acceptance or a
+      // particular reply on this same stream, using the simulated clock.
+      const reply = priorReplies[frames.length];
+      if (typeof reply === 'function') return reply({ status, claim, success });
+      if (reply) await new Promise(resolve => setTimeout(resolve, reply));
+      return Response.json(success());
+    }
     if (refusal) {
       Object.assign(status, refusal.change);
       return Response.json({ error: refusal.error }, { status: 409 });
@@ -116,7 +123,8 @@ async function preview(t, { screen = 'pattern', applied = false, count = 12, lev
     editorFollow, validate: () => ready,
     getFrame: () => ++samples > pauseAfter ? null : Array(count).fill((moving ? ++value : 1).toString(16).padStart(6, '0')) });
   await director.whenSettled();
-  for (let n = 0; frames.length < at && n < 100; n++) await tick(10);
+  const delays = Object.values(priorReplies).reduce((sum, ms) => sum + (Number.isFinite(ms) ? ms : 0), 0);
+  for (let ms = 0; frames.length < at && ms < 1000 + delays; ms += 10) await tick(10);
   assert.ok(refusal ? frames.length >= at : waiting, 'reached the deliberately interrupted frame');
   return { tick, frames, calls, states, waiting, status, claim, session, director,
     resumeMotion: () => { value = 1; moving = true; },
@@ -299,6 +307,74 @@ for (const applied of [false, true]) {
   });
 }
 
+for (const [count, applied, delay, quickAfter] of [
+  [12, false, 320, 0], [12, true, 450, 0], [553, false, 450, 0], [553, true, 320, 0],
+  [12, true, 320, 1], [553, false, 450, 2], [553, true, 320, 3],
+]) {
+  test(`one slower acceptance keeps a moving editor warm: ${count} pixels, applied=${applied}, ${quickAfter} quick after`, async t => {
+    useFrameDeadlines(t);
+    const at = 10 + quickAfter;
+    const { tick, frames, waiting, leases, session, states } = await preview(t, {
+      at, count, applied, priorReplies: { 9: delay },
+    });
+    assert.ok(frames[9].time - frames[8].time >= delay);
+    assert.equal(session.deliveryStats().accepted, at - 1);
+    await tick(990);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(frames.length, at);
+    await tick(260);
+    assert.equal(waiting.signal.aborted, true, 'a single confirmed delay erased the quick replies');
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    await tick(150);
+    assert.equal(leases(), 1);
+    assert.deepEqual(frames.slice(at - 1, at + 2).map(f => f.seq), [at, at, at + 1]);
+    assert.ok(frames[at].value > frames[at - 1].value + 1, 'replace only with a newer picture');
+    assert.ok(states.every(s => !s.stalledMs));
+    const stats = session.deliveryStats();
+    assert.equal(stats.newerFrameTimeouts, 1);
+    assert.equal(stats.missed, 1);
+    assert.equal(stats.sequenceRecoveries, applied ? 1 : 0);
+    assert.equal(stats.accepted, frames.length - (applied ? 2 : 1));
+    assert.equal(stats.gaps, 0);
+  });
+}
+
+for (const [label, at, priorReplies, moving = true] of [
+  ['only seven quick replies', 9, { 8: 320 }],
+  ['a slow link', 10, { 9: 500 }],
+  ['two delayed acceptances', 11, { 9: 320, 10: 320 }],
+  ['a second delay after two quick replies', 13, { 9: 320, 12: 450 }],
+  ['history older than two seconds', 10, { 1: 240, 2: 240, 3: 240, 4: 240, 5: 240, 6: 240, 7: 240, 8: 240, 9: 320 }],
+  ['unchanged pixels', 10, { 9: 320 }, false],
+  ['a failed frame', 12, { 9: 320, 10() { throw new TypeError('Missed reply'); } }],
+  ['a partial frame', 12, { 9: 320, 10: ({ success }) => Response.json({ ...success(), truncated: true }) }],
+  ['a conflicting confirmation', 11, { 9: 320, 10: ({ success }) => Response.json({ ...success(), acceptedSequence: 9 }) }],
+  ['an invalid lease duration', 11, { 9: 320, 10: ({ success }) => Response.json({ ...success(), expiresInMs: '6000' }) }],
+  ['a lease expiring during the wait', 11, { 9: 320, 10: ({ success }) => Response.json({ ...success(), expiresInMs: 600 }) }],
+  ['a different editor turn under the original label', 12, { 9: 320, 10({ claim, success }) {
+    claim.setSource('other');
+    claim.setSource('example');
+    return Response.json(success());
+  } }],
+  ['a renewed lease after verified expiry', 12, { 9: 320, 10({ status }) {
+    Object.assign(status, { studioStream: false, streamWindow: '', streamScreen: '' });
+    return Response.json({ error: 'stream lease expired' }, { status: 409 });
+  } }],
+]) {
+  test('the slower acceptance cannot shorten a full wait after ' + label, async t => {
+    useFrameDeadlines(t);
+    const { tick, frames, waiting, session, leases } = await preview(t, { at, priorReplies, moving });
+    if (label === 'a failed frame') assert.equal(session.deliveryStats().missed, 1);
+    if (label === 'a renewed lease after verified expiry') assert.equal(leases(), 2);
+    await tick(2100);
+    assert.equal(waiting.signal.aborted, false);
+    assert.equal(frames.length, at);
+    await tick(100);
+    assert.equal(waiting.signal.reason.name, 'TimeoutError');
+    assert.equal(session.deliveryStats().newerFrameTimeouts, 0);
+  });
+}
+
 for (const applied of [false, true]) {
   test('a warm editor can move past a held picture that changes just after one second, applied=' + applied, async t => {
     useFrameDeadlines(t);
@@ -352,14 +428,20 @@ for (const late of [1, 15, 25, 26]) {
 for (const [condition, reason, options] of [
   ['unchanged', 'same-picture'], ['changed too late', 'same-picture'],
   ['no further samples', 'not-queued', { pauseAfter: 9 }],
-  ['not warm', 'link-not-warm', { at: 3, moving: true }], ['first picture', 'not-eligible', { at: 1 }],
+  ['cold and unchanged', 'same-picture', { at: 3 }],
+  ['cold and no further samples', 'not-queued', { at: 3, pauseAfter: 3 }],
+  ['cold with a newer picture', 'link-not-warm', { at: 3, moving: true }],
+  ['cold and moving after one second', 'link-not-warm', { at: 3 }],
+  ['first picture', 'not-eligible', { at: 1 }],
   ['strip check', 'not-eligible', { level: 'test' }], ['older firmware', 'not-eligible', { priority: false }],
 ]) {
   test('the full pre-header timeout records only the last bounded check for ' + condition, async t => {
     useFrameDeadlines(t);
-    const { tick, frames, waiting, resumeMotion } = await preview(t, { moving: false, ...options });
+    const { tick, frames, waiting, resumeMotion, session } = await preview(t, { moving: false, ...options });
     const sent = frames.length;
-    await tick(1300);
+    await tick(1050);
+    if (condition === 'cold and moving after one second') resumeMotion();
+    await tick(250);
     if (condition === 'changed too late') resumeMotion();
     await tick(800);
     assert.equal(waiting.signal.aborted, false);
@@ -367,6 +449,11 @@ for (const [condition, reason, options] of [
     await tick(100);
     assert.equal(waiting.signal.reason.name, 'TimeoutError');
     assert.equal(frameTimeoutDetails(waiting.signal.reason).waitReason, reason);
+    const stats = session.deliveryStats();
+    assert.equal(stats.newerFrameTimeouts, 0);
+    assert.equal(stats.linkNotWarmTimeouts, Number(reason === 'link-not-warm'));
+    assert.equal(stats.samePictureTimeouts, Number(reason === 'same-picture'));
+    assert.equal(stats.noQueuedPictureTimeouts, Number(reason === 'not-queued'));
   });
 }
 
