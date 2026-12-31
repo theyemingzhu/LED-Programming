@@ -109,7 +109,9 @@ test.describe('fingers on the canvas', () => {
     await touch.down([[x - 30, y], [x + 30, y]]);
     await touch.move([[x - 30, y], [x + 30, y]], [[x - 60, y], [x + 60, y]]);
     await touch.up();
-    await expect.poll(async () => (await viewBox(page))[2] / before[2]).toBeCloseTo(0.5, 1);
+    // The fifth of six moves is already at 60/110 of the original width.
+    // Wait for 60/120 before using this view as the baseline for the pan.
+    await expect.poll(async () => (await viewBox(page))[2]).toBeCloseTo(before[2] / 2, 0);
 
     const zoomed = await viewBox(page);
     await touch.down([[x - 30, y], [x + 30, y]]);
