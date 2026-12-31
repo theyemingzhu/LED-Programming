@@ -961,7 +961,7 @@ function OfflineStatusControl({ state, onActivate }) {
   return <span className={`sb-firmware sb-offline is-${state.status}`} data-testid="offline-update-status" role="status">{label}</span>;
 }
 
-function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, connectionOnly = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {}, onFindCard, cardTabActions = {} }) {
+function StatusBar({ link, lifecycle, project, projectLifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, connectionOnly = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {}, onFindCard, cardTabActions = {} }) {
   // F32: the chip's own recovery — the same request Card Home's banner and
   // the Patterns toolbar button already send, reused through the shell's
   // CardActionsProvider (`recoverLights` wraps
@@ -970,7 +970,7 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
   // provider up the TREE, not the text position of this function, and
   // StatusBar always renders inside <CardActionsProvider> (app.jsx's Shell).
   const cardActions = useCardActions();
-  const session = deriveCardSessionView({ link, lifecycle });
+  const session = deriveCardSessionView({ link, lifecycle, project, projectLifecycle });
   // A draft this browser never saved to the card is kept separately, so the
   // chip says Connected rather than inviting an overwrite. An edit to the
   // project this browser DID save there (a typed LED count, a playlist
@@ -1003,6 +1003,7 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
         <CardTabs
           link={link}
           lifecycle={displayLifecycle}
+          session={session}
           surface={footerSurface}
           dialogOpen={connectionCenterOpen || cardControlOpen}
           onOpenCardControl={onOpenCardControl}
@@ -4144,6 +4145,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         ownEditPending={ownEditPending}
         link={cardLink}
         lifecycle={footerLifecycle}
+        project={lifecycleProject}
+        projectLifecycle={projectLifecycle}
         connectionCenterOpen={connectionCenterOpen}
         cardControlOpen={cardControlOpen}
         onOpenCardControl={openCardControl}

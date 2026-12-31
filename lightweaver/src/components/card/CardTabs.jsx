@@ -44,7 +44,7 @@ export function liveCardStatus({ lifecycle, surface, savePending = false, connec
   return { word, quiet };
 }
 
-function CardTab({ tab, live, edited, streaming, open, badge, action, switches, switching, onPress, onMenu, tabRef }) {
+function CardTab({ tab, live, edited, editingNote, streaming, open, badge, action, switches, switching, onPress, onMenu, tabRef }) {
   const connected = tab.dot === 'on' || tab.dot === 'problem';
   const word = (action || live?.quiet) && !tab.wifiPending && !tab.restarting ? live.word : tab.status;
   // The paired card on its way back, before the link itself says so.
@@ -53,6 +53,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
   const name = [tab.displayName, tab.linkedOnly ? `Linked to ${tab.piece}` : tab.piece, word].filter(Boolean).join(' · ');
   const pieceStatus = tab.linkedOnly ? ` Linked to ${tab.piece}. Studio has not verified what it plays.`
     : tab.piece ? ` ${tab.piece} is on it.` : tab.empty ? ' Nothing is on it yet.' : '';
+  const editStatus = edited ? editingNote : switches && tab.piece ? `Press to edit ${tab.piece}.` : '';
   const status = tab.isLive && live?.quiet ? { 'data-lifecycle-state': live.state, 'data-needs-save': 'false' } : null;
   const chip = tab.isLive && (connected || live?.tooOld);
   const testId = chip ? 'card-project-chip' : status ? 'card-link-status' : 'card-tab';
@@ -62,7 +63,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
       <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
         data-needs-you={live?.needsYou || undefined} data-following={streaming || undefined}
         aria-label={name} aria-current={edited ? 'true' : undefined} aria-busy={switching || undefined} {...(switches ? null : { 'aria-haspopup': 'dialog', 'aria-expanded': open })}
-        title={`${tab.displayName}: ${word}.${pieceStatus}${edited ? ' You are editing it.' : switches && tab.piece ? ` Press to edit ${tab.piece}.` : ''}`}
+        title={`${tab.displayName}: ${word}.${pieceStatus}${editStatus ? ` ${editStatus}` : ''}`}
         onClick={onPress}>
         {chip && status
           ? <span className="ct-status" role="img" aria-label={name} data-testid="card-link-status" {...status}><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></span>
@@ -136,7 +137,7 @@ function AddMenu({ onFindCard, onNewLayout }) {
 }
 
 export function CardTabs({
-  link, lifecycle, surface, dialogOpen = false, onOpenCardControl, atFirmwareVerification, savePending, connectionOnly,
+  link, lifecycle, session, surface, dialogOpen = false, onOpenCardControl, atFirmwareVerification, savePending, connectionOnly,
   restoring, blackout, onRecoverLights, recoveryPending,
   firmwareStatus, firmwareRelease = null, firmwareBadge = null, summary = {}, onFindCard, actions = {},
 }) {
@@ -198,6 +199,11 @@ export function CardTabs({
     && link.readiness?.cardId === live.id && link.readiness.bootId && !link.requiresStableRevalidation;
   const showController = controlTarget || (seen && !switchingCard);
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
+  // The pencil identifies a target by project ID. Only the live session can
+  // confirm that the open copy matches the one installed on that card.
+  const editingNote = !edited || session.draft.relationship === 'none' ? ''
+    : !edited.isLive || !connected || !session.capabilities.draftEdit ? 'You are editing a draft in Studio.'
+    : session.draft.partial ? 'You are editing a partial copy.' : 'You are editing it.';
   const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
   // Share the remaining space before any project titles arrive. A late
@@ -325,7 +331,7 @@ export function CardTabs({
           data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
           {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
           <CardTab tab={checkingWifi && tab.id === joiningId ? { ...tab, dot: 'busy', status: 'Checking Wi-Fi' } : tab}
-            edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
+            edited={pencil === tab.id} editingNote={editingNote} open={openId === tab.id} streaming={tab.isLive && following}
             action={inlineCard && tab.isLive ? control : null}
             live={tab.isLive ? { ...status, state: lifecycle?.state || '', tooOld: summary.tooOld, needsYou: liveMenu.needsYou } : null}
             badge={tab.isLive ? firmwareBadge : updateReady(tab)
@@ -346,7 +352,7 @@ export function CardTabs({
       {/* A state that asks for a press announces itself (CardStatusControl). */}
       {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}
       {open && createPortal(
-        <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
+        <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} editingNote={editingNote} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
           statusWord={open.isLive && status.quiet && !open.wifiPending ? status.word : open.status} surface={surface} onSurface={onOpenCardControl}
           autoOpened={autoOpened} updateReady={updateReady(open)} releaseBuild={release?.buildNumber || firmwareStatus?.releaseBuildNumber || null} actions={actions} connected={open.isLive ? isCardTransportConnected(link) : open.dot === 'on'} />,
         document.body)}
