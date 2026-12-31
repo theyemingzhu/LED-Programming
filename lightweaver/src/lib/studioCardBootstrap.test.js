@@ -70,6 +70,146 @@ function hostedCable(t) {
   return { options, calls, paired, other, remember, port, serial, flush, next, reply, storage };
 }
 
+function accountCable(t) {
+  const cable = hostedCable(t);
+  const inventory = {
+    session: { status: 'authenticated' }, cardsLoaded: true, artworksLoaded: true,
+    cards: [{ cardId: cable.paired.id }], artworks: [{ cardId: cable.paired.id }, { cardId: null }],
+  };
+  cable.options.readCardInventory = () => inventory;
+  return { ...cable, inventory };
+}
+
+for (const source of ['cards', 'artworks']) {
+  test('automatic USB stays closed after another card from ' + source + ' is forgotten mid-lookup', async t => {
+    const { options, calls, paired, other, inventory } = accountCable(t);
+    inventory[source].push({ cardId: other });
+    const restoring = bootstrapStudioCardConnection(options);
+    inventory[source].pop();
+    await restoring;
+    assert.deepEqual(calls, [paired.address]);
+  });
+
+  test('automatic USB waits for ' + source + ' and refuses a newly listed second card', async t => {
+    const { options, calls, paired, other, inventory, flush } = accountCable(t);
+    inventory[source + 'Loaded'] = false;
+    inventory[source] = [];
+    const restoring = bootstrapStudioCardConnection(options);
+    await flush();
+    assert.deepEqual(calls, [paired.address]);
+    inventory[source].push({ cardId: other });
+    inventory[source + 'Loaded'] = true;
+    t.mock.timers.tick(600);
+    await restoring;
+    assert.deepEqual(calls, [paired.address]);
+  });
+}
+
+test('automatic USB stays closed on a signed-in lookup that never finished loading', async t => {
+  const { options, calls, paired, inventory, flush } = accountCable(t);
+  inventory.cardsLoaded = false;
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  t.mock.timers.tick(600);
+  await restoring;
+  assert.deepEqual(calls, [paired.address]);
+});
+
+test('automatic USB rechecks artwork links after USB enumeration', async t => {
+  const { options, calls, paired, other, serial, port, inventory } = accountCable(t);
+  serial.getPorts = async () => { calls.push('grant'); inventory.artworks.push({ cardId: other }); return [port]; };
+  await bootstrapStudioCardConnection(options);
+  assert.deepEqual(calls, [paired.address, 'grant']);
+});
+
+for (const outcome of ['cancelled', 'other card']) {
+  test('automatic USB on a dropped live route checks the current account before opening, ' + outcome, async t => {
+    const { options, calls, paired, other, inventory, flush } = accountCable(t);
+    options.getLinkState = () => ({
+      state: 'reconnecting', reason: 'card-stopped-answering', transport: 'direct', host: paired.address,
+      expectedCard: paired, validatedBootId: 'wifi-A', operationGeneration: 1, disconnectGeneration: 0,
+    });
+    const controller = new AbortController();
+    options.reconnectSignal = controller.signal;
+    inventory.cardsLoaded = false;
+    const restoring = bootstrapStudioCardConnection(options);
+    await flush();
+    inventory.cardsLoaded = true;
+    if (outcome === 'cancelled') controller.abort();
+    else {
+      inventory.cards.push({ cardId: other });
+      t.mock.timers.tick(600);
+    }
+    await restoring;
+    assert.deepEqual(calls, []);
+  });
+}
+
+test('automatic USB rechecks the latest account before an adapter retry', async t => {
+  const { options, calls, paired, other, port, inventory, flush } = accountCable(t);
+  delete options.hello;
+  port.open = async () => {
+    calls.push('open');
+    throw new DOMException('Driver still releasing', 'NetworkError');
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  inventory.cards.push({ cardId: other });
+  t.mock.timers.tick(200);
+  await restoring;
+  assert.deepEqual(calls, [paired.address, 'grant', 'open']);
+});
+
+test('automatic USB waiting on the account cannot delay or outlive a Wi-Fi win', async t => {
+  const { options, calls, paired, inventory, flush } = accountCable(t);
+  inventory.session = { status: 'loading' };
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    await new Promise(resolve => setTimeout(resolve, 450));
+    return { connected: true, host, card: paired, readiness: { bootId: 'wifi-A' } };
+  };
+  const restoring = bootstrapStudioCardConnection(options);
+  await flush();
+  t.mock.timers.tick(360);
+  await flush();
+  t.mock.timers.tick(90);
+  assert.equal((await restoring).host, paired.address);
+  inventory.session = { status: 'authenticated' };
+  t.mock.timers.tick(600);
+  await flush();
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
+for (const session of [
+  { status: 'unauthenticated' }, { status: 'loading', signedOutConfirmed: true }, { status: 'error', error: { state: 'offline' } },
+]) {
+  test('automatic USB can use a single local pairing immediately with session ' + session.status, async t => {
+    const { options, calls, paired, inventory, reply, next } = accountCable(t);
+    Object.assign(inventory, { session, cards: [], artworks: [], cardsLoaded: false, artworksLoaded: false });
+    options.hello = async () => { calls.push('hello A'); return reply; };
+    assert.equal((await bootstrapStudioCardConnection(options)).host, next);
+    assert.deepEqual(calls, [paired.address, 'grant', 'hello A', next, 'save ' + next]);
+  });
+}
+
+for (const status of ['unauthenticated', 'offline', 'authenticated']) {
+  test('automatic USB can recover one paired card when the account check finishes ' + status, async t => {
+    const { options, calls, paired, inventory, reply, next, flush } = accountCable(t);
+    inventory.session = { status: 'loading' };
+    inventory.cardsLoaded = inventory.artworksLoaded = false;
+    options.hello = async () => { calls.push('hello A'); return reply; };
+    const restoring = bootstrapStudioCardConnection(options);
+    await flush();
+    assert.deepEqual(calls, [paired.address]);
+    t.mock.timers.tick(500);
+    inventory.session = status === 'offline' ? { status: 'error', error: { state: 'offline' } } : { status };
+    inventory.cardsLoaded = inventory.artworksLoaded = status === 'authenticated';
+    t.mock.timers.tick(100);
+    assert.equal((await restoring).host, next);
+    assert.deepEqual(calls, [paired.address, 'grant', 'hello A', next, 'save ' + next]);
+  });
+}
+
 for (const forget of [false, true]) {
   test('an old paired address answers after 600 ms without opening another known card, forget=' + forget, async t => {
     const { options, calls, paired, other, remember, flush } = hostedCable(t);

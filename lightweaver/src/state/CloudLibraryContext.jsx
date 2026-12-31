@@ -556,6 +556,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const [session, setSession] = useState({ status: 'loading', username: '', displayName: '', role: null, error: null });
   const {
     cards: accountCardList,
+    cardsLoaded,
     saveCard: saveAccountCard,
     forgetCard: forgetAccountCard,
     renameCard: renameAccountCard,
@@ -2993,6 +2994,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     browserProjects,
     ...artworkState,
     cards: accountCardList,
+    cardsLoaded,
     saveCard: saveAccountCard,
     forgetCard: forgetAccountCard,
     renameCard: renameAccountCard,
@@ -3050,7 +3052,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     claimBrowserProjects,
     resolveConflict,
   }), [
-    accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
+    accountAction, accountCardList, cardsLoaded, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, listDeletedProjects, changeDeletedProject, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     listAccessLinks, createAccessLink, cancelAccessLink,

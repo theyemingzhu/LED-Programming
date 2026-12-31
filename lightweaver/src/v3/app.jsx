@@ -2017,6 +2017,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // handoffs and restoration of an existing pairing.
     void bootstrapStudioCardConnection({
       unpairedHosts: [],
+      readCardInventory: () => active ? cloudLibraryRef.current : null,
       onOtherUsbCard: ({ port, hello }) => {
         if (!active) return;
         setStartupUsbChoice({ selection: captureUsbSelection(), port, hello, route: window.location.href });
@@ -2036,7 +2037,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const controller = new AbortController();
     setCheckingMovedCard(true);
     const finish = () => { if (!controller.signal.aborted) setCheckingMovedCard(false); };
-    void bootstrapStudioCardConnection({ reconnectSignal: controller.signal }).then(finish, finish);
+    void bootstrapStudioCardConnection({
+      reconnectSignal: controller.signal,
+      readCardInventory: () => cloudLibraryRef.current,
+    }).then(finish, finish);
     return () => controller.abort();
   }, [deferCardStartup, droppedHost, cardLink.expectedCard?.id]);
   useEffect(() => {
