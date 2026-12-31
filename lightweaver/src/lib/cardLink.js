@@ -451,15 +451,37 @@ export function sameRestartLayout(initial, current) {
     && sameLayoutBackupSelection(current, held) && exactLegacyDirect(current) && !deferPassiveLayoutRead(current));
 }
 
+function restartLayoutCandidate(link) {
+  const status = link.readiness;
+  return status?.buildNumber === 3500 && status.resetReason === 3 && exactLegacyDirect(link)
+    && isFreshCardLinkConnected(link) && !status.provisionalSetup && !status.productionJobId && installedProjectIdFromCardStatus(status)
+    && Number.isSafeInteger(status.projectRevision) && status.projectRevision >= 0
+    && /^[a-f0-9]{16,64}$/.test(status.projectFingerprint) && typeof status.projectHead === 'string';
+}
+
+const validBootUptime = ms => Number.isInteger(ms) && ms >= 0 && ms <= 0xffffffff;
+
+// The startup reader belongs to the route that answered. Replacing it
+// with an advertised IP here would leave the layout without a reader.
+export function keepRestartLayoutHost(requested, status, current = getCardLinkState()) {
+  const pending = pendingLayoutStartup(current);
+  const startup = pending || resumedLayout.get(current?.readiness);
+  return Boolean(startup && (pendingLayoutStartup(requested) || resumedLayout.get(requested?.readiness)) === startup
+    && sameLayoutBackupSelection(requested, startup) && sameLayoutBackupSelection(current, startup)
+    && requested.expectedCard?.pickerSelectionId === current.expectedCard?.pickerSelectionId
+    && !current.handoffCorrelation && !current.plannedRestartUntil
+    && statusReadAfter(status, startup.observedAt) && status.buildId === current.readiness.buildId
+    && validBootUptime(status.uptimeMs) && status.uptimeMs >= current.readiness.uptimeMs
+    && sameInstallation(status, startup) && (pending || status.projectHead === current.readiness.projectHead)
+    && restartLayoutCandidate({ ...current, readiness: status }));
+}
+
 function trackLayoutStartup(link, event, before) {
   const status = link.readiness;
-  if (status?.buildNumber !== 3500 || status.resetReason !== 3 || !exactLegacyDirect(link)
-    || !isFreshCardLinkConnected(link) || status.provisionalSetup || status.productionJobId || !installedProjectIdFromCardStatus(status)
-    || !Number.isSafeInteger(status.projectRevision) || status.projectRevision < 0
-    || !/^[a-f0-9]{16,64}$/.test(status.projectFingerprint) || typeof status.projectHead !== 'string') return;
+  if (!restartLayoutCandidate(link)) return;
   // The head may advance while we wait. Only a subsequent status request
   // can lift the hold, never elapsed time or a locally updated receipt.
-  const validUptime = Number.isInteger(status.uptimeMs) && status.uptimeMs >= 0 && status.uptimeMs <= 0xffffffff;
+  const validUptime = validBootUptime(status.uptimeMs);
   const held = pendingLayoutStartup(before);
   const previous = held || (before.readiness?.projectHead === status.projectHead && resumedLayout.get(before.readiness));
   if (sameLayoutBackupSelection(link, previous)) {

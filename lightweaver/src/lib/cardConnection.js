@@ -291,7 +291,7 @@ export function statusReadAfter(status, time) {
   return Number.isFinite(time) && statusReadTimes.get(status) > time;
 }
 
-async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard, keepHost }) {
+async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard, keepHost, keepVerifiedHost }) {
   const ctrl = new AbortController();
   controllers.push(ctrl);
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -305,7 +305,7 @@ async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, ex
     ctrl.signal.throwIfAborted();
     if (!status || typeof status !== 'object' || Array.isArray(status)) throw new Error('Invalid card status');
     if (status?.ok === false) throw new Error(status.error || 'card not ok');
-    const connectedHost = keepHost ? host : hostFromStatus(status, host);
+    let connectedHost = keepHost ? host : hostFromStatus(status, host);
     const reportedId = statusCardId(status);
     if (expectedCard?.id && reportedId !== expectedCard.id) {
       const error = new Error(reportedId
@@ -322,6 +322,9 @@ async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, ex
       };
       throw error;
     }
+    // Retain a responding route only after identity validation. Unlike
+    // pinLiveRoute, this never prevents a fallback from answering instead.
+    if (connectedHost !== host && !response.redirected && keepVerifiedHost?.(status)) connectedHost = host;
     return {
       connected: true,
       host: connectedHost,
@@ -355,6 +358,7 @@ export async function discoverCardStatus({
   expectedCard = readPersistedCardIdentity(),
   activeLink = null,
   pinLiveRoute = false,
+  keepVerifiedHost,
   signal,
   timeoutMs = 900,
   persist = true,
@@ -381,6 +385,8 @@ export async function discoverCardStatus({
   const cancel = () => controllers.forEach(ctrl => ctrl.abort());
   const probe = host => probeCardStatusHost(host, {
     keepHost: pinned,
+    keepVerifiedHost: live && host === preferredHost && keepVerifiedHost
+      ? status => keepVerifiedHost(activeLink, status) : undefined,
     timeoutMs,
     fetchImpl,
     controllers,

@@ -9,8 +9,8 @@ import { layoutBackupFromProject, readCardLayoutBackup } from './cardLayoutBacku
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 import { createTransportAuthority } from './cardTransport.js';
 import { normalizeCardProjectEvidence, persistCardIdentity } from './cardIdentity.js';
-import { createCardLink, deferPassiveLayoutRead, reduceCardLink } from './cardLink.js';
-import { recordStatusRead } from './cardConnection.js';
+import { createCardLink, deferPassiveLayoutRead, keepRestartLayoutHost, reduceCardLink } from './cardLink.js';
+import { discoverCardStatus, recordStatusRead } from './cardConnection.js';
 
 // Use the same shared read as Patterns, including a read begun by another
 // consumer before the verified configuration receipt arrives.
@@ -225,7 +225,7 @@ function temporaryStorage(t) {
   return storage;
 }
 
-function restartReader(t, projectHead, change = () => {}) {
+function restartReader(t, projectHead, change = () => {}, initialReport = {}) {
   const storage = temporaryStorage(t);
   const cardId = 'lw-153746382227';
   const card = { id: cardId, pickerSelectionId: 'first' };
@@ -237,7 +237,7 @@ function restartReader(t, projectHead, change = () => {}) {
   const initial = { ...config, cardId, bootId, projectHead, app: 'Lightweaver', provisioningContractVersion: 1,
     runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true,
     firmwareVersion: '1.9.1', buildId: 'b'.repeat(40), buildNumber: 3500, resetReason: 3,
-    uptimeMs: 4000, capabilities: { ownerNoTouch: 1 } };
+    uptimeMs: 4000, capabilities: { ownerNoTouch: 1 }, ...initialReport };
   const link = createCardLink({ host, fetchImpl: () => assert.fail('Unexpected status request') });
   t.after(() => link.destroy());
   const send = (patch, at = performance.now()) => link.dispatch({ type: 'direct-status', host, connected: true,
@@ -258,6 +258,94 @@ function restartReader(t, projectHead, change = () => {}) {
   const resume = patch => send({ projectHead: head, uptimeMs: 12083, ...patch });
   return { authority, calls, first, head, read, send, link, resume, storage };
 }
+
+const stationReturn = {
+  uptimeMs: 13245,
+  wifi: { transport: 'station', transition: 'station', phase: 'station', transitionPending: false,
+    phaseStartedMs: 10000, ip: '192.168.42.73' },
+};
+
+function startupPoll(f, fetchImpl, overrides) {
+  const activeLink = f.link.getState();
+  return discoverCardStatus({ activeLink, preferredHost: activeLink.host, expectedCard: activeLink.expectedCard,
+    keepVerifiedHost: (link, status) => keepRestartLayoutHost(link, status, f.link.getState()),
+    persist: false, fetchImpl, ...overrides });
+}
+
+for (const before of ['', 'a'.repeat(64)]) {
+  test('an advertised IP does not detach the restart reader from a responding host with ' + (before ? 'an old head' : 'no head'), async t => {
+    const f = restartReader(t, before, undefined, stationReturn);
+    const poll = async uptimeMs => {
+      const requested = [];
+      const result = await startupPoll(f, async url => {
+        requested.push(url);
+        return Response.json({ ...f.first.readiness, uptimeMs, projectHead: f.head });
+      });
+      assert.deepEqual(requested, ['http://' + f.first.host + '/api/status']);
+      assert.equal(result.host, f.first.host);
+      assert.equal(result.url, 'http://' + f.first.host);
+      return f.link.dispatch({ type: 'direct-status', connected: true, host: result.host,
+        readiness: result.status, card: f.first.card, expectedCard: f.first.expectedCard });
+    };
+    assert.equal(deferPassiveLayoutRead(await poll(15875)), true);
+    assert.deepEqual(f.calls, []);
+    assert.equal(deferPassiveLayoutRead(await poll(19057)), false);
+    await poll(19417);
+    assert.equal((await f.read())?.head, f.head);
+    assert.deepEqual(f.calls, [['capability', 'POST', true], ['list', 'GET', true], ['read', 'GET', true]]);
+    assert.equal(f.authority.ownerCapability, '');
+    assert.equal(f.authority.snapshot().projectHead, before);
+    await poll(25000);
+  });
+}
+
+test('a missed restart host still falls back to a different answering route', async t => {
+  const f = restartReader(t, '', undefined, stationReturn);
+  const ip = stationReturn.wifi.ip;
+  const calls = [];
+  const result = await startupPoll(f, async url => {
+    const host = new URL(url).hostname;
+    calls.push(host);
+    if (host !== ip) throw new TypeError('offline');
+    return Response.json({ ...f.first.readiness, uptimeMs: 15875, projectHead: f.head });
+  }, { expectedCard: { ...f.first.expectedCard, address: ip } });
+  assert.equal(calls[0], f.first.host);
+  assert.ok(calls.includes(ip));
+  assert.equal(result.connected, true);
+  assert.equal(result.host, ip);
+  assert.deepEqual(f.calls, []);
+});
+
+test('an unrelated, stale or deliberate poll keeps ordinary discovery semantics', async t => {
+  const f = restartReader(t, '', undefined, stationReturn);
+  const status = { ...f.first.readiness, projectHead: f.head, uptimeMs: 15875 };
+  const poll = (patch, options) => startupPoll(f, async () => Response.json({ ...status, ...patch }), options);
+  const ip = status.wifi.ip;
+  assert.equal((await poll({ cardId: 'lw-000000000099' })).reason, 'wrong-card');
+  for (const patch of [
+    { bootId: 'changed' }, { buildId: 'a'.repeat(40) }, { buildNumber: 3501 }, { uptimeMs: 9000 },
+    { uptimeMs: 0x100000000 },
+    { projectId: 'another' }, { projectRevision: 3 }, { projectFingerprint: 'a'.repeat(16) },
+    { capabilities: { controllerLease: 1 } }, { resetReason: 1 }, { provisionalSetup: true },
+  ]) assert.equal((await poll(patch)).host, ip, JSON.stringify(patch));
+  assert.equal((await poll({}, { keepVerifiedHost: undefined })).host, ip, 'explicit Connect');
+  const redirected = await startupPoll(f, async () => ({ ok: true, redirected: true, json: async () => status }));
+  assert.equal(redirected.host, ip);
+  const powerOn = restartReader(t, '', undefined, { ...stationReturn, resetReason: 1 });
+  assert.equal((await startupPoll(powerOn, async () => Response.json(powerOn.first.readiness))).host, ip);
+  const reply = recordStatusRead(status, performance.now());
+  assert.equal(keepRestartLayoutHost(f.first, reply, f.first), true);
+  assert.equal(keepRestartLayoutHost({ ...f.first, operationGeneration: 8 }, reply, f.first), false);
+  assert.equal(keepRestartLayoutHost(f.first, recordStatusRead({ ...reply }, -1), f.first), false);
+  for (const change of [
+    { host: ip }, { operationGeneration: 8 }, { disconnectGeneration: 4 },
+    { expectedCard: { ...f.first.expectedCard, pickerSelectionId: 'another' } },
+    { plannedRestartUntil: Date.now() + 5000 }, { handoffCorrelation: {} },
+  ]) assert.equal(keepRestartLayoutHost(f.first, reply, { ...f.first, ...change }), false);
+  f.resume({ uptimeMs: 19057 });
+  assert.equal((await poll({ projectHead: 'f'.repeat(64), uptimeMs: 21000 })).host, ip, 'a later head');
+  assert.deepEqual(f.calls, []);
+});
 
 for (const before of ['', 'a'.repeat(64)]) {
   test('a restart viewer reads the newly reported layout without granting writes after ' + (before ? 'an old head' : 'an empty head'), async t => {
