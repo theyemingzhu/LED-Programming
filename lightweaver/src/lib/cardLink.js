@@ -403,12 +403,102 @@ export function sameLayoutBackupSelection(link, copy) {
 
 // A layout lookup on a legacy card replaces its one owner permission.
 // Keep it passive while the exact selected card names another live editor.
-function otherEditorStreaming(link) {
+function exactLegacyDirect(link) {
   const status = link?.readiness;
   return link?.state === 'connected-direct' && link.transport === 'direct'
     && link.card?.id && link.card.id === status?.cardId && (!link.expectedCard?.id || link.expectedCard.id === status.cardId)
-    && link.validatedBootId && status.bootId === link.validatedBootId && !status.capabilities?.controllerLease
-    && status.studioStream === true && cardNamesOtherWindow(status);
+    && link.validatedBootId && status.bootId === link.validatedBootId && !status.capabilities?.controllerLease;
+}
+
+function otherEditorStreaming(link) {
+  return exactLegacyDirect(link) && link.readiness.studioStream === true && cardNamesOtherWindow(link.readiness);
+}
+
+// On build 3500 a software restart can precede the writer's first layout
+// commit. Even asking to list an empty store would replace its permission.
+const LAYOUT_STARTUP_MS = 12000;
+const layoutDeadlineByBoot = new WeakMap();
+const layoutStartup = new WeakMap();
+const resumedLayout = new WeakMap();
+
+// An upload cannot start before the station is reachable. Build 3500
+// reports the start of its Wi-Fi phase in the same clock as uptimeMs.
+// Freeze the first deadline for this boot, even across another Wi-Fi join.
+function layoutStartupDeadline({ bootFirmware, readiness: { uptimeMs, wifi } }) {
+  if (layoutDeadlineByBoot.has(bootFirmware)) return layoutDeadlineByBoot.get(bootFirmware);
+  const { phaseStartedMs, phase, transition = phase } = wifi || {};
+  const station = wifi?.transport === 'station' && wifi.transitionPending === false
+    && transition === 'station' && (phase === undefined || phase === transition)
+    && Number.isInteger(phaseStartedMs) && phaseStartedMs > 0 && phaseStartedMs <= uptimeMs;
+  // Without station timing, only an early sighting justifies extra time.
+  const settle = station ? Math.min(22000, phaseStartedMs + 9000)
+    : uptimeMs < LAYOUT_STARTUP_MS ? Math.min(18000, uptimeMs + 6000) : 0;
+  const deadline = Math.max(LAYOUT_STARTUP_MS, settle);
+  layoutDeadlineByBoot.set(bootFirmware, deadline);
+  return deadline;
+}
+
+function pendingLayoutStartup(link) {
+  const wait = layoutStartup.get(link?.readiness);
+  return wait && exactLegacyDirect(link) && sameLayoutBackupSelection(link, wait) ? wait : null;
+}
+
+// Keep the first checked head tied to the original, held transport. This
+// observes a read target only. It is not a receipt for a successful save.
+export function sameRestartLayout(initial, current) {
+  const held = pendingLayoutStartup(initial);
+  return Boolean(held && resumedLayout.get(current?.readiness) === held
+    && sameLayoutBackupSelection(current, held) && exactLegacyDirect(current) && !deferPassiveLayoutRead(current));
+}
+
+function restartLayoutCandidate(link) {
+  const status = link.readiness;
+  return status?.buildNumber === 3500 && status.resetReason === 3 && exactLegacyDirect(link)
+    && isFreshCardLinkConnected(link) && !status.provisionalSetup && !status.productionJobId && installedProjectIdFromCardStatus(status)
+    && Number.isSafeInteger(status.projectRevision) && status.projectRevision >= 0
+    && /^[a-f0-9]{16,64}$/.test(status.projectFingerprint) && typeof status.projectHead === 'string';
+}
+
+const validBootUptime = ms => Number.isInteger(ms) && ms >= 0 && ms <= 0xffffffff;
+
+// The startup reader belongs to the route that answered. Replacing it
+// with an advertised IP here would leave the layout without a reader.
+export function keepRestartLayoutHost(requested, status, current = getCardLinkState()) {
+  const pending = pendingLayoutStartup(current);
+  const startup = pending || resumedLayout.get(current?.readiness);
+  return Boolean(startup && (pendingLayoutStartup(requested) || resumedLayout.get(requested?.readiness)) === startup
+    && sameLayoutBackupSelection(requested, startup) && sameLayoutBackupSelection(current, startup)
+    && requested.expectedCard?.pickerSelectionId === current.expectedCard?.pickerSelectionId
+    && !current.handoffCorrelation && !current.plannedRestartUntil
+    && statusReadAfter(status, startup.observedAt) && status.buildId === current.readiness.buildId
+    && validBootUptime(status.uptimeMs) && status.uptimeMs >= current.readiness.uptimeMs
+    && sameInstallation(status, startup) && (pending || status.projectHead === current.readiness.projectHead)
+    && restartLayoutCandidate({ ...current, readiness: status }));
+}
+
+function trackLayoutStartup(link, event, before) {
+  const status = link.readiness;
+  if (!restartLayoutCandidate(link)) return;
+  // The head may advance while we wait. Only a subsequent status request
+  // can lift the hold, never elapsed time or a locally updated receipt.
+  const validUptime = validBootUptime(status.uptimeMs);
+  const held = pendingLayoutStartup(before);
+  const previous = held || (before.readiness?.projectHead === status.projectHead && resumedLayout.get(before.readiness));
+  if (sameLayoutBackupSelection(link, previous)) {
+    const fresh = status === event.readiness && ['direct-status', 'direct-ping-ok'].includes(event.type)
+      && statusReadAfter(status, previous.observedAt);
+    if (fresh && validUptime && status.uptimeMs >= previous.deadline) {
+      if (!event.explicitRecheck && status.buildId === before.readiness.buildId) resumedLayout.set(status, previous);
+    } else if (held) layoutStartup.set(status, previous);
+    return;
+  }
+  if (!validUptime || !link.bootFirmware) return;
+  const deadline = layoutStartupDeadline(link);
+  if (status.uptimeMs >= deadline) return;
+  const { cardId, bootId, projectId, projectRevision, projectFingerprint } = status;
+  layoutStartup.set(status, { cardId, bootId, projectId, projectRevision, projectFingerprint,
+    host: link.host, operationGeneration: link.operationGeneration, disconnectGeneration: link.disconnectGeneration,
+    observedAt: performance.now(), deadline, delayMs: deadline - status.uptimeMs, checked: false });
 }
 
 // A screen change briefly releases the stream. Wait for two ordinary,
@@ -438,8 +528,9 @@ function trackPreviewForPickup(link, event, previous) {
   return previous;
 }
 
-export function deferPassiveLayoutRead(link, { starter = false } = {}) {
+export function deferPassiveLayoutRead(link, { starter = false, savedMatch = false } = {}) {
   const sample = statusOnly.get(link?.readiness);
+  if (!(starter && savedMatch) && pendingLayoutStartup(link)) return true;
   // Without a layout head a starter can reconstruct without asking for permission.
   if (starter && !link?.readiness?.projectHead && !sample) return false;
   if (otherEditorStreaming(link)) return true;
@@ -450,14 +541,16 @@ export function deferPassiveLayoutRead(link, { starter = false } = {}) {
 // Never show a window id or an arbitrary screen label from the network.
 export function deferredLayoutNotice(link) {
   const status = link?.readiness;
-  if (!status?.projectHead || !deferPassiveLayoutRead(link, { starter: true })) return '';
-  if (otherEditorStreaming(link)) {
+  if (!deferPassiveLayoutRead(link, { starter: true })) return '';
+  if (status?.projectHead && otherEditorStreaming(link)) {
     const source = status.streamScreen === 'pattern' ? 'from Patterns'
       : status.streamScreen === 'layout' ? 'from Layout' : 'a preview';
     return `Another Studio window is sending ${source}. The saved layout check is waiting.`;
   }
-  return statusOnly.get(status)?.clear && status.studioStream === false
-    ? 'Waiting for the card to confirm the preview has stopped.' : '';
+  if (status?.projectHead && statusOnly.get(status)?.clear && status.studioStream === false) {
+    return 'Waiting for the card to confirm the preview has stopped.';
+  }
+  return pendingLayoutStartup(link) ? 'The card just restarted. The saved layout will be checked shortly.' : '';
 }
 
 // A confirmation can predate this browser's own layout-only copy. Only
@@ -1136,6 +1229,7 @@ export function createCardLink({
   const listeners = new Set();
   let pingTimer = null;
   let directPingTimer = null;
+  let idlePingStartup;
   let connectTimer = null;
   let pinging = false;
   let directPinging = false;
@@ -1184,6 +1278,7 @@ export function createCardLink({
   function stopDirectKeepalive() {
     if (directPingTimer) clearTimeout(directPingTimer);
     directPingTimer = null;
+    idlePingStartup = undefined;
   }
 
   function clearConnectTimer() {
@@ -1209,11 +1304,19 @@ export function createCardLink({
   function scheduleDirectPing(delayMs = directPingIntervalMs, afterRefusal) {
     stopDirectKeepalive();
     if (destroyed) return;
+    // An earlier poll or visibility change can replace this timer. Keep the
+    // original deadline and spend it only once, even if card uptime stalls.
+    const startup = pendingLayoutStartup(state);
+    if (!afterRefusal && delayMs === directPingIntervalMs) idlePingStartup = startup;
+    const remaining = startup && !startup.checked && !isHidden()
+      ? Math.max(1, Math.ceil(startup.observedAt + startup.delayMs - performance.now())) : Infinity;
+    const startupCheck = startup && remaining <= delayMs;
     const epoch = visibilityEpoch;
     directPingTimer = setTimeout(() => {
       directPingTimer = null;
+      if (startupCheck && !isHidden()) startup.checked = true;
       void runDirectPing(afterRefusal, epoch);
-    }, delayMs);
+    }, Math.min(delayMs, remaining));
   }
 
   // Every state in which knocking on the bridge window is worthwhile —
@@ -1414,7 +1517,10 @@ export function createCardLink({
       next = { ...next, expectedCard: { ...next.expectedCard, exactWritesRequired: true } };
     }
     const prev = state;
-    if (next.readiness !== prev.readiness) previewForPickup = trackPreviewForPickup(next, event, previewForPickup);
+    if (next.readiness !== prev.readiness) {
+      previewForPickup = trackPreviewForPickup(next, event, previewForPickup);
+      trackLayoutStartup(next, event, prev);
+    }
     state = next;
     // Polls already in flight predate a successful explicit recheck.
     if (event.type === 'user-disconnect' || event.explicitRecheck) visibilityEpoch += 1;
@@ -1483,7 +1589,10 @@ export function createCardLink({
     } else if (state.state === 'connected-direct') {
       clearConnectTimer();
       stopKeepalive();
-      if (!directPinging && (prev.state === 'revalidating' || !directPingTimer)) scheduleDirectPing();
+      // A recovering card may become ready after the idle poll was armed.
+      // Only retime that poll, never a requested or in-flight status check.
+      const retimeIdle = idlePingStartup !== undefined && idlePingStartup !== pendingLayoutStartup(state);
+      if (!directPinging && (prev.state === 'revalidating' || !directPingTimer || retimeIdle)) scheduleDirectPing();
     } else if (state.state === 'reconnecting' && state.transport === 'direct') {
       stopKeepalive();
       // Armed once, on entry, as the bridge does. Re-arming on every miss let

@@ -9,7 +9,8 @@ import { layoutBackupFromProject, readCardLayoutBackup } from './cardLayoutBacku
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 import { createTransportAuthority } from './cardTransport.js';
 import { normalizeCardProjectEvidence, persistCardIdentity } from './cardIdentity.js';
-import { reduceCardLink } from './cardLink.js';
+import { createCardLink, deferPassiveLayoutRead, keepRestartLayoutHost, reduceCardLink } from './cardLink.js';
+import { discoverCardStatus, recordStatusRead } from './cardConnection.js';
 
 // Use the same shared read as Patterns, including a read begun by another
 // consumer before the verified configuration receipt arrives.
@@ -223,6 +224,199 @@ function temporaryStorage(t) {
   });
   return storage;
 }
+
+function restartReader(t, projectHead, change = () => {}, initialReport = {}) {
+  const storage = temporaryStorage(t);
+  const cardId = 'lw-153746382227';
+  const card = { id: cardId, pickerSelectionId: 'first' };
+  persistCardIdentity(card, { storage });
+  const host = 'offline.local';
+  const envelope = createProjectEnvelope(layoutBackupFromProject({ ...createDefaultProject(), id: projectId }),
+    { localRevision: 2, source: { kind: 'browser' } });
+  const head = envelope.contentHash;
+  const initial = { ...config, cardId, bootId, projectHead, app: 'Lightweaver', provisioningContractVersion: 1,
+    runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true,
+    firmwareVersion: '1.9.1', buildId: 'b'.repeat(40), buildNumber: 3500, resetReason: 3,
+    uptimeMs: 4000, capabilities: { ownerNoTouch: 1 }, ...initialReport };
+  const link = createCardLink({ host, fetchImpl: () => assert.fail('Unexpected status request') });
+  t.after(() => link.destroy());
+  const send = (patch, at = performance.now()) => link.dispatch({ type: 'direct-status', host, connected: true,
+    card, expectedCard: card, readiness: recordStatusRead({ ...initial, ...patch }, at) });
+  const first = send({});
+  const calls = [];
+  const authority = createTransportAuthority({ host, card, link, transport: 'direct-lna', status: first.readiness,
+    fetchImpl: async (url, init) => {
+      const step = new URL(url).pathname.split('/').pop();
+      const expected = init.body ? JSON.parse(init.body).expectedProjectHead : init.headers['X-Lightweaver-Expected-Head'];
+      calls.push([step, init.method || 'GET', expected === head]);
+      change(step, { storage, send, link, head });
+      const result = step === 'capability' ? { capability: 'layout-read', cardId, bootId, expiresInMs: 60000 }
+        : step === 'list' ? [{ projectId, head }] : envelope;
+      return { ok: true, status: 200, json: async () => result };
+    } });
+  const read = () => readCardLayoutBackup({ authority, layoutLink: link.getState() });
+  const resume = patch => send({ projectHead: head, uptimeMs: 12083, ...patch });
+  return { authority, calls, first, head, read, send, link, resume, storage };
+}
+
+const stationReturn = {
+  uptimeMs: 13245,
+  wifi: { transport: 'station', transition: 'station', phase: 'station', transitionPending: false,
+    phaseStartedMs: 10000, ip: '192.168.42.73' },
+};
+
+function startupPoll(f, fetchImpl, overrides) {
+  const activeLink = f.link.getState();
+  return discoverCardStatus({ activeLink, preferredHost: activeLink.host, expectedCard: activeLink.expectedCard,
+    keepVerifiedHost: (link, status) => keepRestartLayoutHost(link, status, f.link.getState()),
+    persist: false, fetchImpl, ...overrides });
+}
+
+for (const before of ['', 'a'.repeat(64)]) {
+  test('an advertised IP does not detach the restart reader from a responding host with ' + (before ? 'an old head' : 'no head'), async t => {
+    const f = restartReader(t, before, undefined, stationReturn);
+    const poll = async uptimeMs => {
+      const requested = [];
+      const result = await startupPoll(f, async url => {
+        requested.push(url);
+        return Response.json({ ...f.first.readiness, uptimeMs, projectHead: f.head });
+      });
+      assert.deepEqual(requested, ['http://' + f.first.host + '/api/status']);
+      assert.equal(result.host, f.first.host);
+      assert.equal(result.url, 'http://' + f.first.host);
+      return f.link.dispatch({ type: 'direct-status', connected: true, host: result.host,
+        readiness: result.status, card: f.first.card, expectedCard: f.first.expectedCard });
+    };
+    assert.equal(deferPassiveLayoutRead(await poll(15875)), true);
+    assert.deepEqual(f.calls, []);
+    assert.equal(deferPassiveLayoutRead(await poll(19057)), false);
+    await poll(19417);
+    assert.equal((await f.read())?.head, f.head);
+    assert.deepEqual(f.calls, [['capability', 'POST', true], ['list', 'GET', true], ['read', 'GET', true]]);
+    assert.equal(f.authority.ownerCapability, '');
+    assert.equal(f.authority.snapshot().projectHead, before);
+    await poll(25000);
+  });
+}
+
+test('a missed restart host still falls back to a different answering route', async t => {
+  const f = restartReader(t, '', undefined, stationReturn);
+  const ip = stationReturn.wifi.ip;
+  const calls = [];
+  const result = await startupPoll(f, async url => {
+    const host = new URL(url).hostname;
+    calls.push(host);
+    if (host !== ip) throw new TypeError('offline');
+    return Response.json({ ...f.first.readiness, uptimeMs: 15875, projectHead: f.head });
+  }, { expectedCard: { ...f.first.expectedCard, address: ip } });
+  assert.equal(calls[0], f.first.host);
+  assert.ok(calls.includes(ip));
+  assert.equal(result.connected, true);
+  assert.equal(result.host, ip);
+  assert.deepEqual(f.calls, []);
+});
+
+test('an unrelated, stale or deliberate poll keeps ordinary discovery semantics', async t => {
+  const f = restartReader(t, '', undefined, stationReturn);
+  const status = { ...f.first.readiness, projectHead: f.head, uptimeMs: 15875 };
+  const poll = (patch, options) => startupPoll(f, async () => Response.json({ ...status, ...patch }), options);
+  const ip = status.wifi.ip;
+  assert.equal((await poll({ cardId: 'lw-000000000099' })).reason, 'wrong-card');
+  for (const patch of [
+    { bootId: 'changed' }, { buildId: 'a'.repeat(40) }, { buildNumber: 3501 }, { uptimeMs: 9000 },
+    { uptimeMs: 0x100000000 },
+    { projectId: 'another' }, { projectRevision: 3 }, { projectFingerprint: 'a'.repeat(16) },
+    { capabilities: { controllerLease: 1 } }, { resetReason: 1 }, { provisionalSetup: true },
+  ]) assert.equal((await poll(patch)).host, ip, JSON.stringify(patch));
+  assert.equal((await poll({}, { keepVerifiedHost: undefined })).host, ip, 'explicit Connect');
+  const redirected = await startupPoll(f, async () => ({ ok: true, redirected: true, json: async () => status }));
+  assert.equal(redirected.host, ip);
+  const powerOn = restartReader(t, '', undefined, { ...stationReturn, resetReason: 1 });
+  assert.equal((await startupPoll(powerOn, async () => Response.json(powerOn.first.readiness))).host, ip);
+  const reply = recordStatusRead(status, performance.now());
+  assert.equal(keepRestartLayoutHost(f.first, reply, f.first), true);
+  assert.equal(keepRestartLayoutHost({ ...f.first, operationGeneration: 8 }, reply, f.first), false);
+  assert.equal(keepRestartLayoutHost(f.first, recordStatusRead({ ...reply }, -1), f.first), false);
+  for (const change of [
+    { host: ip }, { operationGeneration: 8 }, { disconnectGeneration: 4 },
+    { expectedCard: { ...f.first.expectedCard, pickerSelectionId: 'another' } },
+    { plannedRestartUntil: Date.now() + 5000 }, { handoffCorrelation: {} },
+  ]) assert.equal(keepRestartLayoutHost(f.first, reply, { ...f.first, ...change }), false);
+  f.resume({ uptimeMs: 19057 });
+  assert.equal((await poll({ projectHead: 'f'.repeat(64), uptimeMs: 21000 })).host, ip, 'a later head');
+  assert.deepEqual(f.calls, []);
+});
+
+for (const before of ['', 'a'.repeat(64)]) {
+  test('a restart viewer reads the newly reported layout without granting writes after ' + (before ? 'an old head' : 'an empty head'), async t => {
+    const f = restartReader(t, before);
+    assert.equal(deferPassiveLayoutRead(f.first), true);
+    assert.equal(deferPassiveLayoutRead(f.send({ projectHead: f.head, uptimeMs: 9200 })), true);
+    assert.equal(deferPassiveLayoutRead(f.resume()), false);
+    const result = await f.read();
+    assert.deepEqual(f.calls, [['capability', 'POST', true], ['list', 'GET', true], ['read', 'GET', true]]);
+    assert.equal(result?.head, f.head);
+    assert.equal(f.authority.ownerCapability, '');
+    assert.equal(f.authority.ownerCapabilityExpectedHead, null);
+    assert.equal(f.authority.snapshot().projectHead, before);
+    assert.equal(f.link.getState().layoutBackup ?? null, null);
+  });
+}
+
+test('a restart viewer cannot use an overlap, unpaired or changed target to read the new head', async t => {
+  for (const fault of ['early', 'untagged', 'old', 'project', 'boot', 'head', 'changed picker', 'firmware', 'preview', 'revoked']) {
+    const f = restartReader(t, '');
+    if (fault === 'early') f.resume({ uptimeMs: 11999 });
+    else if (fault === 'untagged' || fault === 'old') f.send({ projectHead: f.head, uptimeMs: 12500 }, fault === 'old' ? -5 : null);
+    else if (fault === 'project') f.resume({ projectRevision: config.projectRevision + 1 });
+    else if (fault === 'boot') f.resume({ bootId: 'another-boot' });
+    else if (fault === 'firmware') f.resume({ buildNumber: 3501 });
+    else if (fault === 'preview') f.resume({ capabilities: { studioStreamPriority: 1, ownerNoTouch: 1 },
+      studioStream: true, streamWindow: 'other', streamScreen: 'pattern' });
+    else {
+      f.resume();
+      if (fault === 'head') f.resume({ projectHead: 'a'.repeat(64) });
+      if (fault === 'changed picker') persistCardIdentity({ ...f.first.card, pickerSelectionId: 'second' }, { storage: f.storage });
+      if (fault === 'revoked') f.authority.revoke();
+    }
+    assert.equal(await f.read(), null, fault);
+    assert.deepEqual(f.calls, [], fault);
+  }
+});
+
+test('a restart viewer keeps its permission private and fences each step of the read', async t => {
+  for (const fault of ['capability', 'list', 'read']) {
+    const f = restartReader(t, '', (step, { send, head }) => {
+      if (step === fault) send({ uptimeMs: 12600, projectHead: head, projectFingerprint: 'c'.repeat(32) });
+    });
+    f.resume();
+    assert.equal(await f.read(), null);
+    assert.equal(f.calls.at(-1)?.[0], fault);
+    assert.equal(f.authority.ownerCapability, '');
+  }
+});
+
+test('a restart viewer cannot send a command or replace a concurrently granted permission', async t => {
+  const f = restartReader(t, '');
+  const { reader } = f.authority.layoutReadBinding(f.resume());
+  assert.ok(reader);
+  assert.throws(() => reader.request('/api/projects/begin', { method: 'POST' }), /revoked|changed/i);
+  assert.throws(() => reader.request('/api/projects/read?id=other', {}), /revoked|changed/i);
+  assert.deepEqual(f.calls, []);
+  const grant = await f.authority.issueOwnerCapability({ commissioningProof: 'confirmed', expectedProjectHead: f.head, layoutRead: true });
+  assert.throws(() => reader.issueOwnerCapability({ commissioningProof: 'confirmed' }), /revoked|changed/i);
+  assert.equal(f.authority.ownerCapability, grant);
+  assert.deepEqual(f.calls, [['capability', 'POST', true]]);
+});
+
+test('a restart viewer cannot issue a second independent permission for the same held transport', async t => {
+  const f = restartReader(t, '');
+  f.resume();
+  const [first, second] = await Promise.all([f.read(), f.read()]);
+  assert.equal(first?.head, f.head);
+  assert.equal(second, null);
+  assert.deepEqual(f.calls.map(([step]) => step), ['capability', 'list', 'read']);
+});
 
 test('choosing the same card in a new picker session retires the previous pending permission', async t => {
   const storage = temporaryStorage(t);

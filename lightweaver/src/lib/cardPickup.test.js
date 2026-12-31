@@ -554,7 +554,7 @@ test('Card Home keeps the explicit open available while automatic layout pickup 
     cardLink: link, installedHome: true, untouchedStarter: true, keepProjectForCardControls: () => false,
     session: { capabilities: { installedControl: true }, draft: { relationship: 'none' },
       installation: { fingerprint: readiness.projectFingerprint }, identity: link.readiness },
-    artworkReadOnly: false, pickupFinished: '', deferPassiveLayoutRead, deferredLayoutNotice,
+    artworkReadOnly: false, pickupFinished: '', resolution: { kind: 'none' }, deferPassiveLayoutRead, deferredLayoutNotice,
   };
   const home = new Function(...Object.keys(deps),
     source.slice(source.indexOf('  const autoPickupTarget ='), source.indexOf('  useEffect(', source.indexOf('  const openingInstalled =')))

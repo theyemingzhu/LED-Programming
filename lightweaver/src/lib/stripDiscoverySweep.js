@@ -5,7 +5,7 @@ import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { discoveryCardId } from './stripDiscoveryStore.js';
 import { BENCH_PROJECT_ID, isBenchProjectEvidence } from './benchConfig.js';
-import { isCountRestartCandidate, recordStatusRead } from './cardConnection.js';
+import { isCountRestartCandidate, recordStatusRead, statusReadBefore } from './cardConnection.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { activeCardUpdateState } from './cardLifecycle.js';
 
@@ -133,15 +133,38 @@ function sameCountOutputs(outputs, layout, fingerprint) {
     out && layout[index] && (out.pin ?? out.gpio) === layout[index].pin && out.pixels === layout[index].count);
 }
 
+// A first reply that is already ready ends installer polling. Setup reads
+// status again on entering revalidation. Only that exact candidate may use
+// the first live answer, with all the same checks as the installer's poll.
+const readyCountChecks = new WeakMap();
+export function captureCountSetupRecheck(link, host, transport) {
+  const check = readyCountChecks.get(link);
+  if (!check || check.readLink() !== link || host !== link.host || transport !== 'direct') return;
+  const started = performance.now();
+  return status => {
+    if (readyCountChecks.get(link) !== check) return;
+    readyCountChecks.delete(link);
+    const first = check.status;
+    if (!check.waiting() || !status || status === first || statusReadBefore(status, started)
+      || status.projectHead !== first.projectHead
+      || (Number.isFinite(first.uptimeMs) && (!Number.isFinite(status.uptimeMs) || status.uptimeMs < first.uptimeMs))
+      || (supportsExactCardWrites(first) && !supportsExactCardWrites(status))
+      || (first.capabilities?.controllerLease && !status.capabilities?.controllerLease)) return;
+    reportCountStatus({ host, transport }, check, link, started, status);
+  };
+}
+
 // The installer already polls the selected station. Share each eligible GET
 // once with the normal two-read boot check, never a POST result or a cached
 // snapshot. A slow background ping need not hold up the first counting frames.
-export async function readCountInstallStatus(options, {
-  source, bench, readLink, selected, read, report,
-}) {
-  const before = readLink();
+export async function readCountInstallStatus(options, check) {
+  const before = check.readLink();
   const started = performance.now();
-  const status = await read(options);
+  return reportCountStatus(options, check, before, started, await check.read(options));
+}
+
+function reportCountStatus(options, check, before, started, status) {
+  const { source, bench, readLink, selected, report, waiting } = check;
   if (options.transport !== 'direct' || source.transport !== 'direct' || options.host !== source.host
     || before !== readLink() || !selected() || before.disconnectGeneration !== source.disconnectGeneration
     || !source.expectedCard?.id || source.expectedCard.id !== source.readiness.cardId
@@ -163,9 +186,13 @@ export async function readCountInstallStatus(options, {
     || !Array.isArray(status.outputs) || !status.outputs.length || !sameCountOutputs(status.outputs, layout)) return status;
   const target = discoveryTarget(source);
   const first = target && discoveryTarget(before) === target;
-  if (!first && !(isCountRestartCandidate(before, source, status.bootId)
-    && status.commandReady === true && status.outputReady === true && status.playbackReady === true)) return status;
+  const ready = status.commandReady === true && status.outputReady === true && status.playbackReady === true;
+  if (!first && !(isCountRestartCandidate(before, source, status.bootId) && ready)) return status;
   report({ host: source.host, transport: 'direct', status: recordStatusRead(status, started) });
+  if (first && ready && waiting) {
+    const candidate = readLink();
+    if (isCountRestartCandidate(candidate, source, status.bootId)) readyCountChecks.set(candidate, { ...check, status });
+  }
   return status;
 }
 

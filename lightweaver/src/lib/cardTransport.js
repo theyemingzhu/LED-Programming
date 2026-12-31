@@ -10,7 +10,7 @@ import {
 import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCardWrites } from './cardExactWrites.js';
 import { observePreviewRequest, readFrameReply, waitForFrameHeaders } from './previewRequestTiming.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
-import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection } from './cardLink.js';
+import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection, sameRestartLayout } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import {
@@ -266,6 +266,33 @@ function snapshotDivergence(expected, observed) {
 
 function sameSnapshot(left, right) {
   return snapshotDivergence(left, right) === '';
+}
+
+// Keep the one read permission private to this lookup. It must never advance
+// the editor's head or supply a capability for playback or a later write.
+function startupLayoutReader(options, readCurrent, reserve) {
+  const temporary = createTransportAuthority(options);
+  const { projectId, projectHead } = options.status;
+  let asked = false;
+  return Object.freeze({
+    ...temporary.snapshot(), readiness: options.status, readOnlyPermission: true,
+    ownerCapabilityExpectedHead: projectHead,
+    get ownerCapability() { return readCurrent() ? temporary.ownerCapability : ''; },
+    issueOwnerCapability({ commissioningProof, signal }) {
+      if (asked || !readCurrent()) throw authorityError('transport-revoked');
+      asked = true;
+      reserve();
+      return temporary.issueOwnerCapability({ commissioningProof, signal, expectedProjectHead: projectHead,
+        layoutRead: true, readCurrent });
+    },
+    request(path, { headers, signal, method = 'GET' }) {
+      if (method !== 'GET' || !readCurrent() || !temporary.readOnlyPermission
+        || (path !== '/api/projects/list' && path !== `/api/projects/read?id=${encodeURIComponent(projectId)}`)) {
+        throw authorityError('transport-revoked');
+      }
+      return temporary.request(path, { headers, signal });
+    },
+  });
 }
 
 export function createTransportAuthority({
@@ -535,6 +562,12 @@ export function createTransportAuthority({
         ...immutableSnapshot, projectId: observed.projectId, projectRevision: observed.projectRevision,
         projectFingerprint: observed.projectFingerprint, disconnectGeneration: selection.disconnectGeneration,
       };
+      const restart = !checkEmpty && transport === CARD_TRANSPORTS.DIRECT && !permissionRequest && !capability
+        && selectedAtCreation?.id === expected.cardId && status === initialState.readiness
+        && sameRestartLayout(initialState, selection) && sameRestartLayout(initialState, liveLink())
+        && canReadWithoutControl(selection);
+      const generation = restart && cardControlGeneration(expected.cardId);
+      let readRequest = 0;
       const readCurrent = () => {
         const live = liveLink(), copy = live.layoutBackup, paired = readPersistedCardIdentity();
         return !revoked && expected.cardId === observed.cardId && expected.bootId === observed.bootId
@@ -545,12 +578,22 @@ export function createTransportAuthority({
           && (paired?.id || '') === (selectedAtCreation?.id || '')
           && (paired?.pickerSelectionId || '') === (selectedAtCreation?.pickerSelectionId || '')
           && /^[a-f0-9]{64}$/.test(head) && head === live.readiness.projectHead
-          && (checkEmpty ? copy?.cardId !== expected.cardId || copy.bootId !== expected.bootId
+          && (restart ? !copy && !currentCardSwitch() && permissionRequest === readRequest && !capability
+            && generation === cardControlGeneration(expected.cardId) && sameRestartLayout(initialState, live)
+            && canReadWithoutControl(live)
+            : checkEmpty ? copy?.cardId !== expected.cardId || copy.bootId !== expected.bootId
             : head === capabilityExpectedHead && head === copy?.verifiedHead
               && ['host', 'cardId', 'bootId', 'projectId', 'operationGeneration', 'disconnectGeneration']
                 .every(key => copy[key] === expected[key]));
       };
-      return { head, projectId: expected.projectId, checkEmpty, readCurrent };
+      const binding = { head, projectId: expected.projectId, checkEmpty, readCurrent };
+      if (restart) {
+        // Use the usual request ordering. A newer request invalidates this
+        // reader, but its temporary grant never enters the active session.
+        binding.reader = startupLayoutReader({ transport, host, card, status: observed, link, fetchImpl, rejectRedirects },
+          readCurrent, () => { readRequest = ++permissionRequest; });
+      }
+      return binding;
     },
     async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal, controllerIntent, layoutRead, readCurrent } = {}) {
       assertCurrent();

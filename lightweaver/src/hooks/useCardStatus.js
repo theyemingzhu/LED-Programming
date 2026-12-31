@@ -11,7 +11,7 @@ import {
   restoredCardStatus,
 } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
-import { getCardLinkState, getSharedCardLink, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
+import { getCardLinkState, getSharedCardLink, isCardLinkUserDisconnected, keepRestartLayoutHost, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
 import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { lightsHeld } from '../lib/lightsHold.js';
@@ -73,6 +73,7 @@ export function useCardStatus({
       expectedCard: readPersistedCardIdentity(),
       activeLink: getCardLinkState(),
       pinLiveRoute: hasStudioHardwareOperation(),
+      keepVerifiedHost: keepRestartLayoutHost,
       timeoutMs,
       persist: false,
     });
@@ -153,6 +154,7 @@ export function useCardStatus({
           expectedCard: readPersistedCardIdentity(),
           activeLink,
           pinLiveRoute: holdingRoute || previewHeld(),
+          keepVerifiedHost: keepRestartLayoutHost,
           signal: controller.signal,
           // Three independent 12s misses must not disconnect a counting card
           // answering the same save's 15s keepalive at 13s.

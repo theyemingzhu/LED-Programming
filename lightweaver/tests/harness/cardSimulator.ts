@@ -242,6 +242,8 @@ export type CardSimulator = {
      */
     projectStore: { projectId: string; head: string; text: string } | null;
     independentLayoutHead: boolean;
+    /** When set, model an established Wi-Fi station at this uptime, as on build 3500. */
+    stationStartedMs?: number;
   };
   /** `hosts` replaces the default card hosts, so several practice cards can share one page. */
   install(page: Page, hosts?: string[]): Promise<void>;
@@ -753,6 +755,8 @@ function statusBody(state: CardSimulator['state']) {
         : { transition: state.stationIp ? 'station' : 'none', phase: 'connected', transitionPending: false, apActive: false, handoffGeneration: 0 }),
       stationIp: state.stationIp || '192.168.18.70',
       phaseStartedMs: 0, lastAttemptMs: 0, attemptCount: 1, lastError: '',
+      ...(!state.wifiHandoffGeneration && state.stationStartedMs !== undefined
+        ? { transition: 'station', phase: 'station', phaseStartedMs: state.stationStartedMs } : {}),
       networkBindingsPending: false, wledListenerReady: true,
       artnetListenerReady: true, lastBindingAttemptMs: 0, configured: true,
     },

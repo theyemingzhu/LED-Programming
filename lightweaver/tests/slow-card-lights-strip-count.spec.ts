@@ -107,3 +107,69 @@ test('counting LEDs: a faster setup hotspot cannot replace the station while the
   expect(card.lastFrameHost()).toBe(station);
   expect(otherFrames).toEqual([]);
 });
+
+test('counting LEDs: an immediate ready reply and a slow socket check do not stack two waits', async ({ page }) => {
+  const { card } = realPracticeCard(cardState('factory-blank'), {
+    overrides: { spontaneousSilence: null, unsettledAfterRestart: null, replyJitter: 0 },
+  });
+  await card.install(page);
+  const [station] = CARD_HOSTS;
+  const prior = card.state.bootId;
+  let restart = 0, ready = 0, readyReads = 0, slowInfo = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reboot') restart = performance.now();
+  });
+  page.on('response', async response => {
+    const url = new URL(response.url());
+    if (!restart || url.hostname !== station || url.pathname !== '/api/status' || !response.ok()) return;
+    const status = await response.json().catch(() => null);
+    if (status?.cardId === card.state.cardId && status.bootId === card.state.bootId && status.bootId !== prior
+      && status.projectId === 'lightweaver-bench-discovery-v1' && status.commandReady && status.playbackReady) {
+      ready ||= performance.now();
+      readyReads++;
+    }
+  });
+  // Reproduce the first failed count. The installer hears a ready boot first,
+  // then Setup reads it immediately. Ordinary polls get stuck on the network
+  // for another 8.5 s. Firmware checks also take 9 s on this recovering card.
+  await page.route(url => CARD_HOSTS.includes(url.hostname) && /^\/api\/(status|firmware-info)$/.test(url.pathname), async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (url.hostname !== station) return route.abort('connectionrefused');
+    const now = performance.now();
+    let delay = 0;
+    if (restart && !ready && url.pathname === '/api/status') {
+      // A poll already outstanding during the reboot cannot report an
+      // intermediate starting boot ahead of the installer's read.
+      const age = now - restart;
+      delay = (age < 13_000 ? 23_500 : 15_900) - age;
+    } else if (ready && now - ready < 10_000) {
+      if (url.pathname === '/api/firmware-info') {
+        slowInfo++;
+        delay = 8_950;
+      } else if (now - ready > 350) delay = 8_550 - (now - ready);
+    }
+    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+    return route.fallback();
+  });
+
+  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await expect(page.getByTestId('setup-lights-action')).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId('setup-lights-action').click();
+  await expect(page.locator('[data-testid="discovery-pin-map"] .is-pulse[data-pin="18"]')).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(700);
+  await page.getByTestId('discovery-sweep-mine').click();
+  await expect(page.getByTestId('discovery-color-proof').or(page.getByTestId('discovery-run'))).toBeVisible({ timeout: 90_000 });
+  const before = card.frames.length;
+  const start = performance.now();
+  await expect.poll(() => card.frames.length, { timeout: 15_000 }).toBeGreaterThan(before + 3);
+  console.log('COUNT ready first, frames flowing after', Math.round(performance.now() - start), 'ms');
+  expect(readyReads).toBeGreaterThanOrEqual(2);
+  expect(slowInfo).toBeGreaterThan(0);
+  expect(configWrites(card)).toHaveLength(1);
+  expect(card.lastFrameHost()).toBe(station);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await expect.poll(async () => ((await card.handleBridge('status', {})).response as { streaming?: boolean }).streaming,
+    { timeout: 10_000 }).not.toBe(true);
+});

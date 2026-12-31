@@ -1314,6 +1314,8 @@ export function StripDiscoveryPanel({
         expectedCard, beforeInstall: fresh, selectionCurrent,
         statusImpl: options => readCountInstallStatus(options, {
           source: link, bench: selectedBench, readLink: getCardLinkState, selected: selectionCurrent,
+          waiting: () => countRequested.current && pendingCountRestart.current?.selectionCurrent === selectionCurrent
+            && performance.now() < pendingCountRestart.current.until,
           read: readCardStatusEnvelope, report: reportCardStatusEnvelope,
         }),
         onPlaybackReady: ready => noteSetupPlayback(ready, link, selectionCurrent),

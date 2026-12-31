@@ -23,6 +23,7 @@ test.beforeEach(async ({ context, baseURL }) => {
         export const getSharedCardLink = () => ({ getState: getCardLinkState, subscribe: subscribeCardLink });
         export const projectAfterLayoutBackup = () => null;
         export const sameLayoutBackupSelection = () => false;
+        export const sameRestartLayout = () => false;
         export const isCardLinkConnected = link => link.state === 'connected-direct';
         export const isCardTransportConnected = isCardLinkConnected;
         export const isCardLinkUserDisconnected = link => link.reason === 'disconnected-by-user';
