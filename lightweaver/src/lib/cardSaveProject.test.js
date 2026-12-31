@@ -7,6 +7,8 @@ import { normalizePatchBoard } from './patchBoard.js';
 import { layoutInstallController } from './installController.js';
 import { cardSaveProject, cardSaveProjectFromSnapshot } from './cardSaveProject.js';
 import { saveProjectToBlankCard } from './blankCardSave.js';
+import { cardSaveHoldsUpdate } from './keepOnPiece.js';
+import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { getSharedCardLink, reportCardStatusEnvelope } from './cardLink.js';
 import { revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { createDefaultProject } from './projectModel.js';
@@ -150,6 +152,7 @@ test('a first install publishes its confirmed status and saves one offline layou
   };
   const writes = [];
   const chunks = [];
+  let returnCopy;
   let layout;
   const source = { ...createDefaultProject(), ...structuredClone(snapshot) };
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
@@ -171,7 +174,9 @@ test('a first install publishes its confirmed status and saves one offline layou
       status.projectHead = layout.contentHash;
       return Response.json({ ok: true, head: status.projectHead });
     }
-    if (path === '/api/projects/read') return Response.json(layout);
+    if (path === '/api/projects/read') return new Promise(resolve => {
+      returnCopy = () => resolve(Response.json(layout));
+    });
     return Response.json({ ok: true });
   });
   reportCardStatusEnvelope({ host, status: { ...status } });
@@ -187,6 +192,13 @@ test('a first install publishes its confirmed status and saves one offline layou
   assert.equal(saved.cardId, cardId);
   const onReturn = link.getState().cardBlank;
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof returnCopy, 'function');
+  assert.equal(hasStudioHardwareOperation(), false, 'playback has already been verified');
+  const heldDuringReadback = cardSaveHoldsUpdate();
+  returnCopy();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(heldDuringReadback, true, 'Studio must not reload while the offline copy is returning');
+  assert.equal(cardSaveHoldsUpdate(), false);
   assert.equal(writes.filter(path => path === '/api/config').length, 1);
   assert.equal(writes.filter(path => path === '/api/projects/commit').length, 1);
   assert.equal(onReturn, false);
@@ -198,4 +210,5 @@ test('a first install publishes its confirmed status and saves one offline layou
   await saveProjectToBlankCard({ ...options, verifyOnly: true });
   await saveProjectToBlankCard({ ...options, resume: true });
   assert.equal(writes.length, count);
+  assert.equal(cardSaveHoldsUpdate(), false);
 });

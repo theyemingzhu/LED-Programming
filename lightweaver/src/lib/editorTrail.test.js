@@ -284,6 +284,7 @@ test('manual wiring confirmation records only a verified current save, never a t
   for (const action of ['confirmed', 'writer busy', 'trial changed', 'no reply', 'superseded', 'rollback']) {
     trail.clearCardActionTrail();
     const calls = [];
+    let backup;
     const deps = {
       ...trail, ...editor, wiringCandidate: { attempt, activationId: 'trial' }, CARD_SLOW_READ_MS: 15_000,
       getCardLinkState: () => ({ transport: 'direct' }), setWiringTestState: noop, setPushStatus: noop,
@@ -306,7 +307,7 @@ test('manual wiring confirmation records only a verified current save, never a t
       },
       markProjectInstalled: () => calls.push('install'), publishVerifiedReadiness: async () => {},
       recordInstallerWiringConfirmation: noop, recordArtworkVersion: noop, onInstalled: noop,
-      writeOfflineBackup: () => calls.push('copy'),
+      writeOfflineBackup: (savedAttempt, report) => { calls.push('copy'); backup = { savedAttempt, report }; },
     };
     const finish = Function(...Object.keys(deps), handler + '\nreturn finishWiringTest;')(...Object.values(deps));
     await finish(action !== 'rollback');
@@ -326,6 +327,16 @@ test('manual wiring confirmation records only a verified current save, never a t
       assert.equal(entries.at(-1).revision, 4);
       assert.equal(entries.at(-1).cardId, entries[0].cardId);
       assert.ok(entries.at(-1).bootId);
+      assert.equal(backup.savedAttempt, attempt);
+      assert.ok(backup.report?.check, 'the confirmed wiring save must hand its receipt to the layout copy');
+      Object.assign(backup.report.check, { stage: 'readback', issue: 'refused' });
+      backup.report.finish({ ok: false, reason: 'failed' });
+      const layout = recent().at(-1);
+      assert.equal(recent().length, entries.length + 1);
+      assert.equal(layout.step, 'layout');
+      assert.equal(layout.layoutResult, 'refused');
+      assert.equal(layout.layoutStage, 'readback');
+      for (const key of ['click', 'cardId', 'bootId', 'projectId', 'revision']) assert.equal(layout[key], entries.at(-1)[key]);
     } else {
       const blocked = ['writer busy', 'trial changed'].includes(action);
       assert.deepEqual(calls, blocked ? [] : ['confirm', 'read']);

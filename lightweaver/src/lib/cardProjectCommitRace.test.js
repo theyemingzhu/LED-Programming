@@ -25,8 +25,15 @@ const accepted = ['after', 'before', 'late observer', ...leased.slice(0, 2)];
 const cases = [...accepted, ...leased.slice(2), 'lost', 'rejected', 'wrong head', 'wrong receipt generation', 'expired', 'cancelled', 'switched',
   'changed project', 'new revision', 'new fingerprint', 'other boot', 'changed operation', 'other owner', 'rollback', 'other route',
   'lost exact writes', 'reselected same card', 'another firmware', 'probation'];
-for (const [index, scenario] of cases.entries()) {
-  test(`layout status racing the commit reply — ${scenario}`, async t => {
+// Firmware 3500 reports an explicit empty head before the first layout.
+// The installed playback still has a project, revision and fingerprint.
+const firstLayout = ['before', 'after', 'late observer', 'missing head', 'null head', 'head lost while waiting',
+  'lost', 'rejected', 'wrong head', 'wrong receipt generation', 'wrong receipt card', 'permission not advanced',
+  'expired', 'cancelled', 'other owner', 'switched', 'selected another card', 'changed operation', 'other route',
+  'changed project', 'new revision', 'new fingerprint', 'other boot', 'rollback', 'reselected same card'];
+for (const [index, scenario] of [...cases, ...firstLayout].entries()) {
+  const first = index >= cases.length;
+  test(`${first ? 'first ' : ''}layout status racing the commit reply — ${scenario}`, async t => {
     const previous = globalThis.window;
     globalThis.window = { localStorage };
     t.after(() => {
@@ -36,10 +43,10 @@ for (const [index, scenario] of cases.entries()) {
     });
     const cardId = 'lw-' + (1000 + index).toString(16).padStart(12, '0');
     const controller = new AbortController();
-    const bootId = 'test-boot', head = 'a'.repeat(64);
+    const bootId = 'test-boot', head = first ? '' : 'a'.repeat(64);
     const card = { id: cardId, exactWritesRequired: true, pickerSelectionId: 'test-selection' };
     assert.ok(persistCardIdentity(card));
-    const envelope = createProjectEnvelope({ ...createDefaultProject(), id: 'tree' }, { parentHash: head });
+    const envelope = createProjectEnvelope({ ...createDefaultProject(), id: 'tree' }, { parentHash: head || null });
     const lease = leased.includes(scenario);
     const free = { active: false, generation: 0, expiresInMs: 0, busy: false };
     let reported = {
@@ -50,6 +57,8 @@ for (const [index, scenario] of cases.entries()) {
       firmwareVersion: '1.9.1', provisioningContractVersion: 1, outputReady: true,
       runtimePhase: 'ready', knownGoodProject: true, commandReady: true, configValid: true,
     };
+    if (scenario === 'missing head') delete reported.projectHead;
+    if (scenario === 'null head') reported.projectHead = null;
     let link = { state: 'connected-direct', host: '127.0.0.1', transport: 'direct', card, expectedCard: card,
       operationGeneration: 7, disconnectGeneration: 2, validatedBootId: bootId, readiness: reported };
     const original = link, routes = [];
@@ -77,12 +86,18 @@ for (const [index, scenario] of cases.entries()) {
       assert.equal(headers.get('X-Lightweaver-Boot-Id'), bootId);
       if (lease) assert.equal(headers.get('X-Lightweaver-Controller-Generation'), '1');
       if (path === '/api/exact/v1/owner/capability') {
+        assert.equal(JSON.parse(init.body).expectedProjectHead, head);
         return Response.json({ ok: true, cardId, bootId, capability: 'test-only', expiresInMs: 60000 });
       }
-      assert.equal(headers.get('X-Lightweaver-Expected-Head'), reported.projectHead);
+      assert.equal(headers.get('X-Lightweaver-Expected-Head'), path === '/api/projects/read' ? reported.projectHead : head);
       assert.equal(headers.get('X-Lightweaver-Capability'), 'test-only');
       if (path === '/api/projects/read') return Response.json(envelope);
       if (path === '/api/exact/v1/projects/commit') {
+        assert.equal(JSON.parse(init.body).expectedHead, head);
+        if (scenario === 'head lost while waiting') {
+          reported = { ...reported, projectHead: null };
+          await poll();
+        }
         if (lease && !['claim before poll', 'claim then lost reply', 'claim then wrong receipt'].includes(scenario)) {
           if (scenario === 'claim then rival') reported.controller = { ...reported.controller, generation: 2 };
           if (scenario === 'claim then free again') reported.controller = { ...free, generation: 2 };
@@ -105,7 +120,13 @@ for (const [index, scenario] of cases.entries()) {
         if (scenario === 'wrong head') receipt.projectHead = head;
         if (scenario === 'cancelled') controller.abort();
         if (scenario === 'wrong receipt generation') receipt.operationGeneration = 8;
+        if (scenario === 'wrong receipt card') receipt.cardId = 'lw-000000000012';
+        if (scenario === 'permission not advanced') receipt.capabilityHeadAdvanced = false;
         if (scenario === 'switched') selectCardController(null);
+        if (scenario === 'selected another card') {
+          const other = { ...card, id: 'lw-000000000012' };
+          selectCardController({ ...link, card: other, expectedCard: other, readiness: { ...reported, cardId: other.id } });
+        }
         if (scenario === 'changed project') reported.projectId = 'another';
         if (scenario === 'new revision') reported.projectRevision++;
         if (scenario === 'new fingerprint') reported.projectFingerprint = 'c'.repeat(16);
@@ -134,7 +155,7 @@ for (const [index, scenario] of cases.entries()) {
     assert.equal((await requestCardControl(link, { screen: 'Patterns', editor: true, fetchImpl })).ok, true);
     const generation = cardControlGeneration(cardId);
     const saved = await saveProjectToCardFromGesture({
-      authority, envelope, expectedHead: head, commissioningProof: 'test-only', signal: controller.signal,
+      authority, envelope, expectedHead: head || null, commissioningProof: 'test-only', signal: controller.signal,
     });
     if (lease) {
       assert.equal(routes.filter(path => path === '/api/controller').length, 1);

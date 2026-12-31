@@ -4,6 +4,7 @@
 // internet or sign-in. No firmware change: this is the /api/projects/* store.
 import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
+import { bumpMarker, currentStudioMarker, installReleaseRoutes } from './harness/studioUpdate';
 import { readyInstallProject } from './harness/cardSimulator';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
@@ -219,16 +220,19 @@ test('a clear empty reply is shared until the backup changes', async ({ page }) 
   expect(count()).toBe(2);
 });
 
-test('Save to card writes a layout-only backup to the card, and it reads back', async ({ page }) => {
-  const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
+async function readyManualInstall(page: Page, exact = false) {
+  // Firmware 3500 starts with an empty project store even when a pattern
+  // is installed. Its playback fingerprint is never the saved layout head.
+  const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true }, { independentLayoutHead: exact });
+  if (exact) Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500 });
   await card.install(page);
-  await page.addInitScript(({ id, firmwareVersion, buildId }: Record<string, string>) => {
+  await page.addInitScript(({ id, firmwareVersion, buildId, exact }) => {
     if (window !== window.top) return;
     localStorage.clear();
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId, ...(exact && { exactWritesRequired: true }) }));
     localStorage.setItem('lw_card_host', 'lightweaver.local');
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
-  }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
+  }, { id: MATRIX_CARD_ID, firmwareVersion: exact ? '1.9.1' : MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, exact });
   const project = await readyInstallProject(page, edited => {
     edited.id = MATRIX_PROJECT_ID;
     edited.name = 'Matrix piece';
@@ -245,7 +249,11 @@ test('Save to card writes a layout-only backup to the card, and it reads back', 
   card.state.pin = prepared.config.led.outputs[0].pin;
   card.state.pixels = prepared.config.led.pixels;
   expect(card.state.projectStore).toBeNull();
+  return card;
+}
 
+test('Save to card writes a layout-only backup to the card, and it reads back', async ({ page }) => {
+  const card = await readyManualInstall(page);
   await page.getByTestId('layout-send-to-card').click();
   await expect(page.getByText(/Installed revision .* on card/)).toBeVisible({ timeout: 30000 });
   await expect.poll(() => card.state.projectStore?.projectId, { timeout: 30000 }).toBe(MATRIX_PROJECT_ID);
@@ -261,6 +269,142 @@ test('Save to card writes a layout-only backup to the card, and it reads back', 
   expect(found.owner).toBeNull();
   expect(found.head).toBe(card.state.projectStore!.head);
 });
+
+for (const [route, button] of [
+  ['direct Card install', 'layout-send-to-card'],
+  ['editable project in Settings', 'save-project-to-card'],
+] as const) test(route + ' defers a new Studio release through the copy readback', async ({ page }) => {
+  test.setTimeout(90000);
+  const marker = currentStudioMarker();
+  await installReleaseRoutes(page, marker);
+  const card = await readyManualInstall(page, true);
+  const posts = (path: string) => card.requests.filter(row => row.method === 'POST' && row.path === path);
+  if (button === 'save-project-to-card') {
+    await page.evaluate(() => { window.location.hash = '#screen=card&section=settings'; });
+    await expect(page.getByTestId(button)).toBeEnabled();
+  }
+  const chip = page.getByTestId('studio-freshness');
+  await expect(chip).toHaveClass(/is-current/);
+  // Record an attempted navigation without losing the running save on a regression.
+  await page.evaluate(() => {
+    const tab = window as any;
+    tab.reloads = 0;
+    tab.__LW_STUDIO_RELOAD_FOR_TEST__ = () => { tab.reloads++; };
+  });
+  const reloads = () => page.evaluate(() => (window as any).reloads);
+  const releaseCommit = card.holdNextReply('/api/projects/commit');
+  let readStarted = false;
+  let releaseRead!: () => void;
+  const gate = new Promise<void>(resolve => { releaseRead = resolve; });
+  await page.route('**/api/projects/read?**', async route => {
+    if (route.request().method() === 'GET' && posts('/api/projects/commit').length) {
+      readStarted = true;
+      await gate;
+    }
+    return route.fallback();
+  });
+  try {
+    await page.getByTestId(button).click();
+    await expect.poll(() => card.state.projectStore?.projectId, { timeout: 30000 }).toBe(MATRIX_PROJECT_ID);
+    expect(posts('/api/projects/commit')).toHaveLength(1);
+    bumpMarker(marker);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // The card publishes its first layout head before the delayed response.
+    // Seeing our upload in status is neither proof of the commit nor a takeover.
+    await Promise.all([
+      page.waitForTimeout(7600), // 5 s idle plus a 2 s check
+      expect.poll(() => page.evaluate(async () => {
+        const { getCardLinkState } = await import('/src/lib/cardLink.js');
+        return getCardLinkState().readiness?.projectHead;
+      }), { timeout: 12000 }).toBe(card.state.projectStore!.head),
+    ]);
+    expect(await reloads(), 'the upload has not returned its commit receipt').toBe(0);
+    releaseCommit();
+    await expect.poll(() => readStarted, { timeout: 5000 }).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(2200);
+    expect(await reloads(), 'the independent readback is still outstanding').toBe(0);
+    const reply = page.waitForResponse(response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/projects/read');
+    releaseRead();
+    const response = await reply;
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toEqual(JSON.parse(card.state.projectStore!.text));
+  } finally {
+    releaseCommit();
+    releaseRead();
+  }
+  await expect.poll(reloads, { timeout: 16000 }).toBe(1);
+  if (button === 'save-project-to-card') {
+    await expect(page.getByTestId('settings-card-status')).toContainText('Editable project saved and verified.');
+  } else {
+    await expect(page.getByText(/Studio could not verify the offline layout copy\./)).toHaveCount(0);
+    await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('card-action-summary')).toContainText('Playback saved. Offline layout verified.');
+  }
+  expect(posts('/api/config')).toHaveLength(button === 'layout-send-to-card' ? 1 : 0);
+  expect(posts('/api/projects/commit')).toHaveLength(1);
+});
+
+for (const refused of [false, true]) {
+  test(`manual Card save reports one playback and its own ${refused ? 'refused' : 'verified'} layout readback`, async ({ page }) => {
+    const card = await readyManualInstall(page, true);
+    const writes = (path: string) => card.requests.filter(r => r.method === 'POST' && r.path === path);
+    // The install has committed the layout. Only the writer's own final GET
+    // counts as proof. A later menu refresh must never repair that receipt.
+    let reads = 0;
+    await page.route('**/api/projects/read**', async route => {
+      const request = route.request();
+      if (request.method() !== 'GET' || !card.state.projectStore || !writes('/api/projects/commit').length) return route.fallback();
+      const headers = request.headers();
+      if (headers['x-lightweaver-expected-head'] !== card.state.projectStore.head) return route.fallback();
+      expect(headers['x-lightweaver-card-id']).toBe(MATRIX_CARD_ID);
+      expect(headers['x-lightweaver-boot-id']).toBe(card.state.bootId);
+      expect(new URL(request.url()).searchParams.get('id')).toBe(MATRIX_PROJECT_ID);
+      if (++reads === 1 && refused) {
+        return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' },
+          json: { ok: false, error: 'owner capability rejected' } });
+      }
+      return route.fallback();
+    });
+    await page.getByTestId('layout-send-to-card').click();
+    await expect.poll(() => reads, { timeout: 30000 }).toBeGreaterThan(0);
+    const install = page.getByText(/Installed revision .* on card/);
+    await expect(install).toBeVisible();
+    const warning = page.getByText(/Studio could not verify the offline layout copy\./);
+    const caution = page.getByTestId('card-layout-warning');
+    if (refused) {
+      await expect(warning).toBeVisible();
+      await expect(install).not.toContainText('Studio could not verify');
+      await expect(caution).toHaveRole('status');
+      await expect(caution.locator('.lwui-card-warning')).toHaveText('Studio could not verify the offline layout copy.');
+      await expect(caution).toBeVisible();
+    } else {
+      await expect(warning).toHaveCount(0);
+      await expect(caution).toHaveCount(0);
+    }
+    await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+    const result = refused ? 'Playback saved. Offline layout · request refused · reading the copy back'
+      : 'Playback saved. Offline layout verified.';
+    await expect(page.getByTestId('card-action-summary')).toContainText(result, { timeout: 6000 });
+    const report = await page.getByTestId('card-action-text').inputValue();
+    const receipts = report.split('\n').filter(line => line.includes(' · save · '));
+    const saved = receipts.filter(line => line.includes(' · ok · ') && line.endsWith(' · stored'));
+    expect(saved).toHaveLength(1);
+    const click = saved[0].match(/#\d+ ·/)?.[0];
+    expect(click).toBeTruthy();
+    const layout = receipts.filter(line => line.includes(' · layout · '));
+    expect(layout).toHaveLength(1);
+    expect(layout[0]).toContain(click!);
+    expect(layout[0]).toContain(result);
+    for (const key of [MATRIX_CARD_ID, MATRIX_PROJECT_ID, card.state.bootId, card.state.projectStore!.head]) {
+      expect(report).not.toContain(key);
+    }
+    expect(writes('/api/config')).toHaveLength(1);
+    expect(writes('/api/projects/commit')).toHaveLength(1);
+    expect(card.frames).toHaveLength(0);
+  });
+}
 
 for (const [mode, name] of [
   ['normal', 'saving in Patterns updates the offline layout for the next browser with one config write'],

@@ -35,6 +35,7 @@ import {
 } from '../lib/cardConnection.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { saveProjectToCardFromGesture } from '../lib/cardProjectSave.js';
+import { holdUpdateForCardSave } from '../lib/keepOnPiece.js';
 import { createProjectEnvelope } from '../lib/projectRepository.js';
 import { StripColorOrderCheck } from '../components/layout/wire/StripColorOrderCheck.jsx';
 import { StackSectionLink } from '../components/patterns/StackSectionLink.jsx';
@@ -352,19 +353,25 @@ const SettingsFieldContext = createContext(null);
       setStatusKind('');
       setStatus(needsTouch ? 'Waiting for the card to confirm the physical pairing gesture…' : 'Asking the card for save permission…');
 
-      const result = await saveProjectToCardFromGesture({
-        authority,
-        envelope,
-        expectedHead,
-        commissioningProof: 'owner-confirmed-physical-control',
-        signal: controller.signal,
-        onProgress: progress => {
-          setCardProjectSave({ status: 'pending', progress });
-          if (progress === 'uploading') setStatus('Saving the complete editable project to the card…');
-          if (progress === 'verifying') setStatus('Reading the project back from the card to verify it…');
-        },
-      });
-      cardProjectSaveAbortRef.current = null;
+      const releaseUpdate = holdUpdateForCardSave();
+      let result;
+      try {
+        result = await saveProjectToCardFromGesture({
+          authority,
+          envelope,
+          expectedHead,
+          commissioningProof: 'owner-confirmed-physical-control',
+          signal: controller.signal,
+          onProgress: progress => {
+            setCardProjectSave({ status: 'pending', progress });
+            if (progress === 'uploading') setStatus('Saving the complete editable project to the card…');
+            if (progress === 'verifying') setStatus('Reading the project back from the card to verify it…');
+          },
+        });
+      } finally {
+        releaseUpdate();
+        cardProjectSaveAbortRef.current = null;
+      }
 
       if (result.ok) {
         const sourceLabel = result.source?.label || `Lightweaver ${authority.cardId || 'card'}`;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { saveProjectToCardFromGesture } from './cardProjectSave.js';
+import { cardSaveHoldsUpdate, holdUpdateForCardSave } from './keepOnPiece.js';
 import { ProjectHeadConflictError } from './projectRepository.js';
 
 test('deliberate card save pairs physically, reports progress, and saves through the repository', async () => {
@@ -63,6 +64,40 @@ test('Settings exposes the explicit physical-pairing card-save gesture and sourc
   assert.match(source, /touch a physical control/i);
   assert.match(source, /saveProjectToCardFromGesture/);
   assert.match(source, /projectCopySource/);
+});
+
+test('Settings defers Studio updates through editable readback and releases on every exit', async () => {
+  const source = await readFile(new URL('../v3/lw-settings.jsx', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('const saveProjectToCard = async'), source.indexOf('const themeLabel ='));
+  const noop = () => {};
+  for (const outcome of ['complete', 'cancelled', 'throw']) {
+    const copy = Promise.withResolvers();
+    const cardProjectSaveAbortRef = {};
+    let status;
+    const deps = {
+      cardHost: 'practice.invalid', getActiveCardTransportAuthority: () => ({ cardId: 'card' }),
+      cardLink: {}, cardNeedsTouch: () => false, projectLifecycle: {}, serializeProject: noop, createProjectEnvelope: noop,
+      setCardProjectSave: state => { status = state.status; }, setStatus: noop, setStatusKind: noop,
+      setProjectCopySource: noop, markProjectPersisted: noop, cardProjectSaveAbortRef, holdUpdateForCardSave,
+      saveProjectToCardFromGesture: ({ onProgress }) => { onProgress('verifying'); return copy.promise; },
+    };
+    const save = new Function(...Object.keys(deps), code + 'return saveProjectToCard;')(...Object.values(deps));
+    const pending = save();
+    assert.equal(status, 'pending');
+    const heldDuringReadback = cardSaveHoldsUpdate();
+    if (outcome === 'throw') {
+      copy.reject(new Error('interrupted'));
+      await assert.rejects(pending, /interrupted/);
+    } else {
+      if (outcome === 'cancelled') cardProjectSaveAbortRef.current.abort();
+      copy.resolve(outcome === 'complete' ? { ok: true } : { ok: false, reason: 'cancelled' });
+      await pending;
+      assert.equal(status, outcome);
+    }
+    assert.equal(heldDuringReadback, true, 'Studio must not reload while the editable copy is returning');
+    assert.equal(cardSaveHoldsUpdate(), false, outcome);
+    assert.equal(cardProjectSaveAbortRef.current, null);
+  }
 });
 
 test('card save: an old card and a no-touch card take the same path; an unexpected 403 still reads as pairing-required', async () => {
