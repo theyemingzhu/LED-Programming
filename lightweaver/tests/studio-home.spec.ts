@@ -246,10 +246,12 @@ async function delayRecentFile(page: Page) {
     await rememberProjectFile(file, { projectName: project.name, projectId: project.id, savedAt: Date.now() + 60_000 });
     const original = IDBObjectStore.prototype.getAll;
     const pending: IDBRequest[] = [];
+    let delayed = true;
     IDBObjectStore.prototype.getAll = function (...args) {
       const request = original.apply(this, args);
       if (this.transaction.db.name === 'lw-project-files' && this.name === 'files') {
         request.addEventListener('success', event => {
+          if (!delayed) return;
           event.stopImmediatePropagation();
           pending.push(request);
         }, { once: true });
@@ -258,6 +260,7 @@ async function delayRecentFile(page: Page) {
     };
     (window as any).finishRecentFiles = () => {
       if (!pending.length) return false;
+      delayed = false;
       IDBObjectStore.prototype.getAll = original;
       for (const request of pending) request.dispatchEvent(new Event('success'));
       return true;

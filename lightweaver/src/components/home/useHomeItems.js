@@ -17,6 +17,8 @@ export function useHomeItems({ active = true, warmOnly = false } = {}) {
     [warmOnly, readRecentBrowserProjects, recentBrowserProjects]);
   const [files, setFiles] = useState([]);
 
+  // Another tab can update IndexedDB without notifying this window. Keep
+  // the warm list for first paint, then check it again when the menu opens.
   useEffect(() => {
     if (!active) return undefined;
     let request = 0;
@@ -33,7 +35,7 @@ export function useHomeItems({ active = true, warmOnly = false } = {}) {
       request++;
       window.removeEventListener(PROJECT_FILES_CHANGED_EVENT, syncFiles);
     };
-  }, [active]);
+  }, [active, warmOnly]);
 
   const signedIn = library.session.status === 'authenticated';
   const items = useMemo(() => warmOnly ? [] : buildHomeItems({
