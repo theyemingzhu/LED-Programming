@@ -1,5 +1,4 @@
-/* Your pieces rows and the All together panel, made for a thumb.
-   Phone rules sit behind max-width: 640px; desktop is unchanged apart from the row button. */
+/* Your pieces rows and the All together panel, made for a thumb. */
 .your-pieces, .place-panel { --pp-tall: calc(var(--space-12) + var(--space-2)); }
 .your-pieces-row { display: block; padding: 0; }
 .your-pieces-open {
@@ -16,6 +15,12 @@
 .your-pieces-open > .piece-picture { flex: none; inline-size: calc(var(--space-12) * 2); }
 .your-pieces-links { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1) var(--space-2); }
 .place-transport { display: contents; }
+
+/* Keep the controls in focus without blurring the live editor on every press. */
+.cloud-library-backdrop:has(> .place-panel) {
+  background: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  backdrop-filter: none;
+}
 
 @media (max-width: 640px) {
   .your-pieces-together { min-height: var(--control-h-touch); }

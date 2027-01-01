@@ -183,6 +183,77 @@ test('studioFingerprintsForCard with no connected card is the plain fingerprint'
   assert.deepEqual(studioFingerprintsForCard(project, { state: 'disconnected' }), [cardProjectFingerprint(project)]);
 });
 
+test('repainting the editor reuses a structural comparison only for the same stable project and card snapshot', async t => {
+  const { default: React, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { useStudioFingerprintReader } = await import('../hooks/useStudioFingerprints.js');
+  const ownerDocument = { nodeType: 9, addEventListener() {} };
+  const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument, addEventListener() {} });
+  const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.window = { HTMLIFrameElement: class {} };
+  t.after(async () => {
+    await act(async () => root.unmount());
+    delete globalThis.window;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
+  });
+  let calls = 0, result, read, contributing = false;
+  const project = twoArrangementProject();
+  const props = {
+    serialize: () => { calls++; return project; },
+    link: { state: 'disconnected' },
+    lifecycle: { generation: 1, editedRevision: 2 },
+    current: (link, generation, revision) => !contributing && link === props.link
+      && generation === props.lifecycle.generation && revision === props.lifecycle.editedRevision,
+  };
+  function Consumer({ serialize, link, lifecycle, reader }) {
+    result = reader?.(serialize, link, lifecycle) ?? null;
+    return null;
+  }
+  function Editor(inputs) {
+    read = useStudioFingerprintReader(inputs.serialize, inputs.link, inputs.lifecycle, inputs.current);
+    return React.createElement(React.Fragment, null,
+      React.createElement(Consumer, { ...inputs, reader: read }), React.createElement(Consumer, { ...inputs, reader: read }));
+  }
+  const paint = async patch => {
+    await act(async () => root.render(React.createElement(Editor, Object.assign(props, patch))));
+    return result;
+  };
+  const first = await paint();
+  assert.deepEqual(first, studioFingerprintsForCard(project, props.link));
+  assert.equal(calls, 1, 'the shell and editor share one build of an identical snapshot');
+  assert.ok(Object.isFrozen(first));
+  assert.equal(read(() => project, props.link, props.lifecycle), null);
+  assert.equal(read(props.serialize, { ...props.link }, props.lifecycle), null);
+  assert.equal(read(props.serialize, props.link, { ...props.lifecycle, generation: 2 }), null);
+  assert.equal(read(props.serialize, props.link, { ...props.lifecycle, editedRevision: 3 }), null);
+  contributing = true;
+  assert.equal(read(props.serialize, props.link, props.lifecycle), null, 'a contributor arrived before the effect');
+  contributing = false;
+  await paint({ lifecycle: { ...props.lifecycle } });
+  assert.equal(calls, 1, 'no repeated build during a repaint');
+  const oldRead = read, oldLink = props.link;
+  assert.notEqual(await paint({ link: { ...props.link } }), first, 'a new card answer invalidates the comparison');
+  assert.equal(oldRead(props.serialize, oldLink, props.lifecycle), null, 'the old answer cannot be used after the link advances');
+  await paint({ lifecycle: { generation: 2, editedRevision: 2 } });
+  await paint({ lifecycle: { generation: 2, editedRevision: 3 } });
+  assert.equal(calls, 4);
+  const edited = { ...project, name: 'Edited' };
+  assert.deepEqual(await paint({ serialize: () => { calls++; return edited; } }), studioFingerprintsForCard(edited, props.link));
+  assert.equal(calls, 5, 'the editor may render an edit before its revision increments');
+  contributing = true;
+  assert.equal(await paint(), null, 'a mutable contributor needs a fresh caller snapshot');
+  contributing = false;
+  assert.notEqual(await paint(), null);
+  assert.equal(calls, 6);
+  const current = props.current;
+  assert.equal(await paint({ current: undefined }), null);
+  assert.equal(await paint({ current, link: null }), null);
+  assert.equal(await paint({ link: oldLink, serialize: () => ({
+    ...project, expressionScenes: { playbackSceneId: 'scene' },
+  }) }), null, 'scene playback keeps its full document comparison');
+});
+
 test('connectedCardConfigLimitBytes keeps the fixed limit without a connected card', () => {
   const readiness = { capabilities: { configFileStore: 1 }, limits: { configStorageBytes: 65536 } };
   assert.equal(connectedCardConfigLimitBytes({ state: 'disconnected', readiness }), 3968);

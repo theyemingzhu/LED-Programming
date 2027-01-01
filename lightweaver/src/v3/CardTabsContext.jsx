@@ -20,7 +20,7 @@ import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, pickerCardFromStatus, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
-import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, createCardReadTurns, createCardTabStartup, deriveCardTabs, editedCardId, linkedCardGroups, startupTabKey, switchTargetKey, withSearchHost } from '../lib/cardTabs.js';
+import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, createCardReadTurns, createCardTabStartup, deriveCardTabs, editedCardId, linkedCardGroups, scheduleFirstCardLook, startupTabKey, switchTargetKey, withSearchHost } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
 import { PLACE_TIMEOUT_MS, readCardTab, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
@@ -65,6 +65,10 @@ function startupSource(id) {
 function useOtherCards(cards, liveId, searchRows, selectedId) {
   const turns = useMemo(createCardReadTurns, []);
   const [startup] = useState(() => createCardTabStartup(liveId ? '' : selectedId));
+  const firstLook = useRef(null);
+  const checkFirstNow = useCallback((press, tab) => {
+    firstLook.current?.advance(press, tab, getCardLinkState(), document.visibilityState === 'visible');
+  }, []);
   const followUp = useRef(null);
   const [answers, setAnswers] = useState({});
   const [checking, setChecking] = useState(true);
@@ -144,19 +148,20 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
   // event at first paint can cancel the new list's scheduled lookup.
   useLayoutEffect(() => {
     setChecking(true);
-    const first = setTimeout(() => look(true), 400);
+    const first = scheduleFirstCardLook(look);
+    firstLook.current = first;
     let timer = setInterval(look, CARD_LOOK_MS);
     const onFront = () => {
       if (document.visibilityState !== 'visible') return;
       // A foreground check replaces the next scheduled check. Keep the
       // immediate fresh read, even if an older answer is still on its way.
-      clearTimeout(first);
+      first.cancel();
       clearInterval(timer);
       timer = setInterval(look, CARD_LOOK_MS);
       void look();
     };
     document.addEventListener('visibilitychange', onFront);
-    return () => { round.current += 1; clearTimeout(first); clearTimeout(followUp.current); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
+    return () => { round.current += 1; first.cancel(); clearTimeout(followUp.current); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
   }, [key, look]);
   // The card Studio was linked to a moment ago has not gone anywhere.
   const before = useRef({ id: '', connected: false });
@@ -169,7 +174,7 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
     }
     before.current = { id, connected, readiness, host };
   }, []);
-  return { answers, checking, look, left, reportJoined, runSweepBatch: turns.batch };
+  return { answers, checking, look, checkFirstNow, left, reportJoined, runSweepBatch: turns.batch };
 }
 
 export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = true, children }) {
@@ -200,14 +205,15 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     // `names`, `version` and the link's id stand for changes in this browser's own storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, accountCards, artworks, liveId, connected, names, version]);
-  const { answers, checking, look, left, reportJoined, runSweepBatch } = useOtherCards(records, connected ? liveId : '', searchRows, liveId);
+  const { answers, checking, look, checkFirstNow, left, reportJoined, runSweepBatch } = useOtherCards(records, connected ? liveId : '', searchRows, liveId);
   // Carry the previous card's checked name into its tab before the first
   // paint after a switch. The next Wi-Fi answer replaces this observation.
   useLayoutEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
 
-  const memory = useMemo(() => ({ cloudProjects, artworks, accountCards, browserRecords: listProjectLibraryRecords() }),
+  const recent = cloud?.recentBrowserProjects;
+  const memory = useMemo(() => ({ cloudProjects, artworks, accountCards, browserRecords: recent || listProjectLibraryRecords() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cloudProjects, artworks, accountCards, projectId, projectName, liveId, version]);
+    [cloudProjects, artworks, accountCards, recent, projectId, projectName, liveId, version]);
 
   const cardIds = records.map(record => record.id).join('|');
   const placeIds = useMemo(() => {
@@ -257,9 +263,9 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
 
   const value = useMemo(() => {
     const edited = tabs.find(tab => tab.id === editedId) || null;
-    return { tabs, edited, liveId, connected, switchingCard: Boolean(opening), look, refresh, reportJoined, setSearchRows, runSweepBatch, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
+    return { tabs, edited, liveId, connected, switchingCard: Boolean(opening), look, checkFirstNow, refresh, reportJoined, setSearchRows, runSweepBatch, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, editedId, liveId, connected, opening, look, refresh, reportJoined, runSweepBatch, artworks, linkKey, placeLinks.save]);
+  }, [tabs, editedId, liveId, connected, opening, look, checkFirstNow, refresh, reportJoined, runSweepBatch, artworks, linkKey, placeLinks.save]);
   return (
     <CardTabsContext.Provider value={value}>
       {children}

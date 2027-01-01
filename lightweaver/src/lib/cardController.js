@@ -1326,6 +1326,9 @@ export const knownController = id => !!shared?.has(id);
 export const controllerLink = id => shared?.lookup(id);
 export const cardControlBinding = link => targetOf(link)?.key || '';
 export const controllerCapable = link => !!link?.readiness?.capabilities?.controllerLease;
+// An accepted config can pause every command except its exact restart.
+export const controllerAwaitingReboot = link => controllerCapable(link)
+  && !canControlCard(link) && registry().canControl(link, '/api/reboot');
 export function canReadWithoutControl(link) {
   const target = targetOf(link);
   if (!target) return false;

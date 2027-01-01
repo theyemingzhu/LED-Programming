@@ -73,6 +73,8 @@ function beginPreview(link, projectId, previousSegments, { patternId, separate, 
   };
   const press = {
     finish,
+    get awaitingFrame() { return pending && !source; },
+    get awaitingReply() { return pending && Boolean(source); },
     selectedGroup: choice?.groupingId,
     takeTimer(status, edit) {
       if (!timerAvailable) {

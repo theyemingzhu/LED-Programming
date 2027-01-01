@@ -47,6 +47,44 @@ const CARD_LINK = Object.freeze({
 
 test.beforeEach(() => { resetCardJourneyEvidence(); });
 
+test('a tab switch waits to read setup evidence until the editor and card agree', async t => {
+  const { default: React, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { beginCardSwitch } = await import('./cardSwitch.js');
+  const { useSetupJourney } = await import('../hooks/useSetupJourney.js');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push([path, init.method || 'GET']);
+    const json = path === '/api/zones' ? { zones: [{ id: 'all', blackout: true }] } : CARD_LINK.readiness;
+    return new Response(JSON.stringify(json));
+  });
+  const ownerDocument = { nodeType: 9, addEventListener() {} };
+  const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument, addEventListener() {} });
+  const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  window.HTMLIFrameElement = class {};
+  const finish = beginCardSwitch(CARD_LINK.card.id, 'Opening');
+  t.after(async () => {
+    await act(async () => root.unmount());
+    finish();
+    delete window.HTMLIFrameElement;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
+  });
+  function Screen({ project }) {
+    useSetupJourney({ cardLink: CARD_LINK, project, commissioningFlow: null });
+    return null;
+  }
+  const render = id => act(async () => root.render(React.createElement(Screen, { project: { id } })));
+  await render('outgoing');
+  await render('incoming');
+  assert.deepEqual(calls, [], 'no setup reads under the switch lock');
+  await act(async () => finish());
+  assert.deepEqual(calls, [['/api/status', 'GET'], ['/api/wiring/status', 'GET'], ['/api/zones', 'GET']]);
+  assert.equal(getCardJourneyEvidence().projectId, 'incoming');
+  assert.equal(getCardJourneyEvidence().blackout, true);
+});
+
 test('automatic frames wait for the current power check, even on the same boot with a cached on report', async t => {
   const { followPowerKey, followPowerHold, checkFollowPower } = await import('../components/layout/hooks/useFollowPower.js');
   const withOutput = byte => ({ ...CARD_LINK, readiness: {

@@ -15,7 +15,8 @@ import { useOpenArtwork } from '../components/projects/useOpenArtwork.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { EMPTY_CARD_BACKUP, readCardBackupResult, useOpenCardProject } from './CardPickup.jsx';
 import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion } from '../lib/cardProjectLink.js';
-import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { reconcileCardProjectFingerprint } from '../lib/cardProjectResolver.js';
 import { readCardProjectMemory, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
@@ -66,7 +67,7 @@ function sameLoadTarget(route, target) {
 
 export function useCardProjectLink() {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
+  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent, readStudioFingerprints } = useProject();
   const switchingCard = useSyncExternalStore(subscribeCardSwitch,
     () => cardSwitchPending(projectLifecycle, readProjectLifecycle?.()), cardSwitchPending);
   const library = useLibrarySafely();
@@ -82,12 +83,12 @@ export function useCardProjectLink() {
   const installedId = readiness ? installedProjectIdFromCardStatus(readiness) : '';
   const blank = Boolean(readiness) && classifyCardReadiness(readiness, { expectedCard: cardLink?.expectedCard }).state === 'blank';
 
-  const openFingerprint = useMemo(
-    () => (connected && projectId
-      ? studioFingerprintForCard(serializeProject(), cardLink, readiness?.projectFingerprint)
-      : ''),
-    [connected, projectId, serializeProject, cardLink, readiness?.projectFingerprint],
-  );
+  // This comparison is hidden during the handoff. Once settled, use one
+  // build of both variants for the installed match and the draft check.
+  const openFingerprints = connected && projectId && !switchingCard
+    ? readStudioFingerprints?.(serializeProject, cardLink, projectLifecycle) ?? studioFingerprintsForCard(serializeProject(), cardLink)
+    : [];
+  const openFingerprint = reconcileCardProjectFingerprint(openFingerprints, readiness?.projectFingerprint);
   // Has the open project moved on since this browser installed it on (or
   // adopted it from) this card? Only a record bound to exactly what the card
   // reports can answer: the card must hold the record's install, and the
@@ -97,12 +98,11 @@ export function useCardProjectLink() {
   const draftMoved = useMemo(() => {
     const cardFp = String(readiness?.projectFingerprint || '').trim().toLowerCase();
     const recorded = String(installation?.studioFingerprint || '').trim().toLowerCase();
-    if (!connected || !projectId || !installation || !recorded || !cardFp) return null;
+    if (!openFingerprints.length || !installation || !recorded || !cardFp) return null;
     if (String(installation.cardId || '').trim() !== cardId) return null;
     if (String(installation.projectFingerprint || '').trim().toLowerCase() !== cardFp) return null;
-    const now = studioFingerprintsForCard(serializeProject(), cardLink).map(value => String(value || '').toLowerCase());
-    return !now.includes(recorded);
-  }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
+    return !openFingerprints.some(value => String(value || '').toLowerCase() === recorded);
+  }, [installation, readiness?.projectFingerprint, cardId, openFingerprints]);
   const bootKey = backupSelectionKey(cardLink);
   const statusOnly = deferPassiveLayoutRead(cardLink);
   // An old result cannot describe the new card, even for the render before
@@ -129,8 +129,11 @@ export function useCardProjectLink() {
       if (!current(link) || deferPassiveLayoutRead(link)) return;
       // A passive layout check asks for its own permission. Let the writer
       // finish on this card first, without spending any read attempts.
+      // putPiece releases the switch after publishing the automatic install
+      // route, before its writer can mount and claim the controller.
+      const replacing = link.readiness?.capabilities?.controllerLease && window.location.hash === LOAD_VERSION_ROUTE;
       const writers = getCardWriteLeaseRegistry();
-      if (writers.holds(cardId) || writers.readOwner(cardId)) return retry(tries);
+      if (replacing || writers.holds(cardId) || writers.readOwner(cardId)) return retry(tries);
       readCardBackupResult(link).then(found => {
         if (!current(getCardLinkState())) return;
         if (found === EMPTY_CARD_BACKUP) { setBackupRead({ key: bootKey, backup: null }); return; }

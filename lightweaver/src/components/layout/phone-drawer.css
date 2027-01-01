@@ -35,3 +35,41 @@
 .la-drawer-end .lw-piece-words:is(.is-off, .is-ok) > b { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 /* At the window's edge, for a finger: no hover note hanging off it. */
 .la-drawer-end [data-tooltip]::before, .la-drawer-end [data-tooltip]::after { content: none !important; }
+
+/* Before there is a strip: the drawer is as tall as the one thing in it. */
+.la.la--drawer.la--start { grid-template-rows: auto minmax(0, 1fr) var(--drawer-tabs) fit-content(52dvh); }
+.la.la--drawer.la--start.specs-open { grid-template-rows: auto minmax(0, 1fr) var(--drawer-tabs) 52dvh; }
+.la.la--drawer.la--start[data-drawer=""] { grid-template-rows: auto minmax(0, 1fr) var(--drawer-tabs) 0; }
+.la--start > .la-bottom, .la.la--start .la-mode-nav, .la.la--start .la-specs-header { display: none; }
+.la--start .la-drawer-tab { text-align: start; padding-inline: var(--space-3); border-block-end-color: transparent; font-weight: 600; }
+.la--start .la-drawer-tab { padding-block: var(--space-2); }
+.la--start .la-drawer-end .btn { border-color: transparent; background: none; color: var(--accent-hi); font-weight: 600; }
+.la--start .la-pending > :first-child { display: none; }
+/* A name is as tall as the row of looks it stands before, so they slide under it whole. */
+.la--drawer .cg { --comp-row-h: var(--control-h); }
+/* The drawer's own tab is the one with a line; the inner tab is told by its ground. */
+.la--drawer .arr-wire.is-open { border-block-start-color: transparent; }
+.la-primitive-starter.is-compact { gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-2) var(--space-3); border: 0; border-radius: 0; background: none; }
+.is-compact .la-primitive-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.is-compact .la-primitive-grid button { min-height: var(--lw-tap, 44px); padding: var(--space-1) 0; white-space: nowrap; }
+.is-compact .la-primitive-grid svg { height: calc(var(--space-1) * 5); margin-block-end: var(--hair); }
+.la-primitive-starter.is-compact .la-primitive-physical { padding: 0; border: 0; }
+.is-compact .la-dimensions-title, .is-compact .la-led-chipset > .k, .is-compact .la-chipset-hint, .is-compact .la-primitive-action > span { display: none; }
+.la-primitive-starter.is-compact .la-primitive-dimensions { flex-wrap: nowrap; gap: var(--space-2); }
+.is-compact .la-primitive-dimensions label { flex: none; gap: var(--space-1); }
+.is-compact .la-primitive-dimensions select { flex: 1 1 0; min-width: 0; min-height: var(--lw-tap, 44px); }
+.is-compact .la-led-chipset .la-gpio-select { width: 100%; min-height: var(--lw-tap, 44px); }
+.la-primitive-starter.is-compact { grid-template-columns: minmax(0, 1fr) auto; }
+.is-compact > :is(.la-primitive-grid, .la-primitive-physical) { grid-column: 1 / -1; }
+.la-draw-touch { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); color: var(--text-mid); font-size: var(--text-body); font-variant-numeric: tabular-nums; }
+.la-draw-touch > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.la-draw-touch .btn { justify-content: center; min-width: 0; min-height: var(--lw-tap, 44px); }
+
+@media (max-width: 600px) {
+  /* With no card in use this line only says "Connect a card", which the Card page and
+     the drawer's dot already do. It stays for a card, a card switch or an update. */
+  .app:has(.la--drawer) .status-bar:not(:has(.ct-slot, .sb-offline, .sb-freshness.is-update-ready)) { display: none; }
+  /* The tools for a new strip sit along the top, off the middle of the piece. */
+  .la--drawer .add-strip-tray { inset-block-start: var(--space-2); }
+  .la--drawer .add-strip-hint { display: none; }
+}

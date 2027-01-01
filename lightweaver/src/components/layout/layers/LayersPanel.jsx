@@ -30,7 +30,7 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets, keepTile } from '../../../lib/exploreSession.js';
 import { pinBuckets } from '../../../lib/editorGroupings.js';
-import { placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
+import { placedFitStrips, placedLookFromSwatch, prepareLoopStills, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
@@ -171,6 +171,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Twins only mirror a strip's drawing. They hold no LEDs and sit in no layer,
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  const viewport = state.vpRef;
+  const canPrepareLoops = !build?.open && !previewPlaying && strips.some(strip => !hidden?.[strip.id] && strip.pixels?.length);
+  useEffect(() => {
+    if (!canPrepareLoops) return;
+    return prepareLoopStills(() => {
+      const view = viewport?.current;
+      return view?.isConnected && !view.closest('[hidden], [inert]');
+    });
+  }, [canPrepareLoops, viewport]);
   const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
   const [groupings, update, savedGroupings] = useGroupings(projectId, strips, state);
   const grouping = activeGrouping(groupings);
@@ -1493,7 +1502,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // New overlay, in the Layers foot: the pictures to choose from.
   const newOverlay = () => { setOverlayDrawer(true); activateDockTab('overlays'); };
-  const loopTiles = useMemo(loopTileSwatches, []);
   const savedTiles = useMemo(() => presetSwatches(savedOverlayPresets(groupings)), [groupings]);
   // Your videos: a new one plays at once, over what is selected or everything.
   const { clips, clipState, onFiles, removeClip } = useOverlayClips({
@@ -2616,7 +2624,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <OverlaysPanel drawerSlot={drawerSlot} phone={livePhone}
                      swatchDrag={{ suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
                      placed={{ onAdd: placePlaced, onTry: tryPlaced, onOpen: openPlacedOptions, onOff: removeSelectedOverlay, handlers: placedHandlers, draggingId: swatchDrag?.swatchId,
-                               overlays: overlaysOf(grouping), presets: savedTiles, takes: takeTiles, loops: loopTiles, clips, clipState, onFiles, onClipMenu: clipMenu,
+                               overlays: overlaysOf(grouping), presets: savedTiles, takes: takeTiles, clips, clipState, onFiles, onClipMenu: clipMenu,
                                stack: { overlays: overlaysOf(grouping), selectedId: selectedOverlay?.id || null, handlers: overlayHandlers, onContext: overlayMenu,
                                         whereOf: overlay => (overlay.targets?.length ? overlayTargetSummary(overlay, overlayChoices) : 'everything'),
                                         onSelect: overlay => { clearSelection(); selectOverlay(grouping.id, overlay.id); }, onOpen: overlay => openOverlayOptions(overlay.id),

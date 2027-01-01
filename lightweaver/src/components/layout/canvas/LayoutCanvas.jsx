@@ -1710,7 +1710,7 @@ export function LayoutCanvas({
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}
-            {!svgText && strips.length === 0 && !starterGhost && (
+            {!svgText && strips.length === 0 && !starterGhost && !drawMode && !draw.pendingDraw && (
               <>
                 <rect x="1" y="1" width="638" height="398" rx="4" className="la-canvas-empty-frame" data-testid="canvas-empty"/>
                 <text x="320" y="192" textAnchor="middle" fontSize="14" className="la-canvas-empty-title">

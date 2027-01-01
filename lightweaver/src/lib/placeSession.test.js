@@ -14,6 +14,8 @@ import { groupControlLine, groupLookReport, playingAfter, pieceLookLine } from '
 import { groupControlSummary } from './placeController.js';
 import { livePatternBlocksMood } from './placeLivePatterns.js';
 import { resumeOf } from './pieceResume.js';
+import { beginGroupLook, finishGroupLook } from './editorTrail.js';
+import { readCardActionTrail, subscribeCardActionTrail } from './cardActionTrail.js';
 
 const LOOKS = {
   a: [{ id: 'l-ember', label: 'Ember' }, { id: 'l-drift', label: 'Drift' }],
@@ -667,6 +669,65 @@ test('verified built-ins use exact per-card control and remain live after a fres
   assert.equal(partial.summary.accepted, 1);
   assert.equal(partial.summary.verified, 1);
   assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 4);
+});
+
+test('warm All and solo presses dispatch before synchronous diagnostics and verify exactly the chosen cards', async t => {
+  const r = liveRoom('f');
+  for (const card of r.cards) card.patterns.patterns.push({ id: 'evening', label: 'Evening' });
+  const pieces = await r.read();
+  const action = { kind: 'look', name: 'Evening' };
+  const options = { fetchImpl: r.fetchImpl, guardControllers: true };
+  assert.equal((await sendToAll(pieces, action, options)).summary.verified, 2);
+  let elapsed = 0;
+  t.after(subscribeCardActionTrail(() => {
+    // Session-storage serialization and synchronous subscribers must not
+    // sit between the two dispatches. Model their cost without sleeping.
+    if (readCardActionTrail().recent.at(-1).step === 'sent') elapsed += 20;
+  }));
+  for (const chosen of [pieces, [pieces[0]], [pieces[1]], pieces]) {
+    r.calls.length = 0;
+    const actionId = beginGroupLook(action);
+    const start = elapsed;
+    const dispatches = [];
+    const config = { ...options, actionId, now: () => elapsed, fetchImpl: (url, init) => {
+      if (url.endsWith('/control')) dispatches.push(elapsed - start);
+      return r.fetchImpl(url, init);
+    } };
+    const results = chosen.length === 1 ? [await sendToOne(chosen[0], action, config)]
+      : (await sendToAll(chosen, action, config)).results;
+    finishGroupLook(actionId, results, chosen, true);
+    assert.ok(results.every(result => result.status === 'changed'));
+    assert.deepEqual(dispatches, chosen.map(() => 0));
+    assert.deepEqual(r.calls.map(call => call.host), [...chosen, ...chosen, ...chosen].map(piece => piece.host));
+    for (const piece of chosen) {
+      const calls = r.calls.filter(call => call.host === piece.host);
+      assert.deepEqual(calls.map(call => call.pathname), ['/api/status', '/api/exact/v1/control', '/api/status']);
+      assert.ok(calls.every(call => call.init.priority === 'high'));
+      assert.equal(calls[1].init.headers.get('X-Lightweaver-Card-Id'), piece.cardId);
+      assert.equal(calls[1].init.headers.get('X-Lightweaver-Boot-Id'), piece.bootId);
+    }
+    const { recent } = readCardActionTrail();
+    const events = recent.filter(entry => entry.click === recent.at(-1).click);
+    assert.deepEqual(events.map(entry => entry.step), ['start', ...chosen.map(() => 'sent'), ...chosen.map(() => 'reply'), 'ok']);
+    for (const sent of events.filter(entry => entry.step === 'sent')) {
+      assert.ok(sent.cardId && sent.bootId && sent.projectId);
+      assert.ok(events.some(reply => reply.step === 'reply' && reply.cardId === sent.cardId && reply.bootId === sent.bootId));
+    }
+  }
+});
+
+test('an in-progress look is immediate feedback for this press only, never a playback receipt', () => {
+  const all = { target: 'all' };
+  const right = { target: 'piece-2' };
+  for (const choice of [all, right]) {
+    const waiting = { choice, pendingLook: 'Evening' };
+    const pending = session.placeFeedback(choice, waiting, null);
+    assert.equal(pending.pendingLook, 'Evening');
+    assert.equal(pending.report, null);
+    assert.equal(pending.sentence, '');
+    assert.equal(session.placeFeedback({ ...choice }, waiting, null).pendingLook, undefined);
+    assert.equal(session.placeFeedback(choice, { choice, text: 'Failed.' }, null).pendingLook, undefined);
+  }
 });
 
 test('group status checks do not look like failed commands, including after a verified send', () => {

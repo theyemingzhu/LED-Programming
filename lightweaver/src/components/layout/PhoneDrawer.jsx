@@ -7,7 +7,7 @@ const TABS = [['looks', 'Comps'], ['timeline', 'Timeline'], ['layers', 'Layers']
 const LEAST = 150;
 const MOST = 0.62; // of the window: the piece always keeps some of it
 
-export function PhoneDrawerTabs({ open, height, onOpen, onHeight, children }) {
+export function PhoneDrawerTabs({ tabs = TABS, open, height, onOpen, onHeight, children }) {
   const drag = useRef(null);
   const moved = useRef(false);
   const start = event => {
@@ -25,8 +25,8 @@ export function PhoneDrawerTabs({ open, height, onOpen, onHeight, children }) {
     moved.current = true;
     const next = now.from + up;
     if (next < LEAST / 2) { onOpen(null); return; }
-    if (!open) onOpen('looks');
-    onHeight(Math.round(Math.max(LEAST, Math.min(window.innerHeight * MOST, next))));
+    if (!open) onOpen(tabs[0][0]);
+    onHeight?.(Math.round(Math.max(LEAST, Math.min(window.innerHeight * MOST, next))));
   };
   const end = () => { drag.current = null; };
   return (
@@ -35,7 +35,7 @@ export function PhoneDrawerTabs({ open, height, onOpen, onHeight, children }) {
          onClickCapture={event => { if (moved.current) { moved.current = false; event.stopPropagation(); event.preventDefault(); } }}
          data-height={height || undefined}>
       <span className="la-drawer-grip" aria-hidden="true"/>
-      {TABS.map(([id, name]) => (
+      {tabs.map(([id, name]) => (
         <button key={id} type="button" role="tab" className="la-drawer-tab" data-testid={`drawer-${id}`} aria-selected={open === id}
                 onClick={() => onOpen(open === id ? null : id)}>{name}</button>
       ))}

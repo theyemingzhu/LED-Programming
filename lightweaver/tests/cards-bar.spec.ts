@@ -10,6 +10,7 @@ import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjec
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { ControllerGuard } from './harness/controllerGuard';
 import { openCarryGroup } from './harness/carryGroup';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
@@ -51,7 +52,7 @@ async function studio(page: Page, baseURL: string, {
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
-  mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
+  mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false, guarded = false,
   localStudio = false,
   mandalaBackup = null as typeof mandala | null,
   patternsReady = null as Promise<void> | null,
@@ -82,6 +83,7 @@ async function studio(page: Page, baseURL: string, {
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   }).card;
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, sameSuffix ? 'lw-00000000ee68' : MANDALA_CARD) };
+  if (guarded) for (const card of Object.values(cards)) card.state.controllerGuard = new ControllerGuard();
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
   if (sharedProject) Object.assign(cards.tree.state, { projectFingerprint: cardProjectFingerprint(sharedProject), projectRevision: 5 });
@@ -1500,7 +1502,7 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-async function keeping(page: any, baseURL: string, linked = false, durablePair = false, { localStudio = false } = {}) {
+async function keeping(page: any, baseURL: string, linked = false, durablePair = false, { localStudio = false, realTiming = false, guarded = false } = {}) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
   const mandalaDocument = durablePair ? piece('Mandala', 36, 'ring') : mandala;
   if (durablePair) {
@@ -1510,7 +1512,7 @@ async function keeping(page: any, baseURL: string, linked = false, durablePair =
       { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: layout.strips[0].id }] }] },
     ] }, layout.strips), 'g1', { swatchId: 'ripple' });
   }
-  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair, localStudio });
+  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair, localStudio, realTiming, guarded });
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const edited = async (id: string) => {
@@ -2053,14 +2055,237 @@ test('two visits with the same edit number keep the last installed look online',
   expect(configWrites(spirit)).toHaveLength(0);
 });
 
-if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet saves and reopen for All', async ({ page, baseURL }, info) => {
+test('the first exact preview arrives with the lease and the next picture continues from two', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(100_000);
+  const { cards, firstSave, change } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.tree;
+  card.state.streamLeaseFrame = true;
+  await firstSave(card);
+  const boot = card.state.bootId;
+  const baseline = [cards.mandala.frames.length, cards.mandala.httpLeaseLog.length, configWrites(cards.mandala).length];
+  const offset = card.requests.length;
+  const count = card.frames.length;
+  await change('ocean');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(count + 1);
+  const requests = card.requests.slice(offset);
+  const leases = requests.filter(r => r.method === 'POST' && r.path === '/api/stream/lease');
+  expect(leases).toHaveLength(1);
+  const first = card.httpLeaseLog.at(-1)!;
+  expect(first).toMatchObject({ sequence: 1, start: 0, lwPhysical: 1, cardId: TREE_CARD, bootId: boot, screen: 'layout' });
+  const packet = Buffer.from(String(first.rgbBase64), 'base64');
+  expect(packet.length).toBe(card.state.pixels * 3);
+  expect(packet.toString('hex')).toBe(card.frames[count].join(''));
+  expect(requests.find(r => r.method === 'POST' && r.path === '/api/stream/frame')?.body?.sequence).toBe(2);
+  expect(requests.filter(r => r.method === 'GET' && r.path === '/api/firmware-info')).toHaveLength(0);
+  expect(requests.filter(r => r.method === 'POST' && PROJECT_WRITES.includes(r.path))).toHaveLength(0);
+  expect(card.state.bootId).toBe(boot);
+  expect([cards.mandala.frames.length, cards.mandala.httpLeaseLog.length, configWrites(cards.mandala).length]).toEqual(baseline);
+});
+
+test('a guarded editor sends a solid fill between packed pictures on the same exact lease', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(120_000);
+  const { cards, firstSave, edited, change } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.mandala;
+  card.state.streamLeaseFrame = true;
+  card.state.streamSolidFrame = true;
+  await edited(MANDALA_CARD);
+  await firstSave(card);
+  expect(card.state.pixels).toBe(12);
+  const bootId = card.state.bootId;
+  const baseline = card.frames.length, start = card.requests.length, other = cards.tree.frames.length;
+  const exactStream = (request: Request, path: string) => request.method() === 'POST'
+    && request.url() === `http://${MANDALA_HOST}/api/exact/v1/stream/${path}`;
+  const opening = page.waitForResponse(r => exactStream(r.request(), 'lease'));
+  await change('ocean');
+  const lease = await (await opening).json();
+  expect(lease).toMatchObject({ ok: true, cardId: MANDALA_CARD, bootId, solidFrameVersion: 1,
+    acceptedPixels: 12, acceptedSequence: 1, nextSequence: 2 });
+
+  // One GPIO, one strip and a single solid layer produce identical calibrated
+  // bytes at every address. The first press still carries a complete image.
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await builder.getByTestId('builder-layer-remove-2').click();
+  await builder.getByTestId('builder-layer-remove-1').click();
+  const kind = builder.getByTestId('builder-kind-0');
+  const fill = page.waitForResponse(r => exactStream(r.request(), 'frame') && !!r.request().postDataJSON().solidRgb);
+  await kind.selectOption('solid');
+  const response = await fill;
+  const packet = response.request().postDataJSON();
+  expect(packet).toMatchObject({ cardId: MANDALA_CARD, bootId, leaseId: lease.leaseId,
+    start: 0, lwPhysical: 1, pixelCount: 12, solidRgb: expect.stringMatching(/^[0-9A-F]{6}$/) });
+  expect(packet.rgbBase64).toBeUndefined();
+  expect(packet.sequence).toBeGreaterThan(1);
+  expect(await response.json()).toMatchObject({ ok: true, solidFrame: true, cardId: MANDALA_CARD, bootId,
+    leaseId: lease.leaseId, acceptedPixels: 12, acceptedSequence: packet.sequence, nextSequence: packet.sequence + 1 });
+  expect(card.frames[baseline + packet.sequence - 1]).toEqual(Array(12).fill(packet.solidRgb.toLowerCase()));
+
+  const packed = page.waitForResponse(r => exactStream(r.request(), 'frame') && !!r.request().postDataJSON().rgbBase64);
+  await kind.selectOption('wave');
+  const next = await packed;
+  const body = next.request().postDataJSON();
+  expect(next.ok()).toBe(true);
+  expect(body.leaseId).toBe(lease.leaseId);
+  expect(body.sequence).toBeGreaterThan(packet.sequence);
+  expect(Buffer.from(body.rgbBase64, 'base64').toString('hex')).toBe(card.frames[baseline + body.sequence - 1].join(''));
+  const writes = card.requests.slice(start).filter(r => r.method === 'POST');
+  expect(writes.filter(r => r.path === '/api/stream/lease')).toHaveLength(1);
+  expect(writes.filter(r => PROJECT_WRITES.includes(r.path))).toHaveLength(0);
+  expect(cards.tree.frames).toHaveLength(other);
+});
+
+test('a negotiated 503 keeps the pending look without claiming a layout save', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(130_000);
+  const { cards, firstSave, quiet } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.tree;
+  card.state.liveLookSave = true;
+  await firstSave(card);
+  await quiet(2500);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  const offset = card.requests.length;
+  const previous = card.state.projectFingerprint;
+  const head = card.state.projectStore!.head;
+  card.refuse('/api/config', { status: 503, body: { ok: false, error: 'could not verify the saved project after rollback; check the card before saving' } });
+  const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+    new URL(r.url()).pathname === '/api/exact/v1/config', { timeout: 25_000 });
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
+  await page.getByTestId('pattern-tile-ocean').click();
+  const reply = await response;
+  expect(reply.status()).toBe(503);
+  expect(reply.request().headers()['x-lightweaver-live-look']).toBe(previous);
+  await expect(page.getByTestId('pattern-card-status')).toContainText('Studio could not confirm this save.');
+  const pending = await page.evaluate(id => {
+    const key = 'lw_pending_card_save_v2:' + encodeURIComponent(id);
+    return JSON.parse(localStorage.getItem(key + ':' + localStorage.getItem(key)) || 'null');
+  }, TREE_CARD);
+  const config = reply.request().postDataJSON();
+  expect(pending).toMatchObject({ cardId: TREE_CARD, projectId: tree.id, projectRevision: config.projectRevision,
+    projectFingerprint: config.projectFingerprint });
+  expect(card.state.projectStore!.head).toBe(head);
+  expect(card.requests.slice(offset).filter(r => r.method === 'POST' && [...PROJECT_WRITES, '/api/reboot'].includes(r.path))
+    .map(r => r.path)).toEqual(['/api/config']);
+});
+
+for (const section of [false, true]) test(section
+  ? 'a section keeps its combined look and a project rename takes one normal restart'
+  : 'a confirmed look edit saves twice on one boot with an exact fresh editable copy each time', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const real = !section && process.env.LW_LIVE_LOOK_TIMING === 'real';
+  test.setTimeout(real ? 430_000 : 130_000);
+  const { cards, firstSave, quiet } = await keeping(page, baseURL!, true, true, { realTiming: real, guarded: true });
+  const card = cards.tree;
+  card.state.liveLookSave = true;
+  await firstSave(card);
+  card.setRestartSilence(real ? 14_000 : 1_400);
+  const boot = card.state.bootId;
+  const originalLed = structuredClone(card.state.installedLed);
+  const idle = () => [cards.mandala.state.bootId, cards.mandala.state.projectStore?.head,
+    cards.mandala.frames.length, configWrites(cards.mandala).length];
+  const expected = idle();
+  expect(originalLed?.outputs).toBeTruthy();
+  if (real) await page.evaluate(() => { delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__; });
+  else await quiet(2500);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const badge = page.getByTestId('installed-project-chip');
+  await expect(badge).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  const target = section ? page.getByTestId(/^section-target-(?!all$)/).first() : page.getByTestId('section-target-all');
+  if (section) await target.click();
+  for (const pattern of ['ocean', 'plasma']) {
+    const rename = section && pattern === 'plasma';
+    const head = card.state.projectStore!.head;
+    const previous = card.state.projectFingerprint;
+    const offset = card.requests.length;
+    const frames = card.frames.length;
+    const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/exact/v1/config', { timeout: real ? 155_000 : 25_000 });
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    if (rename) {
+      expect(card.state.projectName).toBe(tree.name);
+      await page.getByTestId('project-name-edit').click();
+      const input = page.getByTestId('project-name-input');
+      await input.fill('Tree at dusk');
+      await input.press('Enter');
+      await expect(page.getByTestId('project-name-edit')).toHaveText('Tree at dusk');
+    }
+    await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(pattern);
+    const selected = Date.now();
+    await page.getByTestId('pattern-tile-' + pattern).click();
+    await expect(badge).toHaveText('Save pending');
+    const receipt = await response;
+    const configAt = Date.now();
+    const body = receipt.request().postDataJSON();
+    expect(receipt.request().headers()).toMatchObject({
+      'x-lightweaver-expected-head': head, 'x-lightweaver-live-look': previous,
+      'x-lightweaver-card-id': TREE_CARD, 'x-lightweaver-boot-id': boot,
+    });
+    expect(await receipt.json()).toMatchObject(rename ? {
+      ok: true, requiresReboot: true, liveLookSaved: false, bootId: boot, cardId: TREE_CARD,
+    } : {
+      ok: true, requiresReboot: false, liveLookSaved: true, bootId: boot, cardId: TREE_CARD,
+      projectId: tree.id, projectRevision: body.projectRevision, projectFingerprint: body.projectFingerprint,
+      patternId: body.startupPatternId,
+    });
+    if (section) {
+      const startup = body.looks.find((look: any) => look.id === body.startupPatternId);
+      expect(startup.mode).toBe('combo');
+      expect(startup.zones).toHaveLength(tree.layout.strips.length);
+      expect(startup.zones.filter((zone: any) => zone.patternId === pattern)).toHaveLength(1);
+    }
+    await expect(badge).toHaveText('On the card · Installed project', { timeout: rename ? 50_000 : 20_000 });
+    await expect.poll(() => page.evaluate(() => {
+      const log = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [];
+      const last = log.filter((e: any) => e.kind === 'save' && e.step === 'start').at(-1);
+      return last?.code === 'quiet-save' && log.some((e: any) => e.kind === 'save' && e.click === last.click &&
+        e.step === 'layout' && e.layoutResult === 'verified' && e.layoutStage === 'readback');
+    }), { timeout: 15_000 }).toBe(true);
+    const requests = card.requests.slice(offset);
+    const mutations = requests.filter(r => r.method === 'POST' && [...PROJECT_WRITES, '/api/reboot'].includes(r.path));
+    expect(mutations.map(r => r.path)).toEqual(rename
+      ? ['/api/config', '/api/reboot', '/api/projects/commit'] : ['/api/config', '/api/projects/commit']);
+    const afterConfig = requests.slice(requests.indexOf(mutations[0]) + 1);
+    expect(afterConfig.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(0);
+    if (rename) {
+      expect(mutations[1].exact).toEqual({ bootId: boot, cardId: TREE_CARD });
+      expect(card.state.bootId).not.toBe(boot);
+      expect(card.state.projectName).toBe('Tree at dusk');
+      expect(JSON.parse(card.state.projectStore!.text).project.name).toBe('Tree at dusk');
+    } else expect(card.state.bootId).toBe(boot);
+    const copy = mutations.at(-1)!;
+    expect(copy.exact).toEqual({ bootId: card.state.bootId, cardId: TREE_CARD });
+    expect(copy.body).toMatchObject({ projectId: tree.id, contentHash: card.state.projectStore!.head });
+    expect(card.state.projectStore!.head).not.toBe(head);
+    expect(card.state.projectFingerprint).not.toBe(previous);
+    expect(card.state.projectFingerprint).toBe(body.projectFingerprint);
+    expect(card.state.installedLed).toEqual(originalLed);
+    expect(card.state.currentId).toBe(body.startupPatternId);
+    expect(JSON.stringify(body)).toContain(pattern);
+    expect(card.frames.length > frames || requests.some(r => r.path === '/api/control' && r.body?.patternId === pattern)).toBe(true);
+    expect(idle()).toEqual(expected);
+    if (real) {
+      console.log('Look saved', pattern, { configReceiptMs: configAt - selected, confirmedByMs: Date.now() - selected });
+      expect(configAt - selected).toBeGreaterThanOrEqual(120_000);
+    }
+  }
+});
+
+// The legacy test server edits Tree's five separate patches. In the owner
+// editor a whole-piece edit makes one comp zone over the same five runs.
+const ownerGridPair = process.env.LW_DURABLE_PAIR_OWNER === '1';
+if (process.env.LW_DURABLE_PAIR || ownerGridPair) test('two independent cards keep five quiet saves and reopen for All' + (ownerGridPair ? ' · owner grid' : ''), async ({ page, baseURL }, info) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
   const real = process.env.LW_DURABLE_PAIR === 'real';
   const delay = real ? 120_000 : 5_000;
   test.setTimeout(real ? 1_175_000 : 310_000);
   await page.setViewportSize({ width: 1370, height: 900 });
+  if (ownerGridPair) await page.addInitScript(() => localStorage.setItem('lw_layout_owner_mode', '1'));
   const { cards, edited, quiet, firstSave, library } = await keeping(page, baseURL!, true, true);
   const sky = cards.tree, spirit = cards.mandala;
+  // Build 3500 accepts an independent clock command after the installed look.
+  if (ownerGridPair) for (const card of [sky, spirit]) card.state.sharedClock = true;
   const configs = (c: typeof sky) => configWrites(c).filter((r: any) => r.path === '/api/config');
   const backups = (c: typeof sky) => configWrites(c).filter((r: any) => r.path === '/api/projects/commit');
   const observe = async () => console.log('Last actions', await page.evaluate(() =>
@@ -2081,12 +2306,91 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
   const whole = page.getByTestId('comp-cell-c1-whole');
   const button = page.locator('header').getByTestId('pattern-install-on-card');
   const stored = new Map<string, string>();
+  // Observe Studio's own reads, scoped to the card and boot at dispatch.
+  // An earlier response or the config body itself cannot satisfy readback.
+  const reads: { id: string; boot: string; path: string; body: any }[] = [];
+  if (ownerGridPair) page.on('request', async request => {
+    if (request.method() !== 'GET') return;
+    const { hostname, pathname } = new URL(request.url());
+    if (pathname !== '/api/status' && pathname !== '/api/zones' && pathname !== '/api/projects/read') return;
+    const card = hostname === TREE_HOST ? sky : hostname === MANDALA_HOST ? spirit : null;
+    if (!card) return;
+    const { cardId, bootId } = card.state;
+    const response = await request.response();
+    const body = response?.ok() && await response.json().catch(() => null);
+    if (body) reads.push({ id: cardId, boot: bootId, path: pathname, body });
+  });
+  const verifyOwnerCopy = async (id: string, pattern: string) => {
+    const isTree = id === TREE_CARD;
+    const card = isTree ? sky : spirit;
+    const project = isTree ? tree : mandala;
+    const piece = { id: project.id, name: project.name };
+    const count = isTree ? 300 : 12;
+    const runs = isTree ? [60, 60, 60, 60, 60] : [12];
+    const stripIds = runs.map((_, i) => `${project.name}-${i + 1}`);
+    const output = { id: 'out1', pin: 16, pixels: count, segments: runs.map((n, i) => ({
+      id: 'run-' + stripIds[i].toLowerCase(), count: n, direction: 'forward',
+    })) };
+    const zones = [expect.objectContaining({
+      id: 'layer-whole', label: 'Whole piece', patternId: pattern, ranges: [{ start: 0, count }],
+    })];
+    const { state } = card;
+    expect(state).toMatchObject({ cardId: id, projectId: piece.id, projectName: piece.name });
+    expect(state.explicitOutputs).toEqual([output]);
+    expect(state.installedZones).toEqual(zones);
+    const installed = configs(card).at(-1).body;
+    expect(installed.piece).toEqual(piece);
+    expect(installed.led.outputs).toEqual([expect.objectContaining(output)]);
+    // Both projects start with plain Aurora. Only the four other edits
+    // need Current sections to prevent Aurora replacing the authored zone.
+    const startup = pattern === 'aurora' ? 'aurora' : 'lightweaver-section-layout';
+    expect(installed.startupPatternId).toBe(startup);
+    expect(installed.looks.map((look: any) => look.id)).toEqual(pattern === 'aurora' ? ['aurora'] : ['aurora', startup]);
+    if (pattern !== 'aurora') expect(installed.looks[1]).toMatchObject({
+      mode: 'combo', zones: [{ id: 'layer-whole', patternId: pattern }],
+    });
+    expect(state.installedStartupPatternId).toBe(startup);
+    expect(state.currentId).toBe(startup);
+    expect(installed.zones).toEqual(zones);
+    const byPath = (path: string) => reads.filter(row => row.id === id && row.boot === state.bootId && row.path === path);
+    await expect.poll(() => byPath('/api/status').map(row => row.body)).toContainEqual(expect.objectContaining({
+      cardId: id, bootId: state.bootId, projectId: piece.id, piece: expect.objectContaining(piece),
+      projectRevision: installed.projectRevision, projectFingerprint: installed.projectFingerprint,
+      currentLookId: startup, currentPatternId: startup, commandReady: true, playbackReady: true,
+    }));
+    await expect.poll(() => byPath('/api/zones').map(row => row.body.zones)).toContainEqual(zones);
+    const copy = JSON.parse(state.projectStore!.text);
+    expect(copy).toMatchObject({ projectId: piece.id, contentHash: state.projectStore!.head, project: { backup: { kind: 'layout-only' } } });
+    await expect.poll(() => byPath('/api/projects/read').map(row => row.body)).toContainEqual(copy);
+    const online = () => library.projects.get(isTree ? 'c-tree' : 'c-mandala')!.document;
+    const wholeLook = (doc: any) => doc.layout.groupings?.groupings.find((g: any) => g.id === doc.layout.groupings.activeId)?.whole?.look?.swatchId;
+    await expect.poll(() => wholeLook(online())).toBe(pattern);
+    for (const doc of [online(), copy.project]) {
+      expect(doc).toMatchObject(piece);
+      expect(wholeLook(doc)).toBe(pattern);
+      expect(doc.layout.strips.map((s: any) => [s.id, s.pixelCount])).toEqual(stripIds.map((strip, i) => [strip, runs[i]]));
+      expect(doc.layout.wiring.outputs).toEqual([expect.objectContaining({ pin: 16, runIds: stripIds.map(strip => 'run-' + strip) })]);
+      expect(doc.layout.wiring.runs.map((r: any) => r.source)).toEqual(stripIds.map((stripId, i) => ({ stripId, from: 0, to: runs[i] - 1 })));
+    }
+  };
   if (real) await page.evaluate(() => { delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__; });
   else await quiet(delay);
   const checkOpen = async (id: string, project: typeof tree) => {
     await expect(menu).toHaveAttribute('data-card-id', id, { timeout: 20_000 });
     await expect.poll(() => openId(page)).toBe(project.id);
     await expect(chip).toHaveText('On the card · Installed project', { timeout: 18_000 });
+    if (ownerGridPair) {
+      await expect(page.getByTestId('project-name-edit')).toHaveText(project.name);
+      await expect(page.getByTestId('project-on-card')).toHaveText(id === TREE_CARD ? 'on Oxygen' : 'on Neon');
+      await expect(whole).toBeVisible();
+      await expect(whole).toHaveAttribute('data-cell-label', 'Whole piece in By GPIO');
+      await expect(whole).toHaveAttribute('data-playing', 'true');
+      if (stored.has(id)) {
+        await expect(whole).toHaveAttribute('data-swatch-id', stored.get(id)!);
+        await verifyOwnerCopy(id, stored.get(id)!);
+      }
+      return;
+    }
     if (stored.has(id) && id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', stored.get(id)!);
     if (stored.has(id) && id === TREE_CARD) await expect(page.getByTestId('section-pattern-all')).toHaveText(new RegExp('^' + stored.get(id)! + '$', 'i'));
   };
@@ -2107,12 +2411,13 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       await page.screenshot({ path: info.outputPath('before-' + pattern + '.png') });
       const frames = a.frames.length;
       const commands = choices(a).length;
-      if (id === MANDALA_CARD) await whole.click({ timeout: 5_000 });
+      if (ownerGridPair || id === MANDALA_CARD) await whole.click({ timeout: 5_000 });
       else await expect(page.getByTestId('section-target-all')).toHaveAttribute('aria-pressed', 'true');
+      if (ownerGridPair) await expect(whole).toHaveClass(/\bis-target\b/);
       await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(pattern, { timeout: 5_000 });
       const chosen = Date.now();
       await page.getByTestId('pattern-tile-' + pattern).click({ timeout: 5_000 });
-      if (id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', pattern);
+      if (ownerGridPair || id === MANDALA_CARD) await expect(whole).toHaveAttribute('data-swatch-id', pattern);
       else await expect(page.getByTestId('section-pattern-all')).toHaveText(new RegExp('^' + pattern + '$', 'i'));
       await expect.poll(() => a.frames.length > frames || choices(a).length > commands, { timeout: 9000 }).toBe(true);
       if (choices(a).length > commands) {
@@ -2147,14 +2452,16 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
       expect(backups(a)).toHaveLength(previous + 1);
       await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
       const document = () => library.projects.get(a === sky ? 'c-tree' : 'c-mandala')!.document;
-      if (a === sky) {
+      if (ownerGridPair) {
+        await verifyOwnerCopy(id, pattern);
+      } else if (a === sky) {
         await expect.poll(() => document().layout.patchBoard.patches.map((p: any) => p.playback.patternId)).toEqual(Array(5).fill(pattern));
         expect(document().devices.standaloneController.defaultLook.patternId).toBe(pattern);
         expect(document().devices.standaloneController.playlist[0].patternId).toBe(pattern);
       } else {
         await expect.poll(() => document().layout.groupings.groupings[0].whole.look.swatchId).toBe(pattern);
       }
-      expect(a.state.installedZones?.map(z => z.patternId)).toEqual(Array(a === sky ? 5 : 1).fill(pattern));
+      expect(a.state.installedZones?.map(z => z.patternId)).toEqual(Array(!ownerGridPair && a === sky ? 5 : 1).fill(pattern));
       expect(req.body.zones?.map((z: any) => z.patternId)).toEqual(a.state.installedZones?.map(z => z.patternId));
       expect(configs(a)).toHaveLength(initial + 1);
       expect(state(b)).toEqual(other);
@@ -2175,10 +2482,43 @@ if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet sav
     const panel = page.getByTestId('place-panel');
     await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found', { timeout: 15_000 });
     await panel.getByTestId('place-chooser').getByRole('radio', { name: 'All', exact: true }).click();
-    await expect(panel.getByTestId('wall-live-patterns')).toContainText('Live only', { timeout: 8000 });
-    await panel.getByTestId('wall-looks').getByRole('button', { name: 'Warm Fade', exact: true }).click({ timeout: 8000 });
-    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
-    expect([sky.state.currentId, spirit.state.currentId]).toEqual(['warm-fade', 'warm-fade']);
+    if (ownerGridPair) {
+      // Both installations still have the original plain Aurora, alongside
+      // different Current sections looks. Playing it must not replace either.
+      const pair = [sky, spirit];
+      const saved = () => pair.map(({ state }, index) => ({
+        boot: state.bootId, revision: state.projectRevision, fingerprint: state.projectFingerprint,
+        startup: state.installedStartupPatternId, looks: state.installedLooks, zones: state.installedZones,
+        outputs: state.explicitOutputs, copy: state.projectStore,
+        online: library.projects.get(index ? 'c-mandala' : 'c-tree')!.document,
+      }));
+      const originals = structuredClone(saved());
+      const offsets = pair.map(card => card.requests.length);
+      const aurora = panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora', exact: true });
+      await expect(aurora).toBeVisible();
+      await expect(panel.getByTestId('wall-live-patterns')).toHaveCount(0);
+      for (const card of pair) expect(card.state.installedLooks?.[0]).toMatchObject({ id: 'aurora', label: 'Aurora' });
+      await aurora.click({ timeout: 8000 });
+      await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2. Playing left to right.');
+      await expect(panel.getByTestId('place-playing')).toHaveText('Playing Aurora on every piece');
+      await expect(aurora).toHaveAttribute('aria-pressed', 'true');
+      for (const [i, card] of pair.entries()) {
+        const exact = { cardId: i ? MANDALA_CARD : TREE_CARD, bootId: originals[i].boot };
+        const clockMs = i ? 599400 : 600000;
+        const sent = card.requests.slice(offsets[i]).filter(r => r.method === 'POST' && r.path === '/api/control');
+        expect(sent.map(({ exact, body }) => ({ exact, body }))).toEqual([
+          { exact, body: { patternId: 'aurora', syncZones: true } },
+          { exact, body: { clockMs } },
+        ]);
+        expect(card.state).toMatchObject({ currentId: 'aurora', sharedClockMs: clockMs });
+      }
+      expect(saved()).toEqual(originals);
+    } else {
+      await expect(panel.getByTestId('wall-live-patterns')).toContainText('Live only', { timeout: 8000 });
+      await panel.getByTestId('wall-looks').getByRole('button', { name: 'Warm Fade', exact: true }).click({ timeout: 8000 });
+      await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+      expect([sky.state.currentId, spirit.state.currentId]).toEqual(['warm-fade', 'warm-fade']);
+    }
     expect(totals()).toEqual(before);
     await page.screenshot({ path: info.outputPath('group-return.png') });
   } catch (error) {

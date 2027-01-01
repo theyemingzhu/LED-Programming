@@ -55,10 +55,12 @@
   font: inherit; font-size: var(--text-small); text-align: left; cursor: pointer;
 }
 .wall-look:hover:not(:disabled) { background: var(--control-hover); }
+.wall-look:active:not(:disabled) { border-color: var(--accent); background: var(--control-selected); }
 .wall-look:focus-visible, .wall-way:focus-visible, .wall-piece:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wall-look:disabled, .wall-way:disabled { cursor: progress; }
 .wall-look[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
-.wall-look-colors { flex: 1 1 auto; min-height: var(--space-4); background-color: var(--light-well); }
+.wall-look-colors { position: relative; flex: 1 1 auto; min-height: var(--space-4); background-color: var(--light-well); }
+.wall-look-colors > span { position: absolute; inset: 0; display: grid; place-items: center; background: var(--control-selected); color: var(--control-selected-ink); }
 .wall-look-name { padding: var(--space-1) var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .wall-view {

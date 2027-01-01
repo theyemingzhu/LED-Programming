@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CONNECTED_CARD_LINK_STATES } from '../lib/setupJourney.js';
+import { currentCardSwitch, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { CARD_COMMISSIONING_CHANGED_EVENT, inspectCardCommissioning } from '../lib/cardCommissioningFlow.js';
 import { assembleSetupJourney } from '../lib/setupJourneyInputs.js';
 import {
@@ -92,8 +93,12 @@ export function useSetupJourney({
   const bootId = String(cardLink?.readiness?.bootId || '').trim();
   const openProjectId = String(project?.id || '');
   const exact = connectedExactCard(cardLink);
+  // The link moves before the editor. Wait for the switch (or its rollback)
+  // before starting the independent status, wiring and blackout reads.
+  const switching = useSyncExternalStore(subscribeCardSwitch, currentCardSwitch, currentCardSwitch);
+  const canRead = exact && !switching;
   useEffect(() => {
-    if (!refresh || !exact) return;
+    if (!refresh || !canRead || currentCardSwitch()) return;
     // `evidence` is a dependency on purpose: a hardware operation ending marks
     // the store stale, which changes the snapshot, which re-runs this and reads
     // again. Once the read lands the snapshot is fresh and this returns
@@ -108,7 +113,7 @@ export function useSetupJourney({
     // empty projectId forever and could never match.
     void refreshCardJourneyEvidence({ cardLink, openProjectId, reason: 'setup-journey' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, exact, cardId, bootId, openProjectId, evidence]);
+  }, [refresh, canRead, cardId, bootId, openProjectId, evidence]);
 
   // Card Home can publish status and wiring without zones. If it leaves
   // mid-read, the next screen still needs that answer. Any overlapping
@@ -116,11 +121,11 @@ export function useSetupJourney({
   // so let the next successful link check retry just this missing fact.
   const acknowledgedAt = cardLink?.acknowledgedAt;
   useEffect(() => {
-    if (!exact || (refresh && !hasFreshCardJourneyEvidence(cardLink, evidence))) return;
+    if (!canRead || currentCardSwitch() || (refresh && !hasFreshCardJourneyEvidence(cardLink, evidence))) return;
     if (hasFreshCardJourneyBlackout(cardLink, evidence)) return;
     void refreshCardJourneyBlackout({ cardLink, openProjectId, reason: 'setup-journey-blackout' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, exact, cardId, bootId, openProjectId, evidence, acknowledgedAt]);
+  }, [refresh, canRead, cardId, bootId, openProjectId, evidence, acknowledgedAt]);
 
   // F30 (bench 2026-09-08): a blackout switched on FROM THE CARD'S OWN PAGE —
   // no Studio request involved at all — is invisible to both effects above.
@@ -171,12 +176,12 @@ export function useSetupJourney({
   // healthy answer, disconnect or change of route cancels the check.
   const host = cardLink?.host;
   const transport = cardLink?.transport;
-  const outputConflict = exact && (requestedBrightnessByte > 0 || actualBrightnessByte > 0)
+  const outputConflict = canRead && (requestedBrightnessByte > 0 || actualBrightnessByte > 0)
     && freshJourneyEvidence(evidence, cardLink).blackout;
   useEffect(() => {
     if (!outputConflict) return undefined;
     const retry = setTimeout(() => {
-      if (!freshJourneyEvidence(getCardJourneyEvidence(), cardLink).blackout) return;
+      if (currentCardSwitch() || !freshJourneyEvidence(getCardJourneyEvidence(), cardLink).blackout) return;
       void refreshCardJourneyBlackout({ cardLink, openProjectId, reason: 'setup-journey-output' });
     }, 1600);
     return () => clearTimeout(retry);
