@@ -10,8 +10,11 @@
 // shares number for number (tolerance 1 unit of 255); see
 // docs/sound-reactions-card.md.
 //
-// One recipe is 11 whole numbers 0..255:
-//   [quiet, slow, glowB, glowM, glowH, colourB, colourM, colourH, whiteB, whiteM, whiteH]
+// One recipe is 11 whole numbers 0..255, or 12:
+//   [quiet, slow, glowB, glowM, glowH, colourB, colourM, colourH, whiteB, whiteM, whiteH, movement]
+// `movement` (1..6, LightweaverSoundMotion.h) makes the sound travel across the
+// piece. Such a reaction is drawn by applySoundMotion after the zone's pattern,
+// so its first 11 numbers, which an older card plays, are left alone here.
 //
 // Shared state (one for the whole card, not per zone):
 //   quick[i]  = SoundLevels::tick's output, already smoothed (60 ms up, 200 ms
@@ -26,12 +29,14 @@
 #include <cstdint>
 
 #include "LightweaverShapePatterns.h"
+#include "LightweaverSoundMotion.h"
 
 namespace lightweaver {
 
-constexpr uint8_t LW_SOUND_REACTIONS_VERSION = 1;
+constexpr uint8_t LW_SOUND_REACTIONS_VERSION = 2;
 constexpr uint8_t LW_MAX_REACTIONS = 8;
-constexpr uint8_t LW_REACTION_RECIPE_BYTES = 11;
+constexpr uint8_t LW_REACTION_RECIPE_BYTES = 12;
+constexpr uint8_t LW_REACTION_PLAIN_BYTES = 11;  // a reaction without movement
 
 constexpr float kReactionSlowRiseMs = 400.0f;
 constexpr float kReactionSlowFallMs = 2000.0f;
@@ -45,6 +50,7 @@ enum ReactionByte : uint8_t {
   kReactGlow = 2,    // 2..4: bass, mid, hi
   kReactColour = 5,  // 5..7
   kReactWhite = 8,   // 8..10
+  kReactMotion = 11,
 };
 
 struct SoundReactionEffect {
@@ -92,7 +98,7 @@ inline SoundReactionEffect soundReactionEffect(const uint8_t recipe[LW_REACTION_
                                                const float quick[3], const float slow[3],
                                                float presence) {
   SoundReactionEffect none;
-  if (recipe == nullptr || !(presence > 0.0f)) return none;
+  if (recipe == nullptr || recipe[kReactMotion] || !(presence > 0.0f)) return none;
   if (presence > 1.0f) presence = 1.0f;
   const float* level = recipe[kReactSlow] ? slow : quick;
   float glow = 0.0f, colour = 0.0f, white = 0.0f;
@@ -121,20 +127,26 @@ inline SoundReactionEffect soundReactionEffect(const uint8_t recipe[LW_REACTION_
   return effect;
 }
 
-// A recipe is exactly 11 whole numbers, each 0..255. `values` carries one
+// How many numbers a recipe is written back with, so a save reads back as sent.
+inline uint8_t soundReactionBytes(const uint8_t recipe[LW_REACTION_RECIPE_BYTES]) {
+  return recipe[kReactMotion] ? LW_REACTION_RECIPE_BYTES : LW_REACTION_PLAIN_BYTES;
+}
+
+// A recipe is 11 or 12 whole numbers, each 0..255. `values` carries one
 // double per element; a non-number element is passed as NaN. Anything else
 // fills `out` with zeros (the "none" recipe) and returns false.
 inline bool soundReactionRecipeFromNumbers(const double* values, size_t count,
                                            uint8_t out[LW_REACTION_RECIPE_BYTES]) {
   for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) out[i] = 0;
-  if (values == nullptr || count != LW_REACTION_RECIPE_BYTES) return false;
-  uint8_t parsed[LW_REACTION_RECIPE_BYTES];
-  for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) {
+  if (values == nullptr || (count != LW_REACTION_PLAIN_BYTES && count != LW_REACTION_RECIPE_BYTES)) return false;
+  uint8_t parsed[LW_REACTION_RECIPE_BYTES] = {};
+  for (size_t i = 0; i < count; i++) {
     const double v = values[i];
     if (!(v >= 0.0 && v <= 255.0) || v != std::floor(v)) return false;
     parsed[i] = static_cast<uint8_t>(v);
   }
   if (parsed[kReactSlow] > 1) return false;  // slow is 0 or 1
+  if (parsed[kReactMotion] > LW_MOTION_STYLE_MAX) return false;
   for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) out[i] = parsed[i];
   return true;
 }

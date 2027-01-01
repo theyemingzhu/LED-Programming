@@ -23,6 +23,7 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverDay.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -38,6 +39,7 @@
 #include "LightweaverPatterns.h"
 #include "LightweaverPageText.h"
 #include "LightweaverVisitorPlaylist.h"
+#include "LightweaverVisitorDay.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -394,7 +396,7 @@ void sendCors() {
   const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
       server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
-      server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
+      server.uri() == "/api/day" || server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
   if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
     server.sendHeader("Access-Control-Allow-Origin", origin);
     server.sendHeader("Vary", "Origin");
@@ -715,10 +717,11 @@ String studioBridgeScript() {
                 "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
                   "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
-                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels','day'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','playlistGoto','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
                   "}"
                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
+                  "else if(m.type==='day'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/day');else if(p.method==='POST')response=await post('/api/day',p.body||{});else throw lwBridgeError('invalid-payload','day method required')}"
                   "else if(m.type==='client-playlist'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/client-playlist');else if(p.method==='POST')response=await post('/api/client-playlist',p.body||{});else throw lwBridgeError('invalid-payload','playlist method required')}"
                   "else "
                   "if(m.type==='status'||m.type==='ping'){response=await get('/api/status')}"
@@ -1064,6 +1067,7 @@ void handleRoot() {
             "<div class='section-row' id='section-row'></div>"
             "<div class='grid' id='grid'></div>");
   page += FPSTR(LW_VISITOR_PLAYLIST_HTML);
+  page += FPSTR(LW_VISITOR_DAY_HTML);
   page += F("<div class='foot'>"
               "<div class='lights-row'>"
                 "<span class='lights-name'>Lights</span>"
@@ -1291,9 +1295,10 @@ void handleRoot() {
             "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
             // The same 1Hz status poll also clears the AP-fallback WiFi warning
             // banner if the background rejoin succeeds while the page is open.
-            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
+            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);dayStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
             );
   page += FPSTR(LW_VISITOR_PLAYLIST_JS);
+  page += FPSTR(LW_VISITOR_DAY_JS);
   page += F("pollStream();setInterval(pollStream,1000);"
             "</script></body></html>");
 
@@ -3285,6 +3290,7 @@ void handleControlPost() {
   cancelRequest.cancelAsked = cancelStreamAsked;
   cancelRequest.studioDriving = runtimeStudioStreaming();
   cancelRequest.fromStudio = controlFromStudio;
+  if (controlChangesLook || hasControlField(doc, "lookTuning")) lightweaverDayHold();
   cancelRequest.cancelOnly = !controlChangesLook;
   cancelRequest.changesLook = controlChangesLook;
   const StreamCancelDecision cancelDecision = decideStreamCancel(cancelRequest);
@@ -3747,6 +3753,41 @@ void handleCardNamePost() {
   String body;
   serializeJson(response, body);
   server.send(200, "application/json", body);
+}
+
+// The time of day (docs/day-light.md). Kept on the card, written at once, no
+// restart and no touch. The card asks nobody for the time: a person's own phone
+// or computer hands it over here when they open the piece.
+void sendDay() {
+  JsonDocument out(lwPsramJsonAllocator());
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  lightweaverDayRead(out);
+  sendJsonDocument(200, out);
+}
+void handleDayGet() {
+  sendCors();
+  sendDay();
+}
+void handleDayPost() {
+  sendCors();
+  JsonDocument doc(lwPsramJsonAllocator());
+  if (!server.hasArg("plain") || server.arg("plain").length() > 1024 ||
+      deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>()) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"a day must be a JSON object\"}");
+    return;
+  }
+  if (doc["expectedCardId"].as<String>() != runtimeCardId()) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"another card\"}");
+    return;
+  }
+  String message;
+  if (!lightweaverDayWrite(doc.as<JsonObjectConst>(), message)) {
+    server.send(message.startsWith("the card") ? 500 : 400, "application/json",
+                String("{\"ok\":false,\"error\":\"") + message + "\"}");
+    return;
+  }
+  sendDay();
 }
 
 // Clear the saved project WITHOUT touching WiFi or the owner's rename — the
@@ -5033,6 +5074,9 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/reset-wifi", HTTP_OPTIONS, handleOptions);
   server.on("/api/reset-wifi", HTTP_POST, handleResetWifi);
+  server.on("/api/day", HTTP_OPTIONS, handleOptions);
+  server.on("/api/day", HTTP_GET, handleDayGet);
+  server.on("/api/day", HTTP_POST, handleDayPost);
   server.on("/api/card-name", HTTP_OPTIONS, handleOptions);
   server.on("/api/card-name", HTTP_POST, handleCardNamePost);
   server.on("/api/clear-project", HTTP_OPTIONS, handleOptions);

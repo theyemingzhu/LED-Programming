@@ -40,10 +40,14 @@
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverSoundReaction.h"
+#include "LightweaverSoundMotion.h"
+#include "LightweaverShapeMap.h"
 #include "LightweaverEvolve.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverDay.h"
+#include "LightweaverDayLight.h"
 #include "LightweaverVersionStamp.h"
 #include <Preferences.h>
 #include <esp_task_wdt.h>
@@ -679,6 +683,10 @@ void setup() {
     // when no LED output or control uses its pins. Nothing wired reports
     // "absent" and the card plays as before.
     lightweaverMicBegin(runtimeConfig);
+    // The day an owner set, and the clock part when one is wired. The first tick
+    // comes before the first frame, so a restart at night starts low.
+    lightweaverDayBegin(runtimeConfig);
+    lightweaverDayTick(millis());
     // Power-on Timeline autostart (firmware 1.6.0): an enabled playlist with a
     // playable Moment plays by itself after a restart. This changes the 1.5.0
     // behaviour (a playlist waited for play) on purpose. Never in safe mode,
@@ -806,6 +814,7 @@ void loop() {
   handleLightweaverWeb();
   handleLightweaverFirmwareBootHealth();
   lightweaverShapeMapService(runtimeConfig);
+  lightweaverDayTick(millis());
   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
   // deadline in this same loop tick so no stale stream/error/AP frame can
   // overwrite the recovery frame before the user sees it.
@@ -1460,6 +1469,7 @@ void handleControlEvent(ControlEventType event) {
     if (eventIndex < 6) controlEventCounts[eventIndex]++;
     lastControlEvent = event;
     lastControlEventAt = millis();
+    lightweaverDayHold();
   }
   if (event == CONTROL_NEXT_LOOK) {
     // While a Moment plays, the button goes to the next Moment and the
@@ -1812,6 +1822,30 @@ static lightweaver::SoundReactionEffect zoneReactionEffect(uint8_t zoneIndex) {
   const lightweaver::SoundReactionState& state = lightweaver::soundReaction();
   return lightweaver::soundReactionEffect(
       runtimeConfig.reactions[index - 1], state.quick, state.slow, state.presence);
+}
+
+// A reaction with movement, drawn over the zone's finished pixels.
+static void applyZoneSoundMotion(const ZoneConfig& zone, uint8_t zoneIndex) {
+  if (zoneIndex >= LW_MAX_ZONES || zone.blackout) return;
+  const uint8_t index = activeZoneReact[zoneIndex];
+  if (index == 0 || index > runtimeConfig.reactionCount) return;
+  const uint8_t style = runtimeConfig.reactions[index - 1][lightweaver::kReactMotion];
+  if (style == lightweaver::kMotionNone) return;
+  uint8_t ceiling = 0;
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    const PixelRange& range = zone.ranges[r];
+    if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    for (uint16_t i = 0; i < range.count; i++) {
+      const CRGB& led = leds[range.start + i];
+      ceiling = max(ceiling, max(led.r, max(led.g, led.b)));
+    }
+  }
+  lightweaver::motionPlaces().refresh(lightweaver::shapeMapState());
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    const PixelRange& range = zone.ranges[r];
+    if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    applySoundMotion(leds, range.start, range.count, totalPixels, style, ceiling);
+  }
 }
 
 // Zone sets: make runtimeConfig.zones hold the arrangement this look plays.
@@ -2258,6 +2292,8 @@ bool renderCurrentLook(bool force) {
     // twice) and are alive exactly while a sound source exists.
     const lightweaver::SoundLevels& sound = lightweaver::soundLevels();
     lightweaver::soundReaction().tick(now, sound.current(), sound.studioFresh(now) || sound.micFresh(now));
+    const float heard[3] = {sound.goal(0, now), sound.goal(1, now), sound.goal(2, now)};
+    lightweaver::soundMotion().tick(now, heard, sound.studioFresh(now) || sound.micFresh(now));
   }
 
   // Two passes: every zone that plays its own pattern first, then every
@@ -2272,7 +2308,9 @@ bool renderCurrentLook(bool force) {
     // A source-only zone (layer arrangements) only names pixels other zones
     // draw; drawing it would paint over them.
     if (lwZoneSourceOnly(runtimeConfig.zones[i])) continue;
-    if (renderZone(runtimeConfig.zones[i], i, now, speedScale)) anyRendered = true;
+    if (!renderZone(runtimeConfig.zones[i], i, now, speedScale)) continue;
+    applyZoneSoundMotion(runtimeConfig.zones[i], i);
+    anyRendered = true;
   }
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
@@ -2541,8 +2579,11 @@ void copyLogicalToPhysicalLeds(OutputSourceClass sourceClass) {
   const bool studioPhysicalFrame = sourceClass == OUTPUT_EXTERNAL &&
       (frameSourceActive() == FRAME_STUDIO_PHYSICAL ||
        frameSourceActive() == FRAME_HTTP_PHYSICAL);
+  // Late at night the card's own looks turn to ember; streamed light never does.
+  const uint16_t emberWeight = sourceClass == OUTPUT_LOCAL ? lightweaverDayEmberWeight() : 0;
   copyCanvasToPhysicalOutputs(physicalLeds, leds, limit, outputs, outputCount,
-      sequencePhysicalFrame || studioPhysicalFrame, [&](const CRGB& color) {
+      sequencePhysicalFrame || studioPhysicalFrame, [&](CRGB color) {
+        lightweaver::dayEmber(color.r, color.g, color.b, emberWeight);
         return outputColorPipeline.transform(color, ledColorOrderCode);
       });
 }
@@ -2566,14 +2607,17 @@ uint8_t computeBrightnessByte() {
 }
 
 uint16_t computeBrightness16() {
+  const bool recoveryBypass = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0;
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
   input.lookBrightness = timelineMixedLookBrightness(
       (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) * liveLookTuning.brightnessScale);
   // The Timeline brightness line: only lowers, and only the card's own looks.
   input.timelineLevel = timelineOutputLevel();
+  // The time of day, the same way. Recovery shows its light in full.
+  input.dayLevel = recoveryBypass ? 1.0f : lightweaverDayLevel();
   input.fadeScale = fadeScale;
-  input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
+  input.knob = recoveryBypass ? 1.0f : readBrightnessKnob();
   input.manualBrightness = manualBrightness;
   input.blackedOut = blackedOut;
   return composeOutputBrightness16(
@@ -3622,6 +3666,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  lightweaverDayReport(doc);
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
@@ -5165,6 +5210,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   if (visibleBrightness > 1.0f) visibleBrightness = 1.0f;
   if (!isWhiteTestRecovery && brightnessLimit < 0.65f) brightnessLimit = 0.65f;
 
+  lightweaverDayHold();
   recoveryPatternId = id;
   recoveryHoldUntilMs = millis() + 5000;
   recoveryBrightnessBypassUntilMs = millis() + 5000;
@@ -5304,7 +5350,8 @@ String runtimeZonesJson() {
     JsonArray table = doc["reactions"].to<JsonArray>();
     for (uint8_t r = 0; r < runtimeConfig.reactionCount; r++) {
       JsonArray recipe = table.add<JsonArray>();
-      for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) recipe.add(runtimeConfig.reactions[r][b]);
+      const uint8_t bytes = lightweaver::soundReactionBytes(runtimeConfig.reactions[r]);
+      for (uint8_t b = 0; b < bytes; b++) recipe.add(runtimeConfig.reactions[r][b]);
     }
   }
   JsonArray arr = doc["zones"].to<JsonArray>();

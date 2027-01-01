@@ -49,6 +49,9 @@ export function referenceEffect(bytes, quick, slow, presence) {
   return { bright, hue: Math.round(42 * c * presence), sat: 1 - 0.6 * w * presence };
 }
 
+// The card holds twelve numbers; a reaction without movement leaves the last at 0.
+const wide = bytes => (bytes.length === 11 ? [...bytes, 0] : bytes);
+
 const LEVELS = [
   { name: 'loud bass', levels: [1, 0.2, 0.1], presence: 1 },
   { name: 'mixed', levels: [0.5, 0.6, 0.7], presence: 1 },
@@ -86,7 +89,7 @@ try {
   let checked = 0;
 
   // --- effects at fixed levels ---------------------------------------------
-  const out = run(CASES.map((c) => `E ${c.bytes.join(' ')} ${c.levels.join(' ')} ${c.slowLevels.join(' ')} ${c.presence}`));
+  const out = run(CASES.map((c) => `E ${wide(c.bytes).join(' ')} ${c.levels.join(' ')} ${c.slowLevels.join(' ')} ${c.presence}`));
   CASES.forEach((c, i) => {
     const [bright, hue, sat] = out[i].split(' ').map(Number);
     const want = c.expect ?? referenceEffect(c.bytes, c.levels, c.slowLevels, c.presence);
@@ -98,7 +101,7 @@ try {
   });
 
   // Spot values worked by hand from the contract.
-  const spot = (bytes, q, s, p) => run([`E ${bytes.join(' ')} ${q.join(' ')} ${s.join(' ')} ${p}`])[0].split(' ').map(Number);
+  const spot = (bytes, q, s, p) => run([`E ${wide(bytes).join(' ')} ${q.join(' ')} ${s.join(' ')} ${p}`])[0].split(' ').map(Number);
   // pulse at full bass: quiet 140/255, glow 1 -> B = 1 -> 255, no hue, no white.
   assert.deepEqual(spot(RECIPES.pulse, [1, 0, 0], [0, 0, 0], 1), [255, 0, 1]);
   // pulse with no bass: B = 140/255 -> 140.
@@ -141,10 +144,13 @@ try {
 
   // --- recipe parse ---------------------------------------------------------
   const parse = (...values) => run([`R ${values.join(' ')}`])[0];
-  assert.equal(parse(...RECIPES.full), `ok ${RECIPES.full.join(' ')}`);
-  const bad = 'bad 0 0 0 0 0 0 0 0 0 0 0';
+  assert.equal(parse(...RECIPES.full), `ok ${wide(RECIPES.full).join(' ')}`);
+  const bad = 'bad 0 0 0 0 0 0 0 0 0 0 0 0';
   assert.equal(parse(...RECIPES.full.slice(0, 10)), bad, 'ten numbers');
-  assert.equal(parse(...RECIPES.full, 0), bad, 'twelve numbers');
+  assert.equal(parse(...RECIPES.full, 6), `ok ${[...RECIPES.full, 6].join(' ')}`, 'twelve: a movement');
+  assert.equal(parse(...RECIPES.full, 7), bad, 'a movement this card does not have');
+  assert.equal(parse(...RECIPES.full, 0, 0), bad, 'thirteen numbers');
+  assert.deepEqual(spot([...RECIPES.pulse, 1], [1, 1, 1], [1, 1, 1], 1), [255, 0, 1], 'a movement leaves the whole-zone pass alone');
   assert.equal(parse(), bad, 'empty');
   assert.equal(parse(...RECIPES.full.map((v, i) => (i === 3 ? 256 : v))), bad, '256');
   assert.equal(parse(...RECIPES.full.map((v, i) => (i === 3 ? -1 : v))), bad, 'negative');
@@ -155,7 +161,7 @@ try {
 
   // Every shipped recipe parses to exactly its own bytes, which is what the
   // readout (/api/zones `reactions`) writes back out: save then read round-trips.
-  for (const bytes of Object.values(RECIPES)) assert.equal(parse(...bytes), `ok ${bytes.join(' ')}`);
+  for (const bytes of Object.values(RECIPES)) assert.equal(parse(...bytes), `ok ${wide(bytes).join(' ')}`);
   checked += Object.keys(RECIPES).length;
 
   // --- zone index -----------------------------------------------------------
@@ -184,6 +190,9 @@ const types = read('src/LightweaverTypes.h');
 
 assert.equal((main.match(/soundLevels\(\)\.tick\(/g) ?? []).length, 1, 'SoundLevels still ticks once per frame');
 assert.equal((main.match(/soundReaction\(\)\.tick\(/g) ?? []).length, 1, 'the reaction ticks once per frame');
+assert.equal((main.match(/soundMotion\(\)\.tick\(/g) ?? []).length, 1, 'the movement ticks once per frame');
+assert.match(main, /if \(!renderZone\(runtimeConfig\.zones\[i\], i, now, speedScale\)\) continue;\s*applyZoneSoundMotion\(runtimeConfig\.zones\[i\], i\);/,
+  'movement goes over the finished zone, before mirrors copy it');
 assert.match(main, /soundLevels\(\)\.tick\(now\);\s*\{[^}]*?soundReaction\(\)\.tick\(now, sound\.current\(\), sound\.studioFresh\(now\) \|\| sound\.micFresh\(now\)\)/,
   'the reaction follows the single SoundLevels tick');
 assert.match(main, /mods\.reactBrightScale = reaction\.brightScale;[\s\S]*?mods\.reactHueShift[\s\S]*?mods\.reactSatScale/);
@@ -214,7 +223,7 @@ assert.doesNotMatch(zone, /react/i, 'ZoneConfig is unchanged');
 // (LightweaverStorage.cpp and main.cpp need the ESP32 toolchain, so these are
 // source pins, not a host parse of the config.)
 const zonesJson = main.slice(main.indexOf('String runtimeZonesJson()'));
-assert.match(zonesJson, /if \(runtimeConfig\.reactionCount > 0\) \{[\s\S]*?doc\["reactions"\]\.to<JsonArray>\(\)[\s\S]*?recipe\.add\(runtimeConfig\.reactions\[r\]\[b\]\)/,
+assert.match(zonesJson, /if \(runtimeConfig\.reactionCount > 0\) \{[\s\S]*?doc\["reactions"\]\.to<JsonArray>\(\)[\s\S]*?bytes = lightweaver::soundReactionBytes\(runtimeConfig\.reactions\[r\]\);[\s\S]*?recipe\.add\(runtimeConfig\.reactions\[r\]\[b\]\)/,
   'root table only when it has entries');
 assert.match(zonesJson, /if \(activeZoneSet == 0 && runtimeConfig\.zoneReact\[i\] != 0\) obj\["react"\] = runtimeConfig\.zoneReact\[i\];/,
   'zone react only when set, and only for the project zones');
@@ -249,3 +258,6 @@ assert.doesNotMatch(applyZones, /React/, 'applyToZones leaves reactions alone');
 const recovery = main.slice(main.indexOf('selectLookTuning("");\n  \n  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneReact'));
 assert.match(recovery, /activeZoneReact\[i\] = 0;/);
 console.log('sound-reaction wiring pins passed');
+
+// The reactions that move across the piece run with this test.
+await import('./sound-motion.mjs');

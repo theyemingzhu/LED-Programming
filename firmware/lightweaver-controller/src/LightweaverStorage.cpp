@@ -28,6 +28,7 @@
 #include "LightweaverLookModePolicy.h"
 #include "LightweaverWifiChannelPolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverDay.h"
 #include "LightweaverProjectStore.h"
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverConfigValidation.h"
@@ -4913,6 +4914,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  lightweaverDayReport(doc);
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;

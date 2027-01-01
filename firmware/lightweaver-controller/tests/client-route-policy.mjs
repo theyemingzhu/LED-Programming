@@ -11,11 +11,11 @@ try {
   const bin = resolve(temp, 'policy');
   execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'),
     resolve(root, 'tests/client-route-policy.cpp'), '-o', bin], { stdio: 'inherit' });
-  const GET = ['/api/status', '/api/patterns', '/api/zones', '/api/firmware-info', '/api/client-playlist', '/api/client-pattern'];
+  const GET = ['/api/status', '/api/patterns', '/api/zones', '/api/firmware-info', '/api/client-playlist', '/api/client-pattern', '/api/day'];
   // The queued client-project-load change also opens POST /api/config for this
   // origin (capability clientProjectLoad). When it is in the tree, it is allowed.
   const withConfig = /"\/api\/config"/.test(readFileSync(resolve(root, 'src/LightweaverClientPolicy.h'), 'utf8'));
-  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
+  const POST = ['/api/day', '/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
     // Play with light (capability clientFrameStream): the owner permission and the frame stream.
     '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
   const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
@@ -37,7 +37,7 @@ try {
 const web = readFileSync(resolve(root, 'src/LightweaverWeb.cpp'), 'utf8');
 const cors = web.slice(web.indexOf('const bool clientRoute ='), web.indexOf('if (corsOriginAllowed(origin) ||'));
 assert.deepEqual([...cors.matchAll(/"(\/api\/[^"]+)"/g)].map((m) => m[1]).filter((uri) => uri !== '/api/config').sort(),
-  ['/api/client-pattern', '/api/client-playlist', '/api/control', '/api/firmware-info', '/api/patterns', '/api/sound/levels', '/api/status', '/api/zones']);
+  ['/api/client-pattern', '/api/client-playlist', '/api/control', '/api/day', '/api/firmware-info', '/api/patterns', '/api/sound/levels', '/api/status', '/api/zones']);
 for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp'])
   assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["clientSoundLevels"\] = 1;/, file);
 console.log('client route policy passed');
