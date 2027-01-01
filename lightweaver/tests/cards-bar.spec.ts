@@ -1814,8 +1814,38 @@ test('the practice HTTP stream keeps the most recent frame for its full lease', 
   expect(status().streaming).toBe(false);
 });
 
-// A project's edit counter starts over when it is opened again. On each
-// visit the library can finish one save before the card has its final look.
+test('a foreground return during a pending direct check gets a fresh status without a command', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { cards } = await studio(page, baseURL!, { realTiming: true, hash: '#screen=pattern' });
+  const sky = cards.tree;
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 16_000 });
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
+  const previous = await page.evaluateHandle(async () => {
+    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    const link = getSharedCardLink();
+    const start = link.getState().readiness;
+    return () => {
+      const current = link.getState().readiness;
+      return [current !== start, current?.cardId, current?.bootId];
+    };
+  });
+  const hold = sky.holdNextReply('/api/status');
+  const from = sky.requests.length;
+  const reads = () => sky.requests.slice(from).filter(r => r.path === '/api/status').length;
+  const visit = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  try {
+    await visit();
+    await expect.poll(reads, { timeout: 2_400 }).toBe(1);
+    await visit();
+    expect(reads()).toBe(1);
+  } finally { hold(); }
+  await expect.poll(() => previous.evaluate(check => check()), { timeout: 2_400 })
+    .toEqual([true, TREE_CARD, sky.state.bootId]);
+  expect(reads()).toBe(2);
+  expect([...configWrites(sky), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(sky.frames.length + cards.mandala.frames.length).toBe(0);
+});
+
 test('a planned restart never labels a verified returning card as another card', async ({ page, baseURL }, info) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
   test.setTimeout(95_000);
@@ -1856,13 +1886,48 @@ test('a planned restart never labels a verified returning card as another card',
     return () => { watcher.disconnect(); stop(); return { states, links }; };
   }, TREE_CARD);
   const requests = (path: string) => active.requests.slice(start).filter(r => r.path === path);
-  await page.getByTestId('pattern-tile-ocean').click();
-  await expect(chip).toHaveText('Save pending');
-  await expect.poll(() => requests('/api/config').length, { timeout: 16_000 }).toBe(1);
-  await expect.poll(() => requests('/api/projects/commit').length, { timeout: 38_000 }).toBe(1);
-  const observed = await history.evaluate(stop => stop());
-  await writeFile(info.outputPath('return-timeline.json'), JSON.stringify(observed, null, 2));
-  await expect(chip).toHaveText('On the card · Installed project');
+  const startedAt = Date.now();
+  const navigations: number[] = [];
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations.push(Date.now() - startedAt); });
+  // Requests rejected by the boot guard or lost in restart silence never
+  // reach the simulated store. Keep only the stage and HTTP result.
+  const projectReplies: Array<[number, string, number | 'no reply']> = [];
+  const recordReply = (request: Request, result: number | 'no reply') => {
+    const stage = /^\/api\/(?:exact\/v1\/)?projects\/([a-z-]+)$/.exec(new URL(request.url()).pathname)?.[1];
+    if (stage && request.method() !== 'OPTIONS') projectReplies.push([Date.now() - startedAt, stage, result]);
+  };
+  page.on('response', response => recordReply(response.request(), response.status()));
+  page.on('requestfailed', request => recordReply(request, 'no reply'));
+  let observed: { states: string[], links: string[] } | null = null;
+  try {
+    await page.getByTestId('pattern-tile-ocean').click();
+    await expect(chip).toHaveText('Save pending');
+    await expect.poll(() => requests('/api/config').length, { timeout: 16_000 }).toBe(1);
+    await expect.poll(() => requests('/api/projects/commit').length, { timeout: 38_000 }).toBe(1);
+    await expect(chip).toHaveText('On the card · Installed project');
+    // A commit request alone does not prove that the new layout could be read.
+    await expect.poll(() => page.evaluate(async () => {
+      const { readCardActionTrail } = await import('/src/lib/cardActionTrail.js');
+      const lastSave = readCardActionTrail().recent.filter(e => e.kind === 'save').at(-1);
+      return [lastSave?.step, lastSave?.layoutStage, lastSave?.layoutResult];
+    })).toEqual(['layout', 'readback', 'verified']);
+  } finally {
+    observed = await history.evaluate(stop => stop()).catch(() => null);
+    const saves = await page.evaluate(async () => {
+      const { readCardActionTrail } = await import('/src/lib/cardActionTrail.js');
+      return readCardActionTrail().recent.filter(e => e.kind === 'save')
+        .map(({ step, layoutStage, layoutResult }) => ({ step, layoutStage, layoutResult }));
+    }).catch(() => []);
+    const reads = active.requests.slice(start)
+      .filter(r => ['/api/status', '/api/config', '/api/reboot', '/api/firmware-info', '/api/owner/capability'].includes(r.path)
+        || r.path.startsWith('/api/projects/'))
+      .map(r => [r.at - startedAt, r.method, r.path]);
+    await writeFile(info.outputPath('return-timeline.json'), JSON.stringify({
+      ...observed, navigations, reads, saves, projectReplies, restarted: active.state.bootId !== previous,
+    }, null, 2));
+    if (!page.isClosed()) await page.screenshot({ path: info.outputPath('return-status.png'), timeout: 2_000 }).catch(() => {});
+  }
+  if (!observed) throw Error('The original editor did not survive the planned restart');
   expect(active.state.bootId).not.toBe(previous);
   expect(requests('/api/config')[0].exact).toEqual({ cardId: TREE_CARD, bootId: previous });
   const copy = requests('/api/projects/commit')[0];
@@ -1875,6 +1940,8 @@ test('a planned restart never labels a verified returning card as another card',
   expect(observed.links.filter(state => state.includes('wrong-card'))).toEqual([]);
 });
 
+// A project's edit counter starts over when it is opened again. On each
+// visit the library can finish one save before the card has its final look.
 test('two visits with the same edit number keep the last installed look online', async ({ page, baseURL }) => {
   if (physicalCardAllowed) throw Error('Practice cards only');
   test.setTimeout(145_000);
