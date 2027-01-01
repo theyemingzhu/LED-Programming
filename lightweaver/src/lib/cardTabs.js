@@ -50,6 +50,39 @@ export function withSearchHost(record, searchRows = []) {
   return { ...record, lookupHosts: [...(record.lookupHosts || []), row.host] };
 }
 
+// A bare artwork link or a name derived only from an ID is not a saved
+// destination. Compare the actual routes used as well as the assignment.
+export function startupTabKey(card, hosts) {
+  if (!cardNameFromId(card.id) || !card.projectId || card.noProject || card.incompatible
+    || !(card.fromAccount || card.lastSeenAt || card.exactWrites)
+    || !(card.address || card.host || card.hostname)) return '';
+  return JSON.stringify([card.id, card.projectId, hosts]);
+}
+
+// On a cold return the other cards can become reachable a little later
+// than the selected one. Only its first connection gets this opportunity.
+export function createCardTabStartup(returningId) {
+  let misses = new Set();
+  return {
+    begin(liveId) {
+      if (!returningId) return null;
+      const selected = returningId;
+      const prior = misses;
+      misses = new Set();
+      if (liveId) returningId = '';
+      if (liveId && liveId !== selected) return null;
+      return (card, hosts, noStatusReply) => {
+        if (!noStatusReply || card.id === selected) return false;
+        const key = startupTabKey(card, hosts);
+        if (!key) return false;
+        if (liveId) return prior.delete(key);
+        misses.add(key);
+        return false;
+      };
+    },
+  };
+}
+
 // A connected search issues many short requests to unknown addresses.
 // Finish the current batch before starting a tab's status deadline, and
 // hold the next batch until that read completes. Independent tab checks

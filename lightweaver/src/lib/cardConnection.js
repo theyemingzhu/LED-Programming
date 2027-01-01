@@ -375,8 +375,10 @@ export async function discoverCardStatus({
   // A live operation holds permission for one host. A background race to
   // the setup hotspot must not invalidate that permission on a slow reply.
   // Continue checking the actual route, including identity and boot.
-  const pinned = (live && activeLink.checkHoldUntil > Date.now())
-    || (pinLiveRoute && knownHost && (live || restartingDirectRoute(activeLink, expectedCard, preferredHost)));
+  // A scheduled save still owns its check while the planned restart clears
+  // readiness. A different card on a fallback address cannot answer for it.
+  const pinned = knownHost && (pinLiveRoute || activeLink?.checkHoldUntil > Date.now())
+    && (live || restartingDirectRoute(activeLink, expectedCard, preferredHost));
   const firstHost = pinned ? preferredHost : sessionPreferred || (live ? preferredHost : '');
   const preferredTierHosts = firstHost ? [firstHost] : cardSpecificHosts(expectedCard);
   const fallbackHosts = pinned ? [] : hosts.filter(host => !preferredTierHosts.includes(host));

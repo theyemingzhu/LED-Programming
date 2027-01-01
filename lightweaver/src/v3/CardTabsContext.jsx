@@ -7,6 +7,7 @@
 // pairs or writes, and it never raises the browser's permission question.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { currentCardSwitch, subscribeCardSwitch } from '../lib/cardSwitch.js';
+import { getCardLinkState } from '../lib/cardLink.js';
 import { noteCardConnection, noteSeenCard, selectCardController } from '../lib/cardController.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
@@ -19,9 +20,9 @@ import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, pickerCardFromStatus, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
-import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, createCardReadTurns, deriveCardTabs, editedCardId, linkedCardGroups, withSearchHost } from '../lib/cardTabs.js';
+import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, createCardReadTurns, createCardTabStartup, deriveCardTabs, editedCardId, linkedCardGroups, startupTabKey, switchTargetKey, withSearchHost } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
-import { readCardTab, pieceFromReads } from '../lib/placeSession.js';
+import { PLACE_TIMEOUT_MS, readCardTab, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
 
 export const CARD_LOOK_MS = 30000;
@@ -53,8 +54,18 @@ const tabAnswer = piece => ({
   ...(piece?.lookupAttempted && !piece.reachable && { failedLookup: piece }),
 });
 
-function useOtherCards(cards, liveId, searchRows) {
+function startupSource(id) {
+  const link = getCardLinkState();
+  if (currentCardSwitch() || link.state !== 'connected-direct' || link.card?.id !== id
+    || (link.expectedCard?.id && link.expectedCard.id !== id) || wifiJoinPending(link.readiness?.wifi)) return '';
+  const target = switchTargetKey(link);
+  return target && JSON.stringify([target, link.host, link.expectedCard?.pickerSelectionId]);
+}
+
+function useOtherCards(cards, liveId, searchRows, selectedId) {
   const turns = useMemo(createCardReadTurns, []);
+  const [startup] = useState(() => createCardTabStartup(liveId ? '' : selectedId));
+  const followUp = useRef(null);
   const [answers, setAnswers] = useState({});
   const [checking, setChecking] = useState(true);
   const latestAnswers = useRef({});
@@ -87,8 +98,12 @@ function useOtherCards(cards, liveId, searchRows) {
     const joined = { ...row, hostname: '', label: cardsRef.current.find(({ card }) => card.id === row.id)?.card.label || row.label };
     setAnswers(now => ({ ...now, [row.id]: { ...tabAnswer(piece), joined } }));
   }, []);
-  const look = useCallback(async () => {
+  const look = useCallback(async first => {
+    clearTimeout(followUp.current);
     const mine = ++round.current;
+    const missedTwice = startup.begin(liveRef.current);
+    const source = missedTwice && liveRef.current && startupSource(liveRef.current);
+    const late = [];
     const others = cardsRef.current.filter(({ card, hosts }) => card.id !== liveRef.current && hosts.length);
     if (!others.length || document.visibilityState === 'hidden'
       || (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted')) {
@@ -96,17 +111,32 @@ function useOtherCards(cards, liveId, searchRows) {
       return;
     }
     if (mine !== round.current) return;
-    await Promise.all(others.map(({ card, hosts }) => turns.check(async () => {
-      if (mine !== round.current || card.id === liveRef.current || document.visibilityState === 'hidden') return;
+    const check = ({ card, hosts }, retryKey) => turns.check(async () => {
+      const current = () => mine === round.current && card.id !== liveRef.current
+        && (!retryKey || (document.visibilityState === 'visible' && source === startupSource(liveRef.current)
+          && cardsRef.current.some(row => startupTabKey(row.card, row.hosts) === retryKey)));
+      if (!current() || document.visibilityState === 'hidden') return;
+      if (retryKey && !canPushDirectlyToCard() && (await localNetworkAnswer() !== 'granted' || !current())) return;
       const checkedAt = Date.now();
-      const { piece, status } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hosts } });
-      if (mine !== round.current || card.id === liveRef.current) return;
+      const { piece, status, noStatusReply } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hosts } });
+      if (!current()) return;
+      if (!retryKey && first === true && missedTwice?.(card, hosts, noStatusReply)) {
+        late.push({ card, hosts, key: startupTabKey(card, hosts) });
+      }
       const station = piece.reachable && piece.exact && piece.bootId ? pickerCardFromStatus(piece.host, status) : null;
       const poll = { checkedAt, bootId: piece.bootId, station, missed: !piece.reachable };
       setAnswers(now => applyCardTabPoll(now, card, { ...tabAnswer(piece), poll }));
-    })));
-    if (mine === round.current) setChecking(false);
-  }, [turns]);
+    });
+    await Promise.all(others.map(row => check(row)));
+    if (mine !== round.current) return;
+    setChecking(false);
+    // This is an observation only. Finish the first check (and any waiting
+    // press) normally and leave the regular half-minute interval in place.
+    if (source && late.length) followUp.current = setTimeout(() => {
+      if (mine !== round.current) return;
+      for (const row of late) void check(row, row.key);
+    }, PLACE_TIMEOUT_MS);
+  }, [startup, turns]);
   // Asked again when the list or the linked card changes: the card just left is
   // the one a person looks at next.
   const key = `${liveId}|${cards.map(card => `${card.id}@${hostsOf(withSearchHost(card, searchRows)).join(',')}`).join('|')}`;
@@ -114,7 +144,7 @@ function useOtherCards(cards, liveId, searchRows) {
   // event at first paint can cancel the new list's scheduled lookup.
   useLayoutEffect(() => {
     setChecking(true);
-    const first = setTimeout(look, 400);
+    const first = setTimeout(() => look(true), 400);
     let timer = setInterval(look, CARD_LOOK_MS);
     const onFront = () => {
       if (document.visibilityState !== 'visible') return;
@@ -126,7 +156,7 @@ function useOtherCards(cards, liveId, searchRows) {
       void look();
     };
     document.addEventListener('visibilitychange', onFront);
-    return () => { round.current += 1; clearTimeout(first); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
+    return () => { round.current += 1; clearTimeout(first); clearTimeout(followUp.current); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
   }, [key, look]);
   // The card Studio was linked to a moment ago has not gone anywhere.
   const before = useRef({ id: '', connected: false });
@@ -170,7 +200,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     // `names`, `version` and the link's id stand for changes in this browser's own storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, accountCards, artworks, liveId, connected, names, version]);
-  const { answers, checking, look, left, reportJoined, runSweepBatch } = useOtherCards(records, connected ? liveId : '', searchRows);
+  const { answers, checking, look, left, reportJoined, runSweepBatch } = useOtherCards(records, connected ? liveId : '', searchRows, liveId);
   // Carry the previous card's checked name into its tab before the first
   // paint after a switch. The next Wi-Fi answer replaces this observation.
   useLayoutEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);

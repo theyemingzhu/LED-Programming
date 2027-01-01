@@ -4,6 +4,7 @@ import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, fitCard
 import { describeFoundCard } from './cardMemory.js';
 import { numberCards } from './cardNumbers.js';
 import { cardElement, giveCardElements } from './cardElements.js';
+import { mergeAccountCards } from './cardPicker.js';
 import * as bar from './cardTabs.js';
 
 const A = 'lw-40402bad4f7c'; const B = 'lw-283e4e8fee68'; const C = 'lw-aabbccddeeff';
@@ -21,6 +22,51 @@ const cloudProjects = [
 ];
 const memory = { cloudProjects };
 const answer = (projectId, projectName = '') => ({ reachable: true, piece: { projectId, projectName } });
+
+test('only a known inactive card unanswered both before and just after startup gets one more look', () => {
+  const [account] = cardTabRecords(mergeAccountCards([], [{
+    cardId: B, address: '192.168.18.73', projectId: 'p-mandala', lastSeenAt: '2026-12-30T11:00:00Z',
+  }]), []);
+  const local = { id: C, host: 'lightweaver-eeff.local', projectId: 'p-lotus', exactWrites: true };
+  const first = bar.createCardTabStartup(A);
+  const pending = first.begin('');
+  assert.equal(pending(account, bar.cardTabHosts(account), true), false);
+  assert.equal(pending(local, bar.cardTabHosts(local), true), false);
+  const connected = first.begin(A);
+  assert.equal(connected(account, bar.cardTabHosts(account), true), true);
+  assert.equal(connected(account, bar.cardTabHosts(account), true), false, 'at most once for that card');
+  assert.equal(connected(local, bar.cardTabHosts(local), false), false, 'answered at reconnect');
+  assert.equal(first.begin(A), null, 'no repeat on the 30-second poll');
+  assert.equal(first.begin(''), null, 'no rearming after a later disconnect');
+
+  const another = bar.createCardTabStartup(A);
+  another.begin('')(local, bar.cardTabHosts(local), true);
+  assert.equal(another.begin(A)(local, bar.cardTabHosts(local), true), true);
+});
+
+test('startup checks exclude changed assignments and routes, links, and cards with only one miss', () => {
+  const row = { id: B, address: '192.168.18.73', projectId: 'p-mandala', fromAccount: true };
+  const eligible = (before, after, firstMiss = true) => {
+    const startup = bar.createCardTabStartup(A);
+    startup.begin('')(before, bar.cardTabHosts(before), firstMiss);
+    return startup.begin(A)(after, bar.cardTabHosts(after), true);
+  };
+  assert.equal(eligible(row, row, false), false);
+  for (const change of [{ id: C }, { projectId: 'p-lotus' }, { address: '192.168.18.74' },
+    { lookupHosts: ['lightweaver-ee68.local'] }]) {
+    assert.equal(eligible(row, { ...row, ...change }), false, JSON.stringify(change));
+  }
+  for (const change of [{ id: A }, { projectId: '' }, { fromAccount: false }, { noProject: true },
+    { incompatible: true }, { address: '', lookupHosts: ['lightweaver-ee68.local'] }]) {
+    const unknown = { ...row, ...change };
+    assert.equal(eligible(unknown, unknown), false, JSON.stringify(change));
+  }
+  const switched = bar.createCardTabStartup(A);
+  switched.begin('')(row, bar.cardTabHosts(row), true);
+  assert.equal(switched.begin(C), null);
+  assert.equal(switched.begin(A), null);
+  assert.equal(bar.createCardTabStartup('').begin(A), null);
+});
 
 test('a Guest reload never borrows another card’s project title or preview during the first check', () => {
   const project = { id: 'p-tree', name: 'Tree', layout: { strips: [{ pixelCount: 12 }] } };
