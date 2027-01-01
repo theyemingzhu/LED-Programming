@@ -482,6 +482,9 @@ jobs:
           node firmware/lightweaver-controller/tests/usb-wifi-provisioning.mjs
           node firmware/lightweaver-controller/tests/controller-lease.mjs
           node firmware/lightweaver-controller/tests/controller-http.mjs
+          node firmware/lightweaver-controller/tests/live-look-save.mjs
+          node firmware/lightweaver-controller/tests/stream-lease-frame.mjs
+          node firmware/lightweaver-controller/tests/look-with-clock.mjs
           node firmware/lightweaver-controller/tests/version-stamp-source.mjs
           node firmware/lightweaver-controller/tests/usb-wifi-change-storage.mjs
           node firmware/lightweaver-controller/tests/timeline-golden.mjs
