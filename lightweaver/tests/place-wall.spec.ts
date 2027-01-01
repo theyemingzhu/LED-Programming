@@ -124,6 +124,31 @@ for (const role of ['owner', 'worker'] as const) test('unpublished assigned artw
   expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
 });
 
+test('All shows the pressed look as pending until both cards confirm it', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const view = await openPanel(page);
+  const looks = view.getByTestId('wall-looks');
+  const ocean = looks.getByRole('button', { name: 'Ocean', exact: true });
+  const summary = view.getByTestId('place-control-summary');
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  const release = cards[1].holdNextReply('/api/control');
+  try {
+    await ocean.click();
+    await expect.poll(sent).toEqual([['ocean'], ['ocean']]);
+    await expect(ocean).toHaveAttribute('aria-busy', 'true', { timeout: 1_000 });
+    await expect(looks.locator('[aria-busy="true"]')).toHaveCount(1);
+    await expect(ocean).toHaveAttribute('aria-pressed', 'false');
+    await expect(ocean).toBeDisabled();
+    await expect(summary).not.toContainText('2 accepted · 2 verified');
+  } finally {
+    release();
+  }
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await expect(looks.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(ocean).toHaveAttribute('aria-pressed', 'true');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+});
+
 test('returning to All after a successful solo change shows status until the next group command', async ({ page }) => {
   const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
   const view = await openPanel(page);

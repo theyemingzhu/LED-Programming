@@ -58,14 +58,16 @@ ${dialect !== 'modern' ? '})();' : ''}`;
 
 /** One outstanding frame per owner. No execution fallback is permitted. */
 export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null,
-  animatedPreview = false, layoutPreview = false, openingStill = false } = {}) {
+  animatedPreview = false, layoutPreview = false, openingStill = false, getPreviewOwner = null } = {}) {
   if (dialect !== 'modern' && dialect !== 'mapper') throw new Error('Unsupported pattern dialect.');
   const workerSource = workerSourceFor(dialect);
   let frame = null, port = null, ready = null, pending = null;
   let disposed = false, serial = 0, sourcesKey = null, cancelStartup = null;
   let lastReplyShipped = false, openingSources = null;
+  let reusable = null, preparing = null;
 
   function teardown() {
+    reusable = null;
     port?.postMessage({ type: 'stop' });
     port?.close(); port = null;
     frame?.remove(); frame = null; ready = null; sourcesKey = null;
@@ -102,6 +104,8 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
           && data.pixels.buffer instanceof ArrayBuffer && data.pixels.byteOffset === 0
           && data.pixels.byteLength === data.pixels.buffer.byteLength) {
           lastReplyShipped = current.shipped;
+          reusable = current.owner && current.owner === getPreviewOwner() && frame?.isConnected
+            ? { sandbox: current.owner.sandbox, ids: current.ids } : null;
           pending = null; current.stopDeadline(); current.resolve(data.pixels);
         } else {
           fail(new Error(typeof data?.error === 'string' ? data.error.slice(0, 300) : 'Invalid pattern frame reply.'));
@@ -114,28 +118,45 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
   return {
     async render({ sources, samples, descriptors }) {
       if (disposed) throw new Error('Pattern service disposed.');
-      if (pending) throw new Error('Pattern frame already pending.');
+      if (preparing || pending) throw new Error('Pattern frame already pending.');
       const packet = packPatternFrameJob({ sources, samples }, { argumentCount: dialect === 'mapper' ? 12 : 21 });
       const key = JSON.stringify(packet.sources);
-      if (sourcesKey !== null && key !== sourcesKey) teardown();
       const labels = Array.isArray(descriptors) ? descriptors.map(pair => Array.isArray(pair) ? pair.slice() : null) : [];
       const currentBudget = () => frameBudget({ deadlineMs, warmed: lastReplyShipped, dialect,
         sources: packet.sources, descriptors: labels, animatedPreview, layoutPreview, openingStill });
-      await (ready || initialize(currentBudget()));
+      const request = { owner: animatedPreview && !layoutPreview && !openingStill && startupMs === 3000 ? getPreviewOwner?.() : null };
+      const fixed = budget => request.owner?.sandbox && budget.shipped && budget.sourceIds?.length === 1 && fixedPreviewFor(budget.sourceIds);
+      // The fixed opaque bootstrap can start another Worker over its private
+      // port. Never share the Worker, job or reply across different sources.
+      const changed = sourcesKey !== null && key !== sourcesKey;
+      const reuse = changed && reusable && reusable.sandbox === request.owner?.sandbox && frame?.isConnected
+        && fixedPreviewFor(reusable.ids) && fixed(currentBudget());
+      if (changed && !reuse) teardown();
+      if (!reuse) {
+        // Even an already resolved handshake yields to a same-turn submit.
+        preparing = request;
+        try { await (ready || initialize(currentBudget())); } finally { preparing = null; }
+      }
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');
       const budget = currentBudget();
-      if (sourcesKey === null) { port.postMessage({ type: 'start', runtime: workerSource }); sourcesKey = key; }
+      if (reuse || sourcesKey === null) { port.postMessage({ type: 'start', runtime: workerSource }); sourcesKey = key; }
       return new Promise((resolve, reject) => {
         const id = ++serial;
         const stopDeadline = startFrameDeadline(budget, fail,
           budget.waitMs > deadlineMs ? onWaiting : null, () => frame?.isConnected);
-        pending = { id, length: samples.length * 3, resolve, reject, stopDeadline, shipped: budget.shipped };
+        pending = { id, length: samples.length * 3, resolve, reject, stopDeadline, shipped: budget.shipped,
+          owner: fixed(budget) ? request.owner : null, ids: budget.sourceIds };
         // Bootstrap's fixed sample-count metadata stays compatible; all pixel
         // argument data travels as bounded buffers rather than nested arrays.
         port.postMessage({ type: 'render', job: { id, ...packet, samples: { length: packet.sampleCount } } },
           [packet.numbers.buffer, packet.tags.buffer, packet.sourceIndices.buffer]);
       });
+    },
+    forgetSandbox() {
+      reusable = null;
+      if (preparing) preparing.owner = null;
+      if (pending) pending.owner = null;
     },
     canDeferOpening() {
       // A valid reply may arrive under Timeline. Require the same attached,
@@ -144,7 +165,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
         && frame?.isConnected && fixedPreviewFor(openingSources));
     },
     retirePreview() {
-      if (!animatedPreview || disposed || pending || cancelStartup || !lastReplyShipped || !frame?.isConnected) return false;
+      if (!animatedPreview || disposed || preparing || pending || cancelStartup || !lastReplyShipped || !frame?.isConnected) return false;
       lastReplyShipped = false;
       teardown();
       return true;

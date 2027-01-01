@@ -11,6 +11,7 @@ import { studioWindowId } from './studioStreamIdentity.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
 import { beginCardSwitch } from './cardSwitch.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { reconcileCardProjectFingerprint } from './cardProjectResolver.js';
 
 const FP_A = 'a'.repeat(32);
 const FP_B = 'b'.repeat(32);
@@ -19,7 +20,7 @@ const lotusCard = { projectId: 'lotus', projectName: 'Gallery Lotus', projectFin
 
 // Exercise the actual passive hook effect with a controllable clock, not the
 // explicit pickup or save paths. The JSX providers are not loaded by Node.
-function passivePickup(t, { misses = 1, writing = false, visibility = {}, initial, checked } = {}) {
+function passivePickup(t, { misses = 1, writing = false, visibility = {}, initial, checked, comparison } = {}) {
   const document = Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' }, visibility);
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
@@ -32,8 +33,13 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {}, initia
   const cardLink = initial || { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', readiness, operationGeneration: 7 };
   const EMPTY_CARD_BACKUP = Symbol();
   const requested = [], results = [];
+  const compiled = [];
+  const variants = () => { compiled.push('build'); return [FP_A, FP_B]; };
   let selected = cardLink, timer, cleanup, dependencies;
   const deps = {
+    useMemo: build => build(), projectId: comparison?.id, projectLifecycle: comparison,
+    switchingCard: false, serializeProject: () => ({}), studioFingerprintsForCard: variants, readStudioFingerprints: null,
+    studioFingerprintForCard: () => variants()[1], reconcileCardProjectFingerprint,
     whenPickupVisible: start => whenPickupVisible(start, document),
     cardLink, readiness, cardId, installedId: readiness.projectId, connected: true, backupRead: null, EMPTY_CARD_BACKUP,
     getCardLinkState: () => selected, isCardLinkConnected: link => Boolean(link?.card), installedProjectIdFromCardStatus,
@@ -56,15 +62,16 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {}, initia
   const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
   const hook = new Function(...Object.keys(deps),
     source.slice(source.indexOf('function nameForCardStrips('), source.indexOf('export function useCardProjectLink('))
-    + source.slice(source.indexOf('  const bootKey ='), source.indexOf('  // Never merge')));
-  const render = link => {
+    + source.slice(source.indexOf('  const openFingerprint'), source.indexOf('  // Never merge'))
+    + 'return { openFingerprint, draftMoved };');
+  const render = (link, switchingCard = false) => {
     selected = link;
-    Object.assign(deps, { cardLink: link, readiness: link.readiness, installedId: link.readiness.projectId });
-    hook(...Object.values(deps));
+    Object.assign(deps, { cardLink: link, readiness: link.readiness, installedId: link.readiness.projectId, switchingCard });
+    return hook(...Object.values(deps));
   };
   render(cardLink);
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  return { requested, results, cardId, flush, cleanup: () => cleanup?.(), initialWriter, document, render,
+  return { requested, results, cardId, flush, cleanup: () => cleanup?.(), initialWriter, document, render, compiled,
     stored: () => deps.backupRead,
     activate: async () => {
       Object.assign(document, { hidden: false, visibilityState: 'visible', prerendering: false });
@@ -76,6 +83,24 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {}, initia
     tick: async () => { const callback = timer; timer = null; callback?.(); await flush(); },
   };
 }
+
+test('switching skips hidden comparisons and builds both fingerprint variants once when ready', t => {
+  const cardId = 'lw-123456789abc';
+  const initial = { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', operationGeneration: 7,
+    readiness: { cardId, bootId: 'first', projectId: 'tree', projectFingerprint: FP_B } };
+  const comparison = { id: 'tree', installation: { cardId, projectFingerprint: FP_B, studioFingerprint: FP_A } };
+  const { render, compiled, cleanup } = passivePickup(t, { initial, comparison, visibility: { hidden: true } });
+  t.after(cleanup);
+  compiled.length = 0;
+  render(initial, true);
+  assert.equal(compiled.length, 0, 'the card and editor are still switching');
+  assert.deepEqual(render(initial), { openFingerprint: FP_B, draftMoved: false });
+  assert.equal(compiled.length, 1, 'same snapshot supplies both comparisons');
+  comparison.installation.studioFingerprint = 'c'.repeat(32);
+  assert.equal(render(initial).draftMoved, true);
+  comparison.installation.cardId = 'other';
+  assert.equal(render(initial).draftMoved, null);
+});
 
 function streamReports(t) {
   const host = 'practice.local', card = { id: 'lw-123456789abc' };

@@ -23,7 +23,7 @@ import { checkingFirstLights } from '../lib/firstInstallState.js';
 import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
-import { tilePiece } from '../lib/carvedTile.js';
+import { createTilePieceSelector, createTileYield } from '../lib/carvedTile.js';
 import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
@@ -114,7 +114,8 @@ import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
 import { getCardLinkState, isCardLinkUserDisconnected, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportDirectCardStatus } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
-import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { reconcileCardProjectFingerprint } from '../lib/cardProjectResolver.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { runtimePackageForCardOperation } from '../lib/testStrip.js';
@@ -137,7 +138,7 @@ import {
   createCardActionState,
 } from '../lib/cardAction.js';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
-import { createProjectPreviewStrip } from '../lib/previewVisuals.js';
+import { createProjectPreviewStrip, previewTouchSegments } from '../lib/previewVisuals.js';
 import { shownTwins, withTwinSegments } from '../lib/stripTwins.js';
 import {
   buildPatternPreviewSegments,
@@ -632,6 +633,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       projectRevision,
       projectLifecycle,
       readProjectLifecycle,
+      readStudioFingerprints,
       layoutHasLights,
       strips,
       layoutLayers: layers,
@@ -844,10 +846,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // rendering choice, not two sets of artwork. Remembered per browser
     // because it is a preference about how you read the bank, not a property
     // of the project.
-    const pieceOnTiles = useMemo(
-      () => tilePiece(projectPreviewStrip?.pts, { offIndexes: projectPreviewStrip?.offIndexes, twins: projectPreviewStrip?.twins }),
-      [projectPreviewStrip],
-    );
+    const tilePiece = useMemo(createTilePieceSelector, []);
+    const waitForPicture = useMemo(() => createTileYield(() => compAction.current), []);
+    const pieceOnTiles = useMemo(() => tilePiece(projectPreviewStrip), [tilePiece, projectPreviewStrip]);
     const hasPlacedLights = Boolean(pieceOnTiles);
     // The large picture: the piece as carved wood, or its single lights.
     const [stageView, setStageView] = useState(readStageView);
@@ -986,11 +987,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setRestartPick(null);
     }, []);
 
+    // Reuse only the structural comparison. The current record, card and
+    // authorization are checked separately, including after a fresh reply.
+    const studioFingerprints = readStudioFingerprints?.(serializeProject, cardLink, projectLifecycle)
+      ?? studioFingerprintsForCard(serializeProject(), cardLink);
+    const installedStructure = structurallyInstalledRecord(projectLifecycle, studioFingerprints);
+    const studioProjectFingerprint = installedStructure?.projectFingerprint
+      || reconcileCardProjectFingerprint(studioFingerprints, cardLink?.readiness?.projectFingerprint);
     const patternAuthorizationBinding = useMemo(() => {
       const readiness = cardLink?.readiness || {};
       const card = cardLink?.card || {};
-      const studioFingerprints = studioFingerprintsForCard(serializeProject(), cardLink);
-      const studioStructureFingerprint = studioFingerprintForCard(serializeProject(), cardLink, readiness.projectFingerprint);
       return {
         cardId: readiness.cardId || card.id || card.cardId || '',
         firmwareVersion: readiness.firmwareVersion || card.firmwareVersion || '',
@@ -1007,11 +1013,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // permanently. The record only stands in while the project structure it
         // named is unchanged (see `structurallyInstalledRecord`), so a rewire
         // falls straight back to the computed fingerprint and the grant lapses.
-        studioProjectFingerprint: structurallyInstalledRecord(projectLifecycle, studioFingerprints)
-          ?.projectFingerprint || studioStructureFingerprint,
+        studioProjectFingerprint,
         projectGeneration: projectLifecycle.generation,
       };
-    }, [cardLink?.card, cardLink?.readiness, cardLink?.validatedBootId, projectId, projectLifecycle, serializeProject]);
+    }, [cardLink?.card, cardLink?.readiness, cardLink?.validatedBootId, projectId, projectLifecycle.generation, studioProjectFingerprint]);
     const lastExactPatternAuthorizationBindingRef = useRef(null);
     const exactAuthorizationExpiresAt = currentCardProjectAuthorizationExpiresAt(patternAuthorizationBinding);
     if (exactAuthorizationExpiresAt > 0) {
@@ -1092,10 +1097,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // can support a derived authorization: either the structure it named is
     // unchanged (a card-adopted project, whose fingerprints legitimately
     // differ), or nothing at all has been edited since the install.
-    const installationRecord = structurallyInstalledRecord(
-      projectLifecycle,
-      studioFingerprintsForCard(serializeProject(), cardLink),
-    ) || currentInstallation(projectLifecycle);
+    const installationRecord = installedStructure || currentInstallation(projectLifecycle);
     const authorizationEvidenceRef = useRef(null);
     authorizationEvidenceRef.current = { cardEvidence: liveCardEvidence, installation: installationRecord };
 
@@ -1263,14 +1265,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       ? [projectId, projectLifecycle.generation, placeCardId, placeBootId, cardHost, placeGeneration].join('|') : '';
     const appliedInPlace = placeScope && placeLook?.scope === placeScope ? placeLook : null;
     const previewRestoreLook = playingAfterPlaceLook(cardLink?.readiness, appliedInPlace);
-    useEffect(() => {
-      if (!active || !previewRestoreReady || !cardHost) return undefined;
+    // The first tap awaits capturing. Set that promise before paint, but
+    // never start a capture between selecting a card and opening its editor.
+    React.useLayoutEffect(() => {
+      if (!active || switchingCard || cardSwitchPending({ generation: projectLifecycle.generation }, readProjectLifecycle?.())
+        || !previewRestoreReady || !cardHost) return undefined;
       const state = previewRestoreRef.current;
       if (state.dirty) return undefined;
       let current = true;
       state.captured = null;
       state.capturing = Promise.resolve(state.returning).then(() => {
-        if (!current || state.dirty) return null;
+        if (!current || state.dirty || cardSwitchPending()) return null;
         // An idle read must not declare a just-opening card page closed.
         if (cardLink?.transport === 'bridge' && !(hasCardBridge() && getCardBridgeState()?.verified)) return null;
         return captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined });
@@ -1278,7 +1283,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         if (current && !state.dirty) state.captured = captured;
       });
       return () => { current = false; };
-    }, [active, previewRestoreReady, cardHost, cardLink?.transport, cardLink?.bridgeLifecycle, previewRestoreLook]);
+    }, [active, switchingCard, projectLifecycle.generation, readProjectLifecycle, placeCardId, placeBootId,
+      previewRestoreReady, cardHost, cardLink?.transport, cardLink?.bridgeLifecycle, previewRestoreLook]);
     const releaseTriedLook = useCallback(() => {
       const state = previewRestoreRef.current;
       if (!state.dirty) return;
@@ -1696,19 +1702,21 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       [compId, patternPreviewSegments, shownArrangements, compPreviewOptions],
     );
     // The open comp has a swatch that reacts: Listen shows, and the preview hears it.
-    const visiblePatternPreviewSegments = comp
-      ? comp
-      : previewMode === 'piece'
+    const visiblePatternPreviewSegments = useMemo(() => comp || (previewMode === 'piece'
       ? patternPreviewSegments
-      : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+      : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId)),
+    [comp, previewMode, patternPreviewSegments, lastPreviewTargetId]);
     // Keep an opening view stable through connection checks. A new selected
     // document, card or comp must not inherit the previous canvas or error.
     const previewKey = projectId ? stockPreviewKey(visiblePatternPreviewSegments, [projectId, projectLifecycle.generation,
       placeCardId || cardTabs?.edited?.id || cardLink?.expectedCard?.id, compId, openColumnId]) : null;
     const opening = useMemo(() => active && !switchingCard && previewKey ? {} : null,
       [active, switchingCard, previewKey, projectLifecycle.editedRevision, previewRetry]);
+    // The sandbox can outlive a look, but never a different piece, session or retry.
+    const sandbox = useMemo(() => active && !switchingCard && previewKey ? {} : null,
+      [active, switchingCard, connected, previewKey, placeBootId, placeGeneration, cardHost, control.generation, previewRetry]);
     // A late sample belongs to one screen, look and live connection only.
-    const previewOwner = useMemo(() => ({ opening }), [opening, active, connected, switchingCard, projectId,
+    const previewOwner = useMemo(() => ({ opening, sandbox }), [opening, sandbox, active, connected, switchingCard, projectId,
       projectLifecycle.generation, projectLifecycle.editedRevision, placeCardId, placeBootId,
       placeGeneration, cardHost, control.generation, compId, arrangements, draftLooks, previewMode,
       lastPreviewTargetId, previewRetry]);
@@ -1722,13 +1730,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // Layout) is heard too, not only an open comp.
     const sectionsReact = segmentsReactToSound(visiblePatternPreviewSegments);
     const compReacts = (Boolean(compId) && groupingReactsToSound(arrangements, compId)) || sectionsReact;
-    const patternPreviewViewBox = fitPreviewViewBox(withTwinSegments(visiblePatternPreviewSegments, twins), viewBox);
+    const touchSegments = useMemo(() => previewTouchSegments(visiblePatternPreviewSegments, twins), [visiblePatternPreviewSegments, twins]);
+    const patternPreviewViewBox = useMemo(() => fitPreviewViewBox(touchSegments, viewBox), [touchSegments, viewBox]);
     const lookArtSegments = useMemo(() => withTwinSegments(patternPreviewSegments, twins), [patternPreviewSegments, twins]);
-    const touchSegments = useMemo(() => withTwinSegments(visiblePatternPreviewSegments, twins).map(segment => {
-      // The other side of a mirrored strip answers for the strip it copies.
-      const twin = visiblePatternPreviewSegments.includes(segment) ? null : twins.find(strip => segment.id.startsWith(`${strip.id}:`));
-      return twin ? { ...segment, pixels: segment.pixels.map(pixel => ({ ...pixel, stripId: twin.twinOf })) } : segment;
-    }), [visiblePatternPreviewSegments, twins]);
     // A temporary test covers the whole card. Leave the ordinary renderer
     // and compFrame independent so its draft is ready when the test ends.
     const shiftPicture = active && !switchingCard && !cardBlackedOut && control.busy && colorOrderOpen
@@ -5292,7 +5296,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           compactRibbon={previewMode === 'strip'}
                           carved={stageView === 'wood'}
                           dimmedStripIds={dimmedPreviewSegmentIds}
-                          hidden={{}}
                           symmetry={layoutSymmetry}
                           sidesMirrored={sidesMirrored}
                           viewBox={patternPreviewViewBox}
@@ -5316,7 +5319,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           reactToSound={Boolean(comp) || sectionsReact}
                           onPreviewError={reportCompPreview}
                           onFrame={comp && active && connected && !switchingCard
-                            ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
+                            ? pixels => {
+                              compFrame.current = { segments: visiblePatternPreviewSegments, pixels };
+                              if (compAction.current?.awaitingFrame) getLightsDirector().patternFrameReady(compAction.current, source);
+                            } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         /></PieceTouch>
                       ) : (
@@ -5695,7 +5701,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <div className="pmcard-led" data-led-mode={ledMode}
                              onMouseEnter={() => setHoverTileId(p.id)} onMouseLeave={() => setHoverTileId(id => (id === p.id ? '' : id))}>
                           {ledMode === 'shape'
-                            ? <PatternShapeTile patternId={p.id} palette={p.pal} piece={pieceOnTiles} live={p.id === playingId || p.id === hoverTileId} fallback={<LedRow pal={p.pal} n={11} mode="gradient" />} />
+                            ? <PatternShapeTile patternId={p.id} palette={p.pal} piece={pieceOnTiles} live={p.id === playingId || p.id === hoverTileId}
+                                waitForPicture={waitForPicture} fallback={<LedRow pal={p.pal} n={11} mode="gradient" />} />
                             : <LedRow pal={p.pal} n={11} mode={ledMode} />}
                         </div>
                         <div className="pmcard-row">

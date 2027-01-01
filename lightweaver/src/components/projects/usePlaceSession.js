@@ -101,7 +101,7 @@ export function usePlaceSession({
   const setSentence = (text, spread = null, required = false, controls) => setFeedback({ choice, text, spread, required, controls });
   // Stay in sync with the controller rows even when their disclosure is closed.
   useSyncExternalStore(subscribeCardControllers, controllerListVersion, controllerListVersion);
-  const { report, sentence, spread } = placeFeedback(choice, feedback, outcome);
+  const { report, sentence, spread, pendingLook } = placeFeedback(choice, feedback, outcome);
   const [searching, setSearching] = useState(false);
   // Where a search found each piece while this panel has been open: cardId to hosts.
   const foundRef = useRef({});
@@ -380,10 +380,14 @@ export function usePlaceSession({
     }
     return { ...permissions, reservation, actionId };
   };
+  // A press can be shown immediately, but it isn't evidence of playback.
+  const startPress = action => {
+    setSending(true);
+    setFeedback({ choice, pendingLook: action.kind === 'look' ? action.name : undefined });
+  };
   const sendAll = async (action, { wall = false, subset } = {}) => {
     if (sending || searching || !piecesRef.current) return;
-    setSending(true);
-    setSentence('');
+    startPress(action);
     setOutcome(null);
     const list = together(piecesRef.current);
     const actionId = beginGroupLook(action);
@@ -413,8 +417,7 @@ export function usePlaceSession({
   // One piece alone. The others are not told anything.
   const sendOne = async (piece, action) => {
     if (sending || searching || !piece?.reachable) return;
-    setSending(true);
-    setSentence('');
+    startPress(action);
     const permissions = round();
     const before = generation.current;
     const onLateReceipt = original => {
@@ -609,7 +612,7 @@ export function usePlaceSession({
   const hush = () => { if (pieces?.some(piece => piece.reachable)) setSentence(''); };
 
   return {
-    hush, acceptedRef, members,
+    hush, acceptedRef, members, pendingLook: sending ? pendingLook : undefined,
     controllerActions: { onControl, required: feedback?.choice === choice && feedback.required ? feedback : null },
     runAvailable: report?.retry,
     controlSummary: groupControlSummary(report, reachable, sending || searching),

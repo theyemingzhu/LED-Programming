@@ -126,7 +126,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
-    controlSummary, controllerActions, runAvailable, lastChoice,
+    controlSummary, controllerActions, runAvailable, lastChoice, pendingLook,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
     arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush, putBack,
   } = usePlaceResume(usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, ...session }),
@@ -143,7 +143,8 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const offLine = all && !partial ? (own.length ? 'The linked pieces are off' : 'Every piece is off')
     : `${forWhom} ${heard.length === 1 ? 'is' : 'are'} off`;
   // A chosen piece that was found needs no list; one that was not keeps its line and its link.
-  const wallPieces = pieces?.filter(piece => linkedIds.includes(piece.artworkId)) || [];
+  // Scope and controller updates alone shouldn't repaint the LED canvases.
+  const wallPieces = useMemo(() => pieces?.filter(piece => linkedIds.includes(piece.artworkId)) || [], [pieces, linkedIds]);
   const ownPieces = pieces?.filter(piece => !linkedIds.includes(piece.artworkId)) || [];
   const rows = nobody || all || !canChoose ? wallPieces : wallPieces.filter(piece => piece === chosen && !piece.reachable);
   const closeLinking = () => { setLinking(false); hush(); requestAnimationFrame(() => linkRef.current?.focus()); };
@@ -194,7 +195,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           {heard.length > 0 && (
             <>
               <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
-                label={all ? undefined : `Looks of ${forWhom}`} onPick={send} /></Suspense>
+                label={all ? undefined : `Looks of ${forWhom}`} pendingLook={pendingLook} onPick={send} /></Suspense>
               <div className="place-controls" data-testid="place-controls">
                 <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
                   aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} title="Brightness" disabled={sending} style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }}

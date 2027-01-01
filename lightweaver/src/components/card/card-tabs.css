@@ -2,7 +2,7 @@
    red belong to the dot; the edited tab is the bright brown one with a pencil. */
 .ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
 .ct-opening { margin: auto; padding: var(--space-6); max-width: min(90vw, 34rem); background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; overflow-wrap: anywhere; }
-.ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 70%, transparent); backdrop-filter: blur(5px); }
+.ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 84%, transparent); }
 .ct-slot { flex: 0 1 var(--ct-slot-width); min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
 .ct-slot .ct-tab, .ct-slot .ct-main { flex: 1 1 auto; }
 .ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
@@ -15,6 +15,7 @@
 .ct-tab:hover, .ct-tab.is-open { border-color: var(--border); color: var(--text-hi); }
 .ct-tab.is-edited { background: var(--card-tab-fill); border-color: var(--card-tab-line); color: var(--card-tab-ink); }
 .ct-main { min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 5px; padding: 0 calc(var(--space-3) / 2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
+.ct-main:active:not(:disabled) { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--text-hi) 55%, transparent); }
 .ct-main:focus-visible, .ct-add:focus-visible, .ct-more:focus-visible, .ct-update:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; border-radius: var(--r-sm); }
 .ct-arrow { flex: none; align-self: stretch; display: grid; place-items: center; width: var(--tag-h); margin-inline-start: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer; }
 .ct-arrow:hover, .ct-tab.is-open .ct-arrow { color: var(--text-hi); }

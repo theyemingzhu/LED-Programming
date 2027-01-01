@@ -1067,6 +1067,7 @@ export function createCardFrameStream({
   let latest = null;
   let latestTag;
   let latestDirty = false;
+  let pendingPress = false, lastAttemptAt = null;
   let deferredRepeat = false;
   let inflightPromise = null;
   let sendGeneration = 0;
@@ -1155,6 +1156,7 @@ export function createCardFrameStream({
     latest = null;
     latestTag = null;
     latestDirty = false;
+    pendingPress = false;
     deferredRepeat = false;
     recent = null;
   }
@@ -1227,13 +1229,28 @@ export function createCardFrameStream({
     emitHealth();
   }
 
-  async function pump() {
+  // A newly painted Pattern choice can use an open send slot immediately.
+  // Keep the original clock for ordinary frames and failed connections.
+  function sendPendingPress() {
+    if (!pendingPress || !active || inflightPromise || consecutiveFailures) return;
+    if (latestTag?.press?.awaitingReply !== true) return;
+    const period = Math.round(1000 / frameFps);
+    if (lastAttemptAt !== null && now() - lastAttemptAt < period) return;
+    void pump(true);
+  }
+
+  async function pump(immediate = false) {
     if (!active || inflightPromise || !canSendFrame()) return;
     const idleTooLong = latest && (now() - lastSentAt) >= keepaliveMs;
     if (!latestDirty && !deferredRepeat && !idleTooLong) return;
     const frame = latest;
     const frameTag = latestTag;
     if (frameTag?.valid && !frameTag.valid()) return;
+    pendingPress = false;
+    if (immediate) {
+      clearIntervalImpl(timer);
+      timer = setIntervalImpl(pump, Math.round(1000 / frameFps));
+    }
     latestDirty = false;
     const generation = sendGeneration;
     const isCurrent = () => active
@@ -1271,6 +1288,7 @@ export function createCardFrameStream({
           note?.('link-not-warm');
           return false;
         } : undefined;
+        lastAttemptAt = sentAt;
         const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder, newerFrame });
         // A newer same-host stream may claim ownership while this send is in
         // flight. Its acknowledgement must not revive or mark this stream
@@ -1314,6 +1332,7 @@ export function createCardFrameStream({
       await send;
     } finally {
       if (inflightPromise === send) inflightPromise = null;
+      sendPendingPress();
     }
   }
 
@@ -1338,12 +1357,17 @@ export function createCardFrameStream({
     if (latestDirty) droppedFrames += 1; // previous frame never made the wire
     // The caller may be waiting on a particular picture. Its tag travels with
     // that picture even if the next one arrives before this reply.
+    if (frameTag?.press !== latestTag?.press) {
+      pendingPress = Boolean(frameTag?.press && frameTag.screen === 'pattern' && frameTag.level === 'screen'
+        && frameTag.following && frameTag.valid && physicalOrder && wire.kind === 'http');
+    }
     latestTag = frameTag;
     const profile = typeof getColorProfile === 'function' ? getColorProfile() : colorProfile;
     latest = profile
       ? pixels.map(pixel => applyPatternLabPreviewCalibrationToHex(pixel, profile))
       : pixels.slice();
     latestDirty = true;
+    sendPendingPress();
     return true;
   }
 

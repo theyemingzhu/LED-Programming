@@ -226,6 +226,7 @@ export function placeFeedback(choice, feedback, outcome) {
   const changed = summary?.historical && message?.controls === report.controls;
   return {
     report: summary?.historical ? { ...report, summary, retry: null } : report,
+    ...(message?.pendingLook && { pendingLook: message.pendingLook }),
     sentence: changed ? 'Control changed. Check who has control before playing again.' : message?.text || '',
     spread: changed ? null : message?.spread ?? null,
   };
@@ -505,6 +506,10 @@ export async function checkControlReply(response, piece, body, liveChoice) {
   return ack;
 }
 
+// Prioritize the press and its safety checks over passive discovery and previews.
+const readForControl = (fetchImpl, piece, timeoutMs) => readJson(fetchImpl,
+  cardHostToUrl(piece.host) + '/api/status', { redirect: 'error', priority: 'high' }, timeoutMs);
+
 async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sent, onLateReceipt }) {
   let request;
   if (piece.exact) {
@@ -512,7 +517,7 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   } else {
     // A card that cannot check for itself: read who it is right now, and send
     // only if it is still the same card on the same boot.
-    const now = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/status`, {}, timeoutMs);
+    const now = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/status`, { priority: 'high' }, timeoutMs);
     if (text(now?.cardId) !== piece.cardId) throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
     if (piece.bootId && text(now?.bootId) !== piece.bootId) throw Object.assign(new Error('restarted'), { reason: 'card-restarted' });
     if (wifiJoinPending(now?.wifi)) throw Object.assign(new Error('joining Wi-Fi'), { reason: 'wifi-pending' });
@@ -532,7 +537,7 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
     const init = withControllerHeaders(request.init, proof);
     end = proof?.holdCommand?.({ groupClock: body.clockMs !== undefined });
     sent();
-    const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
+    const response = await fetchImpl(request.url, { ...init, priority: 'high', signal: controller.signal });
     const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
     if (!onLateReceipt || !reservation.lateReceiptAllowed?.(piece, body, ack)) reservation.verify(piece);
     return { ack, proof };
@@ -567,7 +572,7 @@ export async function reservePlace(pieces, options = {}) {
       if ((liveChoice || piece.reportsStreaming) && status.streaming !== false) return 'unconfirmed';
     },
     read: async piece => {
-      const status = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
+      const status = await readForControl(fetchImpl, piece, timeoutMs);
       if (liveChoice && !sameLiveProject(piece, status, liveChoice)) {
         throw Object.assign(new Error('Check the group again.'), { reason: 'preview-changed' });
       }
@@ -590,7 +595,6 @@ export async function sendToAll(pieces, action, {
   withLook = null, editorFollowing,
   allowPartial = false, guardControllers = false, signal, assignment, current, reservation: held, excluded, onLateReceipt,
 } = {}) {
-  const read = piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
   const reservation = held || await reservePlace(pieces, {
     ready: piece => Boolean(controlBody(piece, action)), timeoutMs, fetchImpl, allowPartial, guardControllers, signal, assignment, current, excluded,
     liveChoice: action?.livePatternId ? action : null, withLook, editorFollowing,
@@ -608,7 +612,12 @@ export async function sendToAll(pieces, action, {
     const body = controlBody(piece, action);
     if (!body) return { status: 'skipped' };
     const mark = (step, code) => {
-      if (actionId) noteCardAction(actionId, step, { ...actionTarget(piece), transport: 'direct', patternId: body.patternId, code });
+      if (!actionId) return;
+      const details = { ...actionTarget(piece), transport: 'direct', patternId: body.patternId, code };
+      // Keep the original target. Start the other requests in this round
+      // before serializing diagnostics, still ahead of any reply handling.
+      if (step === 'sent') queueMicrotask(() => noteCardAction(actionId, step, details));
+      else noteCardAction(actionId, step, details);
     };
     // Only exact writes bind the boot and require the card to report the
     // applied pattern. Notify the open editor as each card confirms its own
@@ -627,7 +636,7 @@ export async function sendToAll(pieces, action, {
       || piece.reportsStreaming || piece.capabilities?.studioStreamPriority || piece.firmwareBuild >= 3500));
     const checkPlayback = async () => {
       try {
-        const fresh = await read(piece);
+        const fresh = await readForControl(fetchImpl, piece, timeoutMs);
         const proof = receipt?.proof || reservation.verify(piece);
         if (action?.livePatternId && !sameLiveProject(piece, fresh, action)) return 'unknown';
         return roomReadback(piece, body, fresh, proof, checkOutput);

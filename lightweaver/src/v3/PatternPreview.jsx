@@ -23,6 +23,7 @@ import {
   activeLedCoreAlpha,
   activeLedCoronaAlpha,
   restingLedColor,
+  visiblePreviewStrips,
 } from '../lib/previewVisuals.js';
 import { carvedGeometry, drawCarvedPiece } from '../lib/carvedPiece.js';
 import { DEMO_STRIPS, PALETTE_DEFAULT } from '../data.js';
@@ -418,7 +419,7 @@ export function PatternPreview({
   strips: propStrips, viewBox: propViewBox, svgText,
   masterSpeed = 1, masterBrightness = 1, masterSaturation = 1, masterHueShift = 0,
   gammaEnabled = false, gammaValue = 2.2,
-  hidden = {},
+  hidden,
   compiledFn = null, onTick = null, onFrame = null, onPreviewError = null, overlayGrouping = null,
   previewOwner = null, previewRetry = 0,
   blendPatternId = null, blendAmount = 0, blendCompiledFn = null, blendType = 'crossfade',
@@ -568,7 +569,7 @@ export function PatternPreview({
   const vb = useMemo(() => parseViewBox(svgViewBox), [svgViewBox]);
 
   const visibleStrips = useMemo(
-    () => activeStrips.filter(s => !hidden[s.id]),
+    () => visiblePreviewStrips(activeStrips, hidden),
     [activeStrips, hidden],
   );
 
@@ -656,9 +657,10 @@ export function PatternPreview({
     let alive = true, busy = false, failedGeneration = null;
     const recovery = createPreviewRecovery();
     let delayed = false, requested = 0, visibility = 0;
-    const visibilityChanged = () => { visibility++; };
+    const visibilityChanged = () => { visibility++; service.forgetSandbox(); };
     document.addEventListener('visibilitychange', visibilityChanged);
-    const service = createPatternFrameService({ animatedPreview: Boolean(previewOwner), onWaiting: () => {
+    const service = createPatternFrameService({ animatedPreview: Boolean(previewOwner),
+      getPreviewOwner: () => document.hidden ? null : propsRef.current.previewOwner, onWaiting: () => {
       if (!alive || requested !== generationRef.current) return;
       delayed = true;
       setWaiting(true);
