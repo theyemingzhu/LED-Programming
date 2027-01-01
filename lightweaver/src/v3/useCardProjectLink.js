@@ -129,8 +129,11 @@ export function useCardProjectLink() {
       if (!current(link) || deferPassiveLayoutRead(link)) return;
       // A passive layout check asks for its own permission. Let the writer
       // finish on this card first, without spending any read attempts.
+      // putPiece releases the switch after publishing the automatic install
+      // route, before its writer can mount and claim the controller.
+      const replacing = link.readiness?.capabilities?.controllerLease && window.location.hash === LOAD_VERSION_ROUTE;
       const writers = getCardWriteLeaseRegistry();
-      if (writers.holds(cardId) || writers.readOwner(cardId)) return retry(tries);
+      if (replacing || writers.holds(cardId) || writers.readOwner(cardId)) return retry(tries);
       readCardBackupResult(link).then(found => {
         if (!current(getCardLinkState())) return;
         if (found === EMPTY_CARD_BACKUP) { setBackupRead({ key: bootKey, backup: null }); return; }

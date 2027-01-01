@@ -649,6 +649,8 @@ test('a project swap defers passive permission from switch release through the i
   finish();
   await p.flush();
   assert.deepEqual(p.requested, [], 'no unfenced read may race the arriving controller claim');
+  await p.tick();
+  assert.deepEqual(p.requested, [], 'a slow handoff still waits');
   const writer = p.hold();
   assert.equal(writer.ok, true);
   p.location.hash = '#screen=pattern';
@@ -657,6 +659,20 @@ test('a project swap defers passive permission from switch release through the i
   writer.release();
   await p.tick();
   assert.deepEqual(p.requested, [[cardId, true]]);
+});
+
+test('the replacement handoff leaves ordinary switches and pre-lease cards readable', async t => {
+  for (const lease of [true, false]) {
+    const initial = streamReports(t)('', '', { patch: { capabilities: lease ? { controllerLease: 1 } : {} } });
+    const finish = beginCardSwitch(initial.card.id, 'Neon');
+    t.after(finish);
+    const p = passivePickup(t, { initial, misses: 0 });
+    if (!lease) p.location.hash = LOAD_VERSION_ROUTE;
+    finish();
+    await p.flush();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+    p.cleanup();
+  }
 });
 
 test('a passive layout retry pauses while hidden and cannot follow a switch or closed view', async t => {
