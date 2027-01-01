@@ -7,7 +7,7 @@ import { getCardController, observeCardController } from './cardController.js';
 import { getSharedCardLink } from './cardLink.js';
 import { editorLeads, prepareEditorSave } from './editorControl.js';
 import { cardActionReducer, createCardActionState } from './cardAction.js';
-import { CARD_READ_RETRY, cardConfigRequiresWiringTest, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
+import { CARD_READ_RETRY, CardPushError, cardConfigRequiresWiringTest, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
 import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
 import { reverifyInstallation } from './projectLifecycle.js';
 import { cardChangedSinceSeen } from './patternGate.js';
@@ -47,6 +47,7 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   let latestLifecycle = projectLifecycle;
   const captures = [];
   const remembered = [];
+  let pendingNote = null;
   const deps = {
     ...keep, patternStorageTarget,
     beginEditorSave, storedByCard, finishCardAction, noteCardAction,
@@ -68,7 +69,7 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
       && marker.generation === latestLifecycle.generation && Number.isSafeInteger(marker?.revision)
       && marker.revision === latestLifecycle.editedRevision,
     draftLooks: {}, board: {}, standaloneController: {}, serializeProject: noop,
-    preparePatternSave: () => ({ prepared: { runtimePackage: evidence.target || {}, config: {} } }), runtimePackageForCardOperation: value => value,
+    preparePatternSave: () => ({ prepared: { runtimePackage: evidence.target || {}, config: { projectRevision: 0, projectFingerprint: 'cd'.repeat(32) } } }), runtimePackageForCardOperation: value => value,
     setHandoffUrl: noop, setStatusKind: value => { tone = value; }, setSavingLayoutCopy: noop,
     setStatus: value => { message = value; if (value) notices.push({ tone, message }); },
     window: { location: { hash: '#screen=pattern' } },
@@ -87,7 +88,9 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
     },
     assertCardDeploymentPreflightIdentity: noop,
     cardConfigRequiresWiringTest, cardReadingRef: { current: live }, allowLookRemovalRef: {},
-    newSaveAttemptId: () => 'attempt', pendingDraftFingerprint: noop, writePendingCardSave: noop,
+    newSaveAttemptId: () => 'attempt', pendingDraftFingerprint: noop,
+    writePendingCardSave: receipt => { pendingNote = receipt; return true; },
+    clearPendingCardSave: ({ pending }) => { assert.equal(pending, pendingNote); pendingNote = null; return true; },
     pushConfigToCard: async (_, { canApply }) => {
       sends++;
       if (evidence.change === 'before-dispatch') latestLifecycle = { ...projectLifecycle, editedRevision: 1 };
@@ -95,6 +98,7 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
         throw Object.assign(new Error('superseded'), { reason: 'project-changed', delivery: 'not-sent' });
       }
       writes++;
+      if (evidence.failure) throw evidence.failure;
       throw Object.assign(new Error('mock stopped'), { status: 409 });
     },
     dispatchCardSave: action => { cardSave = cardActionReducer(cardSave, action); },
@@ -115,8 +119,30 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   assert.deepEqual(remembered, []);
   const slotDeps = { ...deps, savePreviewToCard: save, cardSave, keepsItself: cardSave.status !== 'failed' };
   const props = new Function(...Object.keys(slotDeps), code + '\nreturn render().props;')(...Object.values(slotDeps));
-  return { reads, sends, writes, message, cardSave, props, notices, route: deps.window.location.hash };
+  return { reads, sends, writes, message, cardSave, props, notices, pendingNote, route: deps.window.location.hash };
 }
+
+for (const [status, message] of [
+  [0, 'The card reports this look, but the save receipt was incomplete. Check the card before saving again.'],
+  [503, 'Studio could not confirm this save. Check the card before saving again.'],
+]) test(`Patterns preserves an unconfirmed live save after ${status || 'a lost reply'}`, async () => {
+  const failure = new CardPushError('live-look-unconfirmed', message, null, status);
+  const result = await interruptedSave('ready', status === 503, { failure });
+  assert.equal(result.writes, 1);
+  assert.equal(result.message, message);
+  assert.equal(result.pendingNote?.attemptId, 'attempt');
+  assert.equal(result.pendingNote?.projectFingerprint, 'cd'.repeat(32));
+  assert.equal(result.props.onPiece, false);
+  assert.equal(result.props.children.props.onCard, false);
+});
+
+test('Patterns retires the pending note after a definitive card refusal', async () => {
+  const failure = new CardPushError('http', 'The card refused this change.', null, 409);
+  const result = await interruptedSave('ready', false, { failure });
+  assert.equal(result.writes, 1);
+  assert.equal(result.pendingNote, null);
+  assert.equal(result.message, failure.message);
+});
 
 test('Patterns cannot confirm a failed save with the previous installation after all reads time out', async () => {
   const { reads, writes, message, props } = await interruptedSave('silent');

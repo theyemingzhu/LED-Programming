@@ -3734,6 +3734,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       } catch (error) {
         finishCardAction(saveAction, 'failed', { code: 'unconfirmed' });
         dispatchCardSave({ type: 'fail', error: error?.message });
+        // Even a 503 can leave the negotiated look on the card. Keep the
+        // pending receipt for an independent check of this exact draft.
+        if (error?.reason === 'live-look-unconfirmed') {
+          setStatusKind('err');
+          setStatus(error.message);
+          return;
+        }
         // The card answered and said no, or nothing was sent: the save did not
         // land, so there is nothing to recognise later.
         if (Number(error?.status) >= 400 || error?.delivery === 'not-sent' || error?.delivery === 'rejected'
