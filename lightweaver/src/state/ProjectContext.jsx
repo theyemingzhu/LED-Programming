@@ -73,6 +73,7 @@ import {
 import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabilities, cardWiringLimits } from '../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
+import { useStudioFingerprintReader } from '../hooks/useStudioFingerprints.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { matchingPickupRecords } from '../lib/cardPickup.js';
 import { confirmCardStudioDraft, writeCardStudioDraft } from '../lib/cardStudioDraft.js';
@@ -1202,6 +1203,14 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     portRoles,
   ]);
 
+  const snapshotCurrent = useCallback((link, generation, revision) =>
+    link === getCardLinkState() && !projectSnapshotContributorsRef.current.size
+      && generation === projectLifecycleRef.current.generation
+      && revision === projectLifecycleRef.current.editedRevision, []);
+  const readStudioFingerprints = useStudioFingerprintReader(
+    serializeProject, autosaveEnabled ? cardLinkForCompile : null, projectLifecycle, snapshotCurrent,
+  );
+
   // Commit the edited revision with the render that changed the document.
   // Otherwise pagehide can see a newer lifecycle ref than the exit handler
   // and correctly reject the stale handler before its replacement exists.
@@ -1246,7 +1255,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     // computed when such a survived record actually needs proving.
     writeProjectLifecycleRecord(lifecycleRecordFromState(
       projectLifecycle,
-      () => studioFingerprintsForCard(serializeProject()),
+      () => readStudioFingerprints?.(serializeProject, getCardLinkState(), projectLifecycle)
+        ?? studioFingerprintsForCard(serializeProject()),
     ));
   }, [autosaveEnabled, cardDraft, projectLifecycle, serializeProject]);
 
@@ -1649,6 +1659,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       commitProjectStateWithoutEdit,
       markCardLookConfirmed,
       registerProjectSnapshotContributor,
+      readStudioFingerprints,
       newProject,
       lastSaved,
       autosaveStatus,

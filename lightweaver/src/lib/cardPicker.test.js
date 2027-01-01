@@ -1314,6 +1314,57 @@ test('returning to a card with a verified empty layout head rejects a new or mis
   assert.equal(picker.matchesPickerProject(status(cardB), { projectId: expectedProject.projectId }), true);
 });
 
+test('a live tab overlaps one destination GET with stop but cannot pair or activate until release', async t => {
+  storageFixture(t);
+  globalThis.window.dispatchEvent = () => true;
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const next = status(cardB, { capabilities, projectHead: 'h', projectFingerprint: 'fp', projectRevision: 3 });
+  const first = await selectPickerCard({ id: cardA, host: hostA }, {
+    connect: true, fetchImpl: routeStatuses({ [hostA]: status(cardA, { capabilities }) }, []),
+  });
+  assert.ok(first.connected);
+  const outgoing = getActiveCardTransportAuthority(hostA);
+  assert.ok(outgoing);
+  for (const scenario of ['cancel', 'lost owner', 'new selection', 'busy', 'changed boot', 'changed head', 'success']) {
+    const requests = [];
+    const controller = new AbortController();
+    let drain;
+    const stopped = new Promise(resolve => { drain = resolve; });
+    let current = true;
+    const reply = scenario === 'changed boot' ? { ...next, bootId: 'new' }
+      : scenario === 'changed head' ? { ...next, projectHead: 'other' } : next;
+    const old = readPersistedCardIdentity();
+    const choosing = selectPickerCard({ id: cardB, host: hostB }, {
+      connect: true, keepProject: true, explicitReconnect: true, signal: controller.signal,
+      expectedProject: next, liveSwitch: { stopped, current: () => current },
+      fetchImpl: routeStatuses({ [hostB]: reply }, requests),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.map(({ url, init }) => [url, init.method, init.redirect]),
+      [[`http://${hostB}/api/status`, 'GET', 'error']]);
+    assert.equal(readPersistedCardIdentity().id, cardA, 'early reply cannot pair the new card');
+    assert.equal(link.getState().card.id, cardA);
+    assert.equal(getActiveCardTransportAuthority(hostA), outgoing);
+    if (scenario === 'cancel') controller.abort();
+    if (scenario === 'lost owner') current = false;
+    if (scenario === 'new selection') persistCardIdentity({ id: cardC, address: hostC });
+    const end = scenario === 'busy' && beginStudioHardwareOperation('save-project');
+    drain();
+    const result = await choosing.finally(() => { if (end) end(); });
+    assert.equal(requests.length, 1);
+    assert.equal(result.ok, scenario === 'success', scenario);
+    if (scenario === 'new selection') {
+      assert.equal(readPersistedCardIdentity().id, cardC);
+      persistCardIdentity(old);
+    }
+    const expected = scenario === 'success' ? cardB : cardA;
+    assert.equal(readPersistedCardIdentity().id, expected);
+    assert.equal(link.getState().card.id, expected);
+  }
+});
+
 test('an exact selection cannot replace a newer active pairing after a late response', async t => {
   storageFixture(t);
   persistCardIdentity({ id: cardA, address: hostA });

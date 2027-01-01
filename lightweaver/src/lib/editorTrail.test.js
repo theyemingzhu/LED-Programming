@@ -421,7 +421,8 @@ test('a native tile has one click number until its verified reply, and an obsole
   const cardLink = { card: { id: 'lw-111111111111' }, transport: 'direct',
     readiness: { cardId: 'lw-111111111111', bootId: 'boot-3', projectId: 'work', projectRevision: 3 } };
   const noop = () => {};
-  let send, resolve;
+  let send, resolve, finishCapture;
+  const capturing = new Promise(done => { finishCapture = done; });
   const deps = {
     ...trail, ...editor, cardLink, useCallback: fn => fn, document: { hidden: false }, cardHost: '127.0.0.10',
     placeCardId: cardLink.card.id, projectId: 'work', getCardLinkState: () => cardLink, selectedTarget: { id: 'all' },
@@ -433,7 +434,7 @@ test('a native tile has one click number until its verified reply, and an obsole
     livePreviewSeq: { current: 0 }, patternAccessRef: { current: 'ready' }, setPreviewChecks: noop, setPreviewFailure: noop,
     dispatchPreviewAction: noop, markCardLookConfirmed: noop, setTimeout: fn => { send = fn; }, clearTimeout: noop,
     getActiveCardTransportAuthority: () => null, resumeEditor: noop, editorPaused: () => false,
-    REAL_PATTERN_BY_ID: new Map(), previewReplyTimeout: () => 100, previewRestoreRef: { current: { dirty: true } },
+    REAL_PATTERN_BY_ID: new Map(), previewReplyTimeout: () => 100, previewRestoreRef: { current: { dirty: false, capturing } },
     projectAuthorizationRef: { current: null }, retryWhileTransient: task => task(),
     pushLivePreviewToCard: () => new Promise(done => { resolve = done; }), noteControllerScreen: noop,
     lastCardPlayingRef: {}, setStatusKind: noop, setStatus: noop,
@@ -443,6 +444,11 @@ test('a native tile has one click number until its verified reply, and an obsole
     click({ patternId }, deps.selectedTarget);
     await Promise.resolve();
     const pending = send();
+    if (patternId === 'ocean') {
+      await new Promise(done => setImmediate(done));
+      assert.equal(resolve, undefined, 'the first press waits for the selected card’s own look');
+      finishCapture();
+    }
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(recent().at(-1)?.kind, 'pattern');

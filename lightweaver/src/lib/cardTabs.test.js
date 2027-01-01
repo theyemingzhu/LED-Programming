@@ -23,6 +23,50 @@ const cloudProjects = [
 const memory = { cloudProjects };
 const answer = (projectId, projectName = '') => ({ reachable: true, piece: { projectId, projectName } });
 
+test('an early press starts the same scheduled first check once, even if the card is unavailable', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const source = { card: { id: A }, validatedBootId: 'boot', readiness: { cardId: A, bootId: 'boot', projectId: 'tree' } };
+  const record = { id: B, projectId: 'mandala', address: '192.168.0.2' };
+  const tab = deriveCardTabs({ records: [record], checking: true })[0];
+  const press = bar.waitForCardTab(tab, source, 0);
+  assert.ok(press);
+  const reads = [];
+  const first = bar.scheduleFirstCardLook(first => reads.push(first));
+  t.mock.timers.tick(40);
+  assert.deepEqual(reads, []);
+  first.advance(press, tab, source, true, 40);
+  assert.deepEqual(reads, [true]);
+  first.advance(press, tab, source, true, 41);
+  t.mock.timers.tick(400);
+  const unavailable = deriveCardTabs({ records: [record], answers: { [B]: { reachable: false } } })[0];
+  assert.equal(bar.checkedCardTab(press, unavailable, source, 440), 'menu');
+  first.advance(press, unavailable, source, true, 440);
+  assert.deepEqual(reads, [true]);
+});
+
+test('a canceled, hidden, expired, replaced or changed press cannot advance the ordinary first check', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const source = { card: { id: A }, validatedBootId: 'boot', readiness: { cardId: A, bootId: 'boot', projectId: 'tree' } };
+  const record = { id: B, projectId: 'mandala', address: '192.168.0.2' };
+  const tab = deriveCardTabs({ records: [record], checking: true })[0];
+  const press = bar.waitForCardTab(tab, source, 0);
+  const reads = [];
+  const old = bar.scheduleFirstCardLook(() => reads.push('old'));
+  old.cancel();
+  old.advance(press, tab, source, true, 1);
+  const next = bar.scheduleFirstCardLook(() => reads.push('new'));
+  next.advance(null, tab, source, true, 1);
+  next.advance(press, tab, source, false, 2);
+  next.advance(press, { ...tab, id: C }, source, true, 3);
+  next.advance(press, tab, { ...source, operationGeneration: 7 }, true, 5);
+  next.advance(press, tab, source, true, press.until);
+  t.mock.timers.tick(399);
+  assert.deepEqual(reads, []);
+  t.mock.timers.tick(1);
+  next.advance(press, tab, source, true, 401);
+  assert.deepEqual(reads, ['new']);
+});
+
 test('only a known inactive card unanswered both before and just after startup gets one more look', () => {
   const [account] = cardTabRecords(mergeAccountCards([], [{
     cardId: B, address: '192.168.18.73', projectId: 'p-mandala', lastSeenAt: '2026-12-30T11:00:00Z',

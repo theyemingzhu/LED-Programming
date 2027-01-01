@@ -2,11 +2,11 @@
 // piece on it, put another saved piece on it, or start a new piece for it.
 // Opening a piece and starting a new one never write to the card. Only putPiece
 // does, and only behind a press that names what is replaced with what.
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
-import { useCardTabs } from './CardTabsContext.jsx';
+import { CARD_LOOK_MS, useCardTabs } from './CardTabsContext.jsx';
 import { EMPTY_CARD_BACKUP, readInstalledBackup, guardStarterPickup, useOpenCardProject } from './CardPickup.jsx';
 import { LOAD_VERSION_ROUTE } from '../lib/artworkSend.js';
 import { cardIdAtHand, disconnectCardLink, getCardLinkState, isCardLinkConnected, projectAfterLayoutBackup } from '../lib/cardLink.js';
@@ -15,6 +15,9 @@ import { canFollowPickerCopy } from '../lib/cardPickup.js';
 import { departingTabPickup } from '../lib/cardTabRecovery.js';
 import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
+import { switchTargetKey } from '../lib/cardTabs.js';
+import { canControlCard, cardControlGeneration } from '../lib/cardController.js';
+import { getFrameEvidence, getLightsDirector } from '../lib/lightsDirector.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { interruptedStatusRead, probeCardTransport, probeKnownStation } from '../lib/cardTransport.js';
@@ -42,7 +45,7 @@ const OPEN_PROBLEM = 'The card is connected, but its piece did not open. Nothing
 const CHANGED_TARGET = { ok: false, message: 'The project on this card changed. Find the card again before replacing it.' };
 
 /** Moves Studio's one link to this card. Nothing opens and nothing is written. */
-export async function linkToCard(card, { signal, expectedProject } = {}) {
+export async function linkToCard(card, { signal, expectedProject, liveSwitch } = {}) {
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   const live = getCardLinkState();
   if (isCardLinkConnected(live) && live.card?.id === card.id) {
@@ -51,7 +54,7 @@ export async function linkToCard(card, { signal, expectedProject } = {}) {
   }
   // keepProject: what to open is the person's choice here, so the automatic
   // pick-up of the card's piece stands back.
-  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true, signal, expectedProject });
+  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true, signal, expectedProject, liveSwitch });
   if (signal?.aborted || result.reason === 'cancelled') return { ok: false, reason: 'cancelled' };
   if (result.reason === 'card-project-mismatch') return CHANGED_TARGET;
   if (!result.connected) return { ok: false, reason: result.reason, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
@@ -125,10 +128,41 @@ function returnTarget(link, allowEmptyHead = false) {
   return { id, host: link.host, expectedProject: { projectId, bootId, projectRevision, projectFingerprint, projectHead } };
 }
 
+// Only a deliberate warm tab press can overlap the outgoing stream stop.
+// The poll pins the destination. It never replaces the press's own GET.
+function liveTabGuard(before, card, tab) {
+  const next = tab.answer;
+  const age = Date.now() - tab.poll.checkedAt;
+  const id = before.card.id;
+  if (before.state !== 'connected-direct' || before.transport !== 'direct' || before.missedPings
+    || id === card.id || before.host === card.host || card.wifiChoice
+    || !(age >= 0 && age < CARD_LOOK_MS) || !next?.exact || !next.bootId || next.bootId !== tab.poll.bootId
+    || next.cardId !== card.id || next.host !== card.host || !next.projectId || !next.projectFingerprint
+    || !Number.isSafeInteger(next.projectRevision) || !next.projectHead) return null;
+  const frame = getFrameEvidence(id);
+  if (frame?.level !== 'screen' || !['pattern', 'layout'].includes(frame.screen)
+    || frame.bootId !== before.validatedBootId || frame.projectId !== before.readiness.projectId
+    || !getLightsDirector().isFollowing(id) || !canControlCard(before)) return null;
+  const key = switchTargetKey(before);
+  if (!key) return null;
+  const { host, transport } = before;
+  const generation = cardControlGeneration(id);
+  const destination = cardControlGeneration(card.id);
+  const started = performance.now();
+  return () => {
+    const live = getCardLinkState();
+    // Include the stop in the ordinary four-second direct read window.
+    const elapsed = performance.now() - started;
+    return elapsed >= 0 && elapsed < 4000 && !live.missedPings && live.host === host && live.transport === transport
+      && switchTargetKey(live) === key && generation === cardControlGeneration(id)
+      && destination === cardControlGeneration(card.id) && canControlCard(live);
+  };
+}
+
 // A picker selection is only half of a switch. Keep the old controls away
 // from the new link until the matching design has actually opened.
 export async function openOnCard(card, open, { signal, label = 'Opening the piece…', preserveFailureMessage = false,
-  allowBlank = false, readBlank = false, allowEmptySourceHead = false, expectedProject } = {}) {
+  allowBlank = false, readBlank = false, allowEmptySourceHead = false, expectedProject, tab } = {}) {
   const cancelled = { ok: false, reason: 'cancelled' };
   if (signal?.aborted) return cancelled;
   const finish = beginCardSwitch(card.id, label);
@@ -140,7 +174,9 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
   // Installation and writes always keep their normal selection checks.
   const reuseBlank = readBlank && before.cardBlank === true && cardIdAtHand(before) === card.id;
   try {
-    await suspendLights('card-switch');
+    const guard = previous && tab?.poll && liveTabGuard(before, card, tab);
+    const stopped = suspendLights('card-switch');
+    if (!guard) await stopped;
     const copying = before.card?.id === card.id && pendingLayoutBackup(before);
     if (copying) {
       await copying.catch(() => null);
@@ -150,7 +186,11 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
         || !matchesPickerProject(current.readiness, projectAfterLayoutBackup(current, before.readiness))) return CHANGED_TARGET;
     }
     if (reuseBlank && signal?.aborted) return cancelled;
-    const linked = reuseBlank ? { ok: true } : await linkToCard(card, { signal, expectedProject });
+    // A busy or invalid choice may return even before the probe. Keep the
+    // switch locked until the outgoing stream has settled in that case too.
+    const linked = reuseBlank ? { ok: true } : guard
+      ? await linkToCard(card, { signal, expectedProject: tab.answer, liveSwitch: { stopped, current: guard } }).finally(() => stopped)
+      : await linkToCard(card, { signal, expectedProject });
     if (linked.reason === 'wifi-pending') return linked;
     const selected = getCardLinkState();
     // An empty card cannot play yet, but it can receive its first design.
@@ -267,7 +307,7 @@ export function usePickerConnection() {
 }
 
 export function useFoundCard() {
-  const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
+  const { serializeProject, projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
   const cloud = useOptionalCloudLibrary();
   const cardActions = useCardActions();
   const cards = useCardTabs();
@@ -276,10 +316,11 @@ export function useFoundCard() {
   const cloudProjects = cloud?.activeProjects;
   const artworks = cloud?.artworks;
   const accountCards = cloud?.cards;
+  const recent = cloud?.recentBrowserProjects;
   const memory = useMemo(() => ({
     cloudProjects: cloudProjects || [], artworks: artworks || [], accountCards: accountCards || [],
-    browserRecords: listProjectLibraryRecords(),
-  }), [cloudProjects, artworks, accountCards]);
+    browserRecords: recent || listProjectLibraryRecords(),
+  }), [cloudProjects, artworks, accountCards, recent]);
   const memoryRef = useRef(memory);
   memoryRef.current = memory;
   const mounted = useRef(true);
@@ -328,13 +369,15 @@ export function useFoundCard() {
     };
   }, [cardActions, starter]);
 
-  const tabPickups = useRef(new Map());
+  const readTabRecords = cloud?.readRecentBrowserProjects || listProjectLibraryRecords;
+  // Never carry a departing tab's selection across a change of session.
+  const tabPickups = useMemo(() => ({ records: readTabRecords, prior: new Map() }), [readTabRecords]);
   const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
     const previous = preferInstalled && getCardLinkState();
     const from = previous && lifecycle();
     const leaving = previous && !cloud?.activeRemoteProject
-      && departingTabPickup(previous, project, from, listProjectLibraryRecords);
+      && departingTabPickup(previous, project, from, tabPickups.records);
     // Find and the tab poll independently. Pin the project the person
     // pressed in Find, including its revision, before changing the link.
     const expectedProject = foundProject && card.projectId ? card : undefined;
@@ -347,18 +390,18 @@ export function useFoundCard() {
       const report = value => { if (value?.message) message = value.message; };
       const current = lifecycle();
       const unedited = leaving && from.generation === current.generation && from.editedRevision === current.editedRevision;
-      const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.current.get(card.id);
+      const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.prior.get(card.id);
       const checkEditor = guardSwitchedEditor(selected, readProjectLifecycle);
-      const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior });
+      const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior, readTabRecords: tabPickups.records });
       if (result?.ok) checkEditor();
       if (result?.ok && previous?.card?.id) {
-        tabPickups.current.delete(previous.card.id);
-        if (unedited) tabPickups.current.set(previous.card.id, leaving);
+        tabPickups.prior.delete(previous.card.id);
+        if (unedited) tabPickups.prior.set(previous.card.id, leaving);
       }
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
-    }, { expectedProject, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
+    }, { expectedProject, tab: preferInstalled && !foundProject ? tab : null, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cards, openCardProject, starter, project, cloud?.activeRemoteProject]);
+  }, [cards, openCardProject, starter, project, cloud?.activeRemoteProject, tabPickups]);
 
   // Choosing a replacement moves the same link as opening a card. Keep both
   // the switch lock and rollback until the backup, save and read have finished.
@@ -380,19 +423,52 @@ export function useFoundCard() {
     }, { label: 'Checking the card and saving the open design…', preserveFailureMessage: true, allowBlank: true, expectedProject });
   }, [keepPieceOnCard, readProjectLifecycle, saveOpenWork]);
 
+  // Choose another commits the lifecycle before React renders the new editor.
+  // Keep the switch locked until the install route can see that exact document.
+  const rendered = useRef(null);
+  const waiting = useRef(null);
+  useLayoutEffect(() => {
+    rendered.current = { id: project.id, generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+    waiting.current?.();
+  }, [project.id, projectLifecycle]);
+  useLayoutEffect(() => () => {
+    rendered.current = null;
+    waiting.current?.();
+  }, []);
+
   const putPiece = useCallback((card, item, options) => prepare(card, options, async (check, canApply) => {
     if (item.source === 'open' && item.id !== project.id) return CHANGED_TARGET;
     if (item.source !== 'open') {
+      const target = getCardLinkState();
       const expected = item.raw?.embeddedProjectId;
       const verifyBeforeApply = remote => (!expected || remote?.document?.id === expected) && check.verifyTarget();
       const opened = await cardActions?.openPieceItem?.(item, { canApply, verifyBeforeApply });
       if (opened?.reason === 'card-project-mismatch') return CHANGED_TARGET;
       if (!opened?.ok) return { ...opened, ok: false, message: 'That piece did not open. Nothing was changed on the card.' };
-      if (!check.current()) return { ...CHANGED_TARGET, replacementCommitted: true };
+      const id = item.source === 'online' ? opened.project?.document?.id : opened.project?.id;
+      const { marker } = opened;
+      const route = window.location.hash;
+      const current = () => {
+        const live = getCardLinkState();
+        return rendered.current && isProjectLifecycleMarkerCurrent(marker) && check.current()
+          && window.location.hash === route && live.host === target.host && live.transport === target.transport
+          && live.operationGeneration === target.operationGeneration && live.disconnectGeneration === target.disconnectGeneration;
+      };
+      if (current() && rendered.current.generation < marker.generation) {
+        await new Promise(resolve => {
+          waiting.current = () => {
+            if (current() && rendered.current.generation < marker.generation) return;
+            waiting.current = null;
+            resolve();
+          };
+        });
+      }
+      if (!current() || !id || rendered.current.id !== id || rendered.current.generation !== marker.generation
+        || rendered.current.revision !== marker.revision) return { ...CHANGED_TARGET, replacementCommitted: true };
     }
     window.location.hash = LOAD_VERSION_ROUTE;
     return { ok: true };
-  }), [cardActions, prepare, project.id]);
+  }), [cardActions, prepare, project.id, isProjectLifecycleMarkerCurrent]);
 
   const newPiece = useCallback((card, options) => prepare(card, options, async (check, canApply) => {
     const started = await cardActions?.startNewPiece?.({ canApply });

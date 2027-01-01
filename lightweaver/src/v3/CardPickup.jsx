@@ -116,7 +116,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false, prior, readLayout = readInstalledBackup } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false, prior, readTabRecords, readLayout = readInstalledBackup } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -214,7 +214,7 @@ export function useOpenCardProject() {
       return { ok: true };
     };
     const returning = prior && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy && !cloudId && !rebuild
-      ? returningTabPickup(getCardLinkState, prior, listProjectLibraryRecords) : null;
+      ? returningTabPickup(getCardLinkState, prior, readTabRecords || listProjectLibraryRecords) : null;
     // The card's offline layout copy: strips and wiring, no artwork.
     const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
@@ -230,7 +230,7 @@ export function useOpenCardProject() {
         return { ok: false, reason: 'card-project-mismatch' };
       }
       const recovery = returning || (!tabCurrent && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
-        ? await verifiedTabRecovery({ link: selected, backup: found, records: listProjectLibraryRecords,
+        ? await verifiedTabRecovery({ link: selected, backup: found, records: readTabRecords || listProjectLibraryRecords,
           inspect: cardActions.adoptCardProject, current }) : null);
       const canApply = () => current() && (!recovery || recovery.unchanged());
       if (!canApply()) return { ok: false, reason: 'card-project-mismatch' };
@@ -245,7 +245,7 @@ export function useOpenCardProject() {
       }
       if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget({ offlineLayout: true })) return { ok: false, reason: 'card-project-mismatch' };
       const { cardBinding, ...layout } = found.project;
-      const replacement = await replaceProject(recovery?.project || (asCopy
+      const replacement = await replaceProject(recovery ? structuredClone(recovery.project) : (asCopy
         ? {
           ...found.project,
           id: createProjectId(),

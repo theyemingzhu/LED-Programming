@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLightsDirector, LIGHTS_LEVEL, lightsHeld } from './lightsDirector.js';
+import { createLeanLightsSession } from './lightsDirectorSession.js';
+import { createCardFrameStream } from './cardFrameStream.js';
 import { suspendLights } from './lightsHold.js';
 import { beginCompAction } from './editorTrail.js';
 import { clearCardActionTrail, createFrameCountSnapshot, frameCountDelta, readCardActionTrail, startPreviewCounts } from './cardActionTrail.js';
@@ -276,6 +278,130 @@ test('one press records just the first accepted frame for that exact comp and ca
   assert.equal(events().at(-1).code, 'preview-only');
   assert.deepEqual(readCardActionTrail().frozen, []);
   claim.release();
+  await director.whenSettled();
+});
+
+// Exercise both 18 fps clocks together. The card has the sole outstanding
+// frame until the test acknowledges it, even if another edit has painted.
+function patternClock(validate = () => true) {
+  const clock = makeClock();
+  const sends = [];
+  let reply, press, pixels, segments;
+  const transport = {
+    kind: 'http',
+    sendFrame(frame) {
+      sends.push([clock.now(), frame[0]]);
+      return new Promise(resolve => { reply = resolve; });
+    },
+    sendCancel: async () => ({ ok: true }),
+  };
+  const director = createLightsDirector({ ...clock,
+    createSession: options => createLeanLightsSession({ ...options, ...clock, authority: null,
+      createStream: settings => createCardFrameStream({ ...settings, ...clock, transport, ownershipCoordinator: null }),
+    }),
+  });
+  director.setFrontScreen('pattern');
+  const claim = director.claim({ ...editorClaim, screen: 'pattern', id: 'art', controllerGeneration: 1,
+    validate,
+    getFrame() {
+      const frame = pixels?.slice();
+      press?.tag(frame, segments);
+      return frame;
+    },
+  });
+  const choose = (id, hex) => {
+    press?.finish('cancelled', 'superseded');
+    press = beginCompAction(editorTarget, editorTarget.projectId, id, segments, false);
+    segments = [{ sourcePatternId: id }];
+    pixels = [hex];
+    claim.setSource(id);
+    const selected = press;
+    return () => director.patternFrameReady(selected, id);
+  };
+  return { director, clock, choose, sends, claim, cancel: () => press.finish('cancelled', 'superseded'),
+    acknowledge: async () => { reply({ ok: true }); await settleMicrotasks(); } };
+}
+
+test('a ready Pattern press starts on the first eligible send slot, without waiting one extra frame', async () => {
+  const { director, clock, choose, sends, acknowledge, claim } = patternClock();
+  choose('ocean', '#001122');
+  await director.whenSettled();
+  assert.deepEqual(sends, [[0, '#001122']]);
+  assert.equal(director.frameEvidence('c1'), null);
+  await acknowledge();
+  assert.equal(director.frameEvidence('c1').source, 'ocean');
+  await clock.advance(10);
+  choose('fire', '#ff3300')();
+  await clock.advance(45);
+  assert.equal(sends.length, 1, 'keep the configured frame rate');
+  await clock.advance(1);
+  assert.deepEqual(sends[1], [56, '#ff3300']);
+  await acknowledge();
+  claim.release({ immediate: true });
+  await director.whenSettled();
+});
+
+test('a live Pattern press wakes an idle stream, coalesces behind one send and cannot credit an older reply', async () => {
+  const { director, clock, choose, sends, acknowledge, claim } = patternClock();
+  await director.whenSettled();
+  await clock.advance(8);
+  choose('ocean', '#001122')();
+  assert.deepEqual(sends, [[8, '#001122']]);
+  await clock.advance(30);
+  choose('fire', '#ff3300')();
+  await clock.advance(36);
+  choose('plasma', '#dd00cc')();
+  assert.equal(sends.length, 1);
+  await acknowledge();
+  assert.equal(director.frameEvidence('c1'), null);
+  assert.deepEqual(sends[1], [74, '#dd00cc']);
+  await acknowledge();
+  assert.equal(director.frameEvidence('c1').source, 'plasma');
+  claim.release({ immediate: true });
+  await director.whenSettled();
+});
+
+test('a Pattern press cannot wake a hidden, superseded, test or stopped editor', async () => {
+  let allowed = true;
+  const { director, choose, sends, acknowledge, claim } = patternClock(() => allowed);
+  await director.whenSettled();
+  const old = choose('fire', '#dd0000');
+  const ready = choose('fire', '#ff3300');
+  old();
+  allowed = false;
+  ready();
+  allowed = true;
+  claim.setSource('ocean');
+  ready();
+  claim.setSource('fire');
+  claim.setLevel('test');
+  ready();
+  assert.deepEqual(sends, []);
+  claim.setLevel('screen');
+  ready();
+  assert.deepEqual(sends, [[0, '#ff3300']]);
+  await acknowledge();
+  const late = choose('plasma', '#aa00aa');
+  claim.release({ immediate: true });
+  late();
+  await director.whenSettled();
+  late();
+  assert.equal(sends.length, 1);
+});
+
+test('a cancelled Pattern press gets no early slot behind a previous send', async () => {
+  const { director, clock, choose, sends, acknowledge, claim, cancel } = patternClock();
+  await director.whenSettled();
+  choose('fire', '#ff3300')();
+  await clock.advance(70);
+  choose('ocean', '#001122')();
+  cancel();
+  await acknowledge();
+  assert.deepEqual(sends, [[0, '#ff3300']]);
+  choose('plasma', '#dd00cc')();
+  assert.deepEqual(sends[1], [70, '#dd00cc']);
+  await acknowledge();
+  claim.release({ immediate: true });
   await director.whenSettled();
 });
 

@@ -199,8 +199,17 @@ test('a click outside closes the more menu', async ({ page }) => {
   await expect(home(page).getByRole('menu')).toHaveCount(0);
 });
 
-test('the quick switcher lists recent projects, opens one, and reaches Home and Open file', async ({ page }) => {
+async function openSwitcherLayout(page: Page) {
+  // Model only the two ordinary startup reads with no card connected.
+  for (const host of ['lightweaver.local', '192.168.4.1']) {
+    await page.route(`http://${host}/api/status`, route =>
+      route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
+  }
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+}
+
+test('the quick switcher lists recent projects, opens one, and reaches Home and Open file', async ({ page }) => {
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five', 'Six']);
   const switcher = page.getByTestId('topbar-project-switcher');
   await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
@@ -223,9 +232,130 @@ test('the quick switcher lists recent projects, opens one, and reaches Home and 
   await expect(page).toHaveURL(/home=recent/);
 });
 
+// Delay only the delivery of the remembered-file list. The projects, file
+// handle and browser click are real. No second click can follow a moving row.
+async function delayRecentFile(page: Page) {
+  await page.evaluate(async () => {
+    const { rememberProjectFile } = await import('/src/lib/projectFileHandles.js');
+    const { createDefaultProject } = await import('/src/lib/projectModel.js');
+    const file = await (await navigator.storage.getDirectory()).getFileHandle('newer.lw.json', { create: true });
+    const project = { ...createDefaultProject(), id: 'newer-file', name: 'Newer file' };
+    const writer = await file.createWritable();
+    await writer.write(JSON.stringify(project));
+    await writer.close();
+    await rememberProjectFile(file, { projectName: project.name, projectId: project.id, savedAt: Date.now() + 60_000 });
+  });
+  await holdRecentFileList(page);
+}
+
+async function holdRecentFileList(page: Page) {
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.getAll;
+    const pending: IDBRequest[] = [];
+    let delayed = true;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      const request = original.apply(this, args);
+      if (this.transaction.db.name === 'lw-project-files' && this.name === 'files') {
+        request.addEventListener('success', event => {
+          if (!delayed) return;
+          event.stopImmediatePropagation();
+          pending.push(request);
+        }, { once: true });
+      }
+      return request;
+    };
+    (window as any).finishRecentFiles = () => {
+      if (!pending.length) return false;
+      delayed = false;
+      IDBObjectStore.prototype.getAll = original;
+      for (const request of pending) request.dispatchEvent(new Event('success'));
+      return true;
+    };
+  });
+}
+
+test('a late Recent file cannot take the project under the pointer', async ({ page }) => {
+  await openSwitcherLayout(page);
+  await seedBrowserProjects(page, ['One', 'Two']);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  const first = menu.getByRole('menuitem', { name: /^One/ });
+  await expect(first).toBeFocused();
+  const box = (await first.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(page.locator('.crumb .proj')).toHaveText('One');
+  await trigger.click();
+  await expect(menu.getByRole('menuitem').first()).toContainText('Newer file');
+});
+
+test('a late Recent file preserves the arrow-key target and both menu actions', async ({ page }) => {
+  await openSwitcherLayout(page);
+  await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five']);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  const rows = menu.getByRole('menuitem');
+  await expect(rows.first()).toBeFocused();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(4)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(rows.nth(4)).toHaveText(/Five/);
+  await expect(rows.nth(4)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'All projects…' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Open file…' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows.first()).toContainText('Newer file');
+  await expect(rows).toHaveCount(7);
+});
+
+test('the quick switcher checks a remembered file renamed after hover', async ({ page }) => {
+  await openSwitcherLayout(page);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.hover();
+  await trigger.focus();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  // A second connection writes the same record without notifying this tab.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('lw-project-files');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('files', 'readwrite');
+      const store = tx.objectStore('files');
+      const row = store.openCursor();
+      row.onsuccess = () => row.result?.update({ ...row.result.value, projectName: 'Updated elsewhere' });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      open.result.close();
+    };
+  }));
+  await holdRecentFileList(page);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  // Prove the warm result survived opening before releasing its recheck.
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await expect(menu.getByRole('menuitem', { name: /^Updated elsewhere/ })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toHaveCount(0);
+});
+
 test('on a phone the quick switcher is a chevron beside the project name, and its menu fits the screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two']);
   const switcher = page.getByTestId('topbar-project-switcher');
   await expect(switcher).toBeVisible();

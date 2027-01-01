@@ -116,7 +116,7 @@ export function CanvasRulers({ svgRef, stageRef, viewBox, pxPerMm, projectId, sh
       frame = window.requestAnimationFrame(tick);
       const svg = svgRef?.current;
       const stage = stageRef?.current;
-      if (!svg || !stage) return;
+      if (!svg || !stage || stage.closest('[inert]')) return;
       const matrix = svg.getScreenCTM?.();
       if (!matrix) return;
       const box = stage.getBoundingClientRect();

@@ -1,6 +1,6 @@
 // The cards on the bottom bar, worked out in one place: which tabs there are, in
 // which order, what each one says, and which one holds the layout being edited.
-// Pure. A card and a layout are separate things: a tab is a card, and what is on
+// A card and a layout are separate things: a tab is a card, and what is on
 // it is a fact about it. See docs/cards-bar.md.
 import { cardForProject, lastPieceForCard, savedPiece } from './cardMemory.js';
 import { normalizeCardId, seenWhere } from './artworkSetup.js';
@@ -137,6 +137,24 @@ export function checkedCardTab(press, tab, link, now = performance.now()) {
   const answer = tab.answer;
   return tab.dot === 'on' && answer?.exact && answer.bootId && answer.cardId === press.id && answer.host === tab.record.host
     && answer.projectId === tab.record.projectId ? 'switch' : 'menu';
+}
+
+// A press starts the scheduled first check early. It never starts
+// another one, including when that check is already waiting for permission.
+export function scheduleFirstCardLook(look) {
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  const run = () => {
+    if (timer === null) return;
+    cancel();
+    void look(true);
+  };
+  let timer = setTimeout(run, 400);
+  return {
+    cancel,
+    advance(press, tab, link, visible, now) {
+      if (visible && checkedCardTab(press, tab, link, now) === 'wait') run();
+    },
+  };
 }
 
 // In-memory comparison only. A newer connection, boot or installation

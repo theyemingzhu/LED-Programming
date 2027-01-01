@@ -142,7 +142,7 @@ export function CardTabs({
   restoring, blackout, onRecoverLights, recoveryPending,
   firmwareStatus, firmwareRelease = null, firmwareBadge = null, summary = {}, onFindCard, actions = {},
 }) {
-  const { tabs, edited, liveId, connected, switchingCard, look } = useCardTabs();
+  const { tabs, edited, liveId, connected, switchingCard, look, checkFirstNow } = useCardTabs();
   const streamOwner = useLiveStreamOwner();
   const following = useLiveStreamFollowing(connected && streamOwner && !switchingCard ? liveId : '');
   const [openId, setOpenId] = useState('');
@@ -276,6 +276,7 @@ export function CardTabs({
       const actionId = beginSwitch(tab);
       noteCardAction(actionId, 'waiting', { cardId: tab.id });
       setWaiting({ ...choice, actionId });
+      checkFirstNow(choice, tab);
       return;
     }
     if (!switches(tab)) { openMenu(tab); return; }

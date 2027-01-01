@@ -294,6 +294,18 @@ export function createLightsDirector({
     const frame = frameFrom(winner);
     if (frame) session.push(frame, frameTag(winner, frame));
   }
+  // A new choice has just painted. Sample the existing editor immediately,
+  // through its own wiring map and press check. Never start a session here.
+  function patternFrameReady(press, source) {
+    if (!press?.awaitingFrame || frontScreen !== 'pattern' || parked || current?.stopping
+      || !session || snapshot.state !== 'live') return;
+    const driver = pickWinner();
+    if (!driver?.editorFollow || !driver.livePreview || driver.level !== LIGHTS_LEVEL.screen
+      || snapshot.driver !== driver.id || driver.source !== source || sessionKey !== keyOf(driver)
+      || driver.validate?.() !== true) return;
+    const frame = frameFrom(driver);
+    if (frame && pressForFrame(frame) === press) session.push(frame, frameTag(driver, frame));
+  }
   function stopTimers() {
     if (pumpTimer !== null) { clearIntervalImpl(pumpTimer); pumpTimer = null; }
     if (renewTimer !== null) { clearTimeoutImpl(renewTimer); renewTimer = null; }
@@ -865,6 +877,7 @@ export function createLightsDirector({
     getState: () => snapshot,
     frameEvidence: id => id && acknowledged?.cardId === id ? acknowledged : null,
     patternDelivery,
+    patternFrameReady,
     afterNextEditorFrame,
     subscribe(listener) {
       listeners.add(listener);

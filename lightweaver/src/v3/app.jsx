@@ -44,6 +44,7 @@ import { syncCardEditIntent } from '../lib/cardEditIntent.js';
 import { CardTabs, UPDATE_MARK } from '../components/card/CardTabs.jsx';
 import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
+import { useExpressionPreviewContext } from '../hooks/useExpressionPreviewContext.js';
 import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.js';
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
@@ -1301,7 +1302,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     projectName, setProjectName, serializeProject, flushProjectAutosave, flushProjectAutosaveForNavigation, prepareOnlineCardHandoff, replaceProject, replaceWithNewProject, requestReplacementConfirmation,
     projectLifecycle, projectLifecycleLabel, markProjectPersisted, markProjectEdited, markProjectInstalled, isProjectLifecycleMarkerCurrent,
     saveBeforeStudioReload, hasSavedCardPickup,
-    projectHasUnsavedChanges, reverifyProjectInstallation, setExpressionScenes, readProjectLifecycle,
+    projectHasUnsavedChanges, reverifyProjectInstallation, setExpressionScenes, readProjectLifecycle, readStudioFingerprints,
     compiledWiring, sectionTargets, starterPending, setStandaloneController, commitProjectStateWithoutEdit,
   } = useProject();
   const offlineUpdateState = useSyncExternalStore(
@@ -1880,6 +1881,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         : { phase: 'blocked', reason: correlation.reason });
     }
   }, [cardLink.readiness, retainFirmwareRecoveryState]);
+  const studioStructure = readStudioFingerprints?.(serializeProject, cardLink, projectLifecycle);
   // A reload restores the installation record unverified (it is a memory, not
   // proof). When the exact card that is connected right now still reports the
   // same project id, revision, and fingerprint the record names, that IS the
@@ -1890,13 +1892,16 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   useEffect(() => {
     const readiness = cardLink.readiness;
     if (!CONNECTED_CARD_LINK_STATES.includes(cardLink.state) || !readiness) return;
+    const project = serializeProject();
     reverifyProjectInstallation({
       cardId: cardLink.card?.id || readiness.cardId,
       projectId: readiness.projectId,
       projectRevision: readiness.projectRevision,
       projectFingerprint: readiness.projectFingerprint,
-      studioProjectId: serializeProject().id,
-      studioProjectFingerprint: studioInstallationFingerprints(serializeProject(), cardLink),
+      studioProjectId: project.id,
+      // A contributor can register between render and this effect.
+      studioProjectFingerprint: readStudioFingerprints?.(serializeProject, cardLink, projectLifecycle)
+        ?? studioInstallationFingerprints(project, cardLink),
     });
   }, [
     cardLink.state,
@@ -1914,7 +1919,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const lifecycleCardFingerprint = String(cardLink.readiness?.projectFingerprint || '');
   const lifecycleProject = useMemo(() => {
     const project = serializeProject();
-    const structureVariants = studioInstallationFingerprints(project, cardLink);
+    const structureVariants = studioStructure ?? studioInstallationFingerprints(project, cardLink);
     const installation = currentInstallation(projectLifecycle);
     // A card-adopted project is bound by its installation record, not by a
     // fingerprint it cannot recompute — so the record stands in for as long as
@@ -1956,6 +1961,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     projectLifecycle.installedRevision,
     lifecycleCardCapabilitiesKey,
     lifecycleCardFingerprint,
+    studioStructure,
     serializeProject,
   ]);
   // FS3: Studio's own light test in progress (never written to the card link).
@@ -2084,7 +2090,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const project = serializeProject();
     const installation = currentInstallation(projectLifecycle);
     const activeCardId = String(cardLink.card?.id || cardLink.readiness?.cardId || '').trim();
-    const studioFingerprints = studioInstallationFingerprints(project, cardLink);
+    const studioFingerprints = studioStructure ?? studioInstallationFingerprints(project, cardLink);
     const studioFingerprint = reconcileCardProjectFingerprint(studioFingerprints, installation?.studioFingerprint);
     return Object.freeze({
       cardId: installation?.cardId || '',
@@ -2099,14 +2105,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         && studioFingerprints.includes(installation.studioFingerprint)
       ),
     });
-  }, [cardLifecycle.state, cardLink.card?.id, cardLink.readiness?.cardId, lifecycleCardCapabilitiesKey, connected, projectLifecycle, serializeProject]);
-  const expressionPreviewContextKey = useMemo(() => sha256Canonical({
-    project: serializeProject(),
-    generation: projectLifecycle.generation,
-    revision: projectLifecycle.editedRevision,
-    cardId: cardLink.card?.id || cardLink.readiness?.cardId || '',
-    connected,
-  }), [cardLink.card?.id, cardLink.readiness?.cardId, connected, projectLifecycle.editedRevision, projectLifecycle.generation, serializeProject]);
+  }, [cardLifecycle.state, cardLink.card?.id, cardLink.readiness?.cardId, lifecycleCardCapabilitiesKey, connected, projectLifecycle, serializeProject, studioStructure]);
+  const { key: expressionPreviewContextKey, editorHostActive, canStart: canStartExpressionPreview } = useExpressionPreviewContext({
+    view, showSceneEditorOpen, previewActive: Boolean(expressionPreviewRef.current),
+    serializeProject, projectLifecycle, cardLink, connected,
+  });
   expressionPreviewContextRef.current = expressionPreviewContextKey;
   // Firmware is a READ of what the card already reported, so it is answered
   // from the transport, not from command readiness — a factory-blank card
@@ -2921,6 +2924,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   }, []);
 
   const startExpressionScenePreview = useCallback(async ({ frame, sceneId, onStateChange } = {}) => {
+    const changed = { ok: false, reason: 'preview-context-changed', message: 'The project or card changed while physical preview was preparing.' };
+    if (!canStartExpressionPreview(expressionPreviewContextRef.current)) return changed;
     if (expressionPreviewRef.current || cardSaveRef.current || hardwareOperationActiveRef.current) {
       return { ok: false, reason: 'busy', message: 'Another card operation is already running.' };
     }
@@ -2943,6 +2948,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     } catch (error) {
       return { ok: false, reason: error?.reason || 'preflight-unavailable', message: 'The card state could not be captured exactly. Physical preview was not started.', error };
     }
+    if (!canStartExpressionPreview(expressionPreviewContextRef.current)) return changed;
     const exactCardId = String(evidence.cardId || '').trim();
     const exactBuildId = String(evidence.buildId || '').trim();
     const status = evidence.status || {};
@@ -3015,9 +3021,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       draftProject: snapshot,
     });
     if (!sourceMapping.ok) return sourceMapping;
-    if (expressionPreviewContextRef.current !== contextKey || getActiveCardTransportAuthority(host) !== authority) {
-      return { ok: false, reason: 'preview-context-changed', message: 'The project or card changed while physical preview was preparing.' };
-    }
+    if (!canStartExpressionPreview(contextKey) || expressionPreviewContextRef.current !== contextKey
+      || getActiveCardTransportAuthority(host) !== authority) return changed;
     // A rehearsal only sends frames: the lights director never changes the
     // card's look, zones or playlist, and the card resumes its own playback
     // when the claim is released. So nothing is snapshotted or put back.
@@ -3104,12 +3109,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         status: () => ({ state: lightsDirector.statusFor(claimId)?.state || 'idle' }),
       },
     };
-  }, [cardLink, cardStatus.host, connected, projectLifecycle.editedRevision, serializeProject, stopExpressionScenePreview]);
+  }, [canStartExpressionPreview, cardLink, cardStatus.host, connected, projectLifecycle.editedRevision, serializeProject, stopExpressionScenePreview]);
 
   useEffect(() => {
-    const editorHostActive = view === 'pattern-lab' || (view === 'show' && showSceneEditorOpen);
     if (!editorHostActive && expressionPreviewRef.current) void stopExpressionScenePreview('navigation');
-  }, [showSceneEditorOpen, stopExpressionScenePreview, view]);
+  }, [editorHostActive, stopExpressionScenePreview]);
 
   const installExpressionScene = useCallback(async ({ sceneId, saveBrowserFirst = false, projectPlayback = false, onProgress } = {}) => {
     if (expressionPreviewRef.current) {
