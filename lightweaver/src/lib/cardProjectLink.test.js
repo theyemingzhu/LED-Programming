@@ -10,6 +10,7 @@ import { recordStatusRead } from './cardConnection.js';
 import { studioWindowId } from './studioStreamIdentity.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
 import { beginCardSwitch } from './cardSwitch.js';
+import { LOAD_VERSION_ROUTE } from './artworkSend.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { reconcileCardProjectFingerprint } from './cardProjectResolver.js';
 
@@ -37,6 +38,7 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {}, initia
   const variants = () => { compiled.push('build'); return [FP_A, FP_B]; };
   let selected = cardLink, timer, cleanup, dependencies;
   const deps = {
+    window: { location: { hash: '#screen=pattern' } }, LOAD_VERSION_ROUTE,
     useMemo: build => build(), projectId: comparison?.id, projectLifecycle: comparison,
     switchingCard: false, serializeProject: () => ({}), studioFingerprintsForCard: variants, readStudioFingerprints: null,
     studioFingerprintForCard: () => variants()[1], reconcileCardProjectFingerprint,
@@ -72,6 +74,7 @@ function passivePickup(t, { misses = 1, writing = false, visibility = {}, initia
   render(cardLink);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return { requested, results, cardId, flush, cleanup: () => cleanup?.(), initialWriter, document, render, compiled,
+    location: deps.window.location,
     stored: () => deps.backupRead,
     activate: async () => {
       Object.assign(document, { hidden: false, visibilityState: 'visible', prerendering: false });
@@ -629,6 +632,31 @@ test('activation during a card switch waits for cancellation and never follows t
     assert.equal(p.requested.length, change === 'cancelled' ? 1 : 0);
     p.cleanup();
   }
+});
+
+test('a project swap defers passive permission from switch release through the installer claim', async t => {
+  const cardId = 'lw-123456789abc';
+  const initial = { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', operationGeneration: 7,
+    readiness: { cardId, projectId: 'mandala', bootId: 'first', projectHead: 'layout', projectRevision: 1,
+      capabilities: { controllerLease: 1 }, controller: { active: false, generation: 0, busy: false } } };
+  const finish = beginCardSwitch(cardId, 'Neon');
+  t.after(finish);
+  const p = passivePickup(t, { initial, misses: 0 });
+  t.after(p.cleanup);
+  // putPiece publishes the replacement before releasing the switch. The
+  // installer has not yet mounted to request control or reserve the writer.
+  p.location.hash = LOAD_VERSION_ROUTE;
+  finish();
+  await p.flush();
+  assert.deepEqual(p.requested, [], 'no unfenced read may race the arriving controller claim');
+  const writer = p.hold();
+  assert.equal(writer.ok, true);
+  p.location.hash = '#screen=pattern';
+  await p.tick();
+  assert.deepEqual(p.requested, []);
+  writer.release();
+  await p.tick();
+  assert.deepEqual(p.requested, [[cardId, true]]);
 });
 
 test('a passive layout retry pauses while hidden and cannot follow a switch or closed view', async t => {
