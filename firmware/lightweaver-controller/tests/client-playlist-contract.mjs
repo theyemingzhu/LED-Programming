@@ -17,12 +17,45 @@ vm.runInNewContext(script, {
   URLSearchParams, URL, console, setTimeout, clearTimeout,
   get: async uri => { calls.push(['GET', uri]); return { ok: true }; },
   post: async (uri, body) => { calls.push(['POST', uri, body]); return { ok: true }; },
+  request: async (uri, options) => { calls.push(['POST', uri, JSON.parse(options.body), options.headers]); return { ok: true }; },
 });
-const send = async (type, payload, source = opener) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload } });
+const send = async (type, payload, source = opener, controller) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload, controller } });
+for (const action of ['claim', 'renew', 'release']) {
+  const payload = { action, busy: false, expectedGeneration: 1, controllerId: 'private-player-window' };
+  await send('controller', payload);
+  assert.deepEqual(calls.at(-1), ['POST', '/api/controller', payload]);
+}
+for (const payload of [{ action: 'take' }, { action: 'renew', busy: true }, { action: 'claim', busy: 'true' },
+  { action: 'erase' }, { action: 'renew\0take' }, {}]) {
+  const count = calls.length;
+  await send('controller', payload);
+  assert.equal(calls.length, count, 'the player must not take control or reserve protected operations');
+  assert.equal(replies.at(-1).ok, false);
+}
+const proof = { cardId: 'lw-001122334455', bootId: 'b1', controllerId: 'private-player-window', generation: 3 };
+const beforeController = calls.length;
+await send('controller', { action: 'claim', ...proof }, { postMessage() {} });
+assert.equal(calls.length, beforeController, 'a non-opener cannot claim control');
+// The day route is queued separately. Its POST must carry the same grant
+// through the relay without adding that credential to the saved settings.
+const withDay = readFileSync(new URL('../src/LightweaverClientPolicy.h', import.meta.url), 'utf8').includes('"/api/day"');
+const settings = { expectedCardId: proof.cardId, follow: true };
+await send('day', { method: 'POST', body: settings }, opener, proof);
+if (withDay) {
+  const [method, url, payload, headers] = calls.at(-1);
+  assert.deepEqual([method, url, payload], ['POST', '/api/day', settings]);
+  assert.equal(headers['X-Lightweaver-Controller'], proof.controllerId);
+  assert.equal(headers['X-Lightweaver-Controller-Generation'], '3');
+  assert.equal(headers['X-Lightweaver-Card-Id'], proof.cardId);
+  assert.equal(headers['X-Lightweaver-Boot-Id'], proof.bootId);
+  await send('day', { method: 'GET' });
+  assert.deepEqual(calls.at(-1), ['GET', '/api/day']);
+} else assert.equal(calls.length, beforeController, 'a player cannot use day on a card without the route');
 // 'config' is opened for the client origin by client-project-load.mjs, which proves the rest stay refused too.
 for (const type of ['clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
   const count = calls.length;
   await send(type, {});
+  await send(type, {}, opener, proof);
   assert.equal(calls.length, count, `${type} must never reach card fetch`);
   assert.equal(replies.at(-1).ok, false);
 }

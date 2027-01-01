@@ -17,6 +17,7 @@
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverController.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -3145,6 +3146,17 @@ bool runtimeTransitionPending() {
   return runtimeLocalTransitionPending() || wifiTransitionPending;
 }
 
+// Hot path: use runtime flags only. Checking the persisted wiring slots on
+// every frame would turn an in-memory lease check into a flash read.
+bool runtimeWiringDiscoveryActive() { return safeDiscoveryMode; }
+
+ControllerJob runtimeControllerJob() {
+  if (lightweaverFirmwareUpdateActive()) return ControllerJob::Firmware;
+  if (restartTransitionPending || configRestartFallbackState.armed) return ControllerJob::Restart;
+  if (wiringProbationActive) return ControllerJob::Wiring;
+  return ControllerJob::None;
+}
+
 ProvisioningPhase runtimeReportedProvisioningPhase() {
   if (errorCode != ERROR_NONE || runtimeTransitionPending()) {
     return ProvisioningPhase::Recovering;
@@ -3578,6 +3590,8 @@ String runtimeFirmwareInfo() {
   lightweaverCrashReportSummary(doc["crash"].to<JsonObject>());
   doc["lastCrash"] = serialized(lightweaverCrashLastCrashJson());
   doc["capabilities"]["ownerNoTouch"] = LW_OWNER_NO_TOUCH_VERSION;
+  writeControllerStatus(doc);
+  doc["projectHead"] = lightweaverProjectRepository().currentHead();
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;

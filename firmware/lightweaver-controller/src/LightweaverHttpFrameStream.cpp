@@ -43,7 +43,7 @@ void sendStreamCors() {
   if (corsOriginAllowed(origin) || clientStreamOriginAllowed(origin.c_str())) {
     g_streamServer->sendHeader("Access-Control-Allow-Origin", origin);
     g_streamServer->sendHeader("Vary", "Origin");
-    g_streamServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");
+    g_streamServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     g_streamServer->sendHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
     g_streamServer->sendHeader("Access-Control-Allow-Private-Network", "true");
   }
@@ -247,6 +247,13 @@ void handleLease() {
   g_streamBinding = requested;
   g_streamWindowId = optionalLabel(doc["windowId"]);
   g_streamScreen = optionalLabel(doc["screen"]);
+  // Old clients supply arbitrary labels. A controller credential must never
+  // become part of the card's public streaming status, even by mistake.
+  const String controller = g_streamServer->header("X-Lightweaver-Controller");
+  if (controller.length()) {
+    if (g_streamWindowId.indexOf(controller) >= 0) g_streamWindowId = String();
+    if (g_streamScreen.indexOf(controller) >= 0) g_streamScreen = String();
+  }
   g_streamLeaseId = makeLeaseId();
   g_streamExpiresAtMs = millis() + LW_HTTP_STREAM_LEASE_TTL_MS;
   g_streamNextSequence = 1;

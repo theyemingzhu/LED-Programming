@@ -22,6 +22,7 @@
 #include "LightweaverShapeMap.h"
 #include "LightweaverShapeMapStore.h"
 #include "LightweaverOwnerCapability.h"
+#include "LightweaverController.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverRecipe.h"
 #include "LightweaverLookModePolicy.h"
@@ -4879,6 +4880,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   lightweaverCrashReportSummary(doc["crash"].to<JsonObject>());
   doc["lastCrash"] = serialized(lightweaverCrashLastCrashJson());
   doc["capabilities"]["ownerNoTouch"] = LW_OWNER_NO_TOUCH_VERSION;
+  writeControllerStatus(doc);
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;

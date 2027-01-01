@@ -144,6 +144,7 @@ void sendUpdateCors() {
         "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,"
         "X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,"
         "X-Lightweaver-Expected-Head,X-Lightweaver-Capability,"
+        "X-Lightweaver-Controller,X-Lightweaver-Controller-Generation,"
         "X-Lightweaver-Release-Build,X-Lightweaver-Ticket-Sha256");
     g_updateServer->sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     g_updateServer->sendHeader("Access-Control-Allow-Private-Network", "true");

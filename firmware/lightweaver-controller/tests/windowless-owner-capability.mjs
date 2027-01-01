@@ -18,7 +18,7 @@ assert.match(header, /LW_OWNER_CAPABILITY_TTL_MS/);
 assert.match(header, /cardId[\s\S]*bootId[\s\S]*allowedOrigin[\s\S]*host[\s\S]*networkIdentity[\s\S]*ownerSessionId[\s\S]*operationGeneration[\s\S]*expectedProjectHead/,
   'capability binds every identity and concurrency boundary');
 assert.match(source, /constantTimeTokenEqual/, 'bearer tokens use constant-time comparison');
-assert.match(source, /revoke\(\)/, 'mismatch and expiry paths revoke the active capability');
+assert.doesNotMatch(source, /lightweaverOwnerCapability\(\)\.revoke\(\)/, 'stale and malformed permission requests cannot revoke another holder');
 assert.match(source, /\/api\/owner\/capability/, 'firmware exposes an explicit owner-capability issuance endpoint');
 // 2026-11-23: nothing on the card requires a physical touch. An installed
 // artwork cannot be reached, so a control press authorises nothing. Issuance
@@ -132,8 +132,12 @@ static void issuedWithoutTouch() {
       if (field == 4) wrong.ownerSessionId = "owner-b";
       if (field == 5) wrong.operationGeneration = 8;
       assert(fresh.validate("token-path", wrong, 1001) == LightweaverOwnerValidation::BindingMismatch);
-      // A refused binding also ends the permission.
-      assert(fresh.validate("token-path", exact, 1002) == LightweaverOwnerValidation::Missing);
+      // Refusing an outdated binding never revokes the correct holder.
+      assert(fresh.validate("token-path", exact, 1002) == LightweaverOwnerValidation::Accepted);
+      const auto epoch = fresh.leaseEpoch();
+      assert(!fresh.issue(LightweaverOwnerBinding{}, "bad", 1003));
+      assert(fresh.leaseEpoch() == epoch);
+      assert(fresh.validate("token-path", exact, 1004) == LightweaverOwnerValidation::Accepted);
     }
   }
 }
@@ -159,7 +163,7 @@ int main() {
   assert(capability.validate("token-a", expected, 1003) == LightweaverOwnerValidation::Accepted);
   auto wrong = expected; wrong.bootId = "boot-b";
   assert(capability.validate("token-a", wrong, 1004) == LightweaverOwnerValidation::BindingMismatch);
-  assert(capability.validate("token-a", expected, 1005) == LightweaverOwnerValidation::Missing);
+  assert(capability.validate("token-a", expected, 1005) == LightweaverOwnerValidation::Accepted);
   assert(capability.issue(expected, "token-b", 2000));
   assert(capability.validate("token-b", expected, 2000 + LW_OWNER_CAPABILITY_TTL_MS + 1) == LightweaverOwnerValidation::Expired);
   assert(capability.validate("token-b", expected, 2001) == LightweaverOwnerValidation::Missing);
