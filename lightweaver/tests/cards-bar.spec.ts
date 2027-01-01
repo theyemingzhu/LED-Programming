@@ -2136,6 +2136,40 @@ test('a guarded editor sends a solid fill between packed pictures on the same ex
   expect(cards.tree.frames).toHaveLength(other);
 });
 
+test('a negotiated 503 keeps the pending look without claiming a layout save', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(130_000);
+  const { cards, firstSave, quiet } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.tree;
+  card.state.liveLookSave = true;
+  await firstSave(card);
+  await quiet(2500);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  const offset = card.requests.length;
+  const previous = card.state.projectFingerprint;
+  const head = card.state.projectStore!.head;
+  card.refuse('/api/config', { status: 503, body: { ok: false, error: 'could not verify the saved project after rollback; check the card before saving' } });
+  const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+    new URL(r.url()).pathname === '/api/exact/v1/config', { timeout: 25_000 });
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
+  await page.getByTestId('pattern-tile-ocean').click();
+  const reply = await response;
+  expect(reply.status()).toBe(503);
+  expect(reply.request().headers()['x-lightweaver-live-look']).toBe(previous);
+  await expect(page.getByTestId('pattern-card-status')).toContainText('Studio could not confirm this save.');
+  const pending = await page.evaluate(id => {
+    const key = 'lw_pending_card_save_v2:' + encodeURIComponent(id);
+    return JSON.parse(localStorage.getItem(key + ':' + localStorage.getItem(key)) || 'null');
+  }, TREE_CARD);
+  const config = reply.request().postDataJSON();
+  expect(pending).toMatchObject({ cardId: TREE_CARD, projectId: tree.id, projectRevision: config.projectRevision,
+    projectFingerprint: config.projectFingerprint });
+  expect(card.state.projectStore!.head).toBe(head);
+  expect(card.requests.slice(offset).filter(r => r.method === 'POST' && [...PROJECT_WRITES, '/api/reboot'].includes(r.path))
+    .map(r => r.path)).toEqual(['/api/config']);
+});
+
 for (const section of [false, true]) test(section
   ? 'a section keeps its combined look and a project rename takes one normal restart'
   : 'a confirmed look edit saves twice on one boot with an exact fresh editable copy each time', async ({ page, baseURL }) => {
