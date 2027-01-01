@@ -2980,6 +2980,11 @@ void handleLookWithClockControl(JsonDocument& doc) {
     server.send(409, "application/json", "{\"ok\":false,\"error\":\"clocked look unavailable\"}");
     return;
   }
+#if __has_include("LightweaverDay.h")
+  // A linked press is a manual look change too. The optional day module
+  // supplies the header above. Hold only after the first draw succeeded.
+  lightweaverDayHold();
+#endif
   out["stateRevision"] = runtimeAdvanceStateRevision();
   out["appliedAtUptimeMs"] = appliedAt;
   out["appliedPatternId"] = runtimeCurrentPatternId();

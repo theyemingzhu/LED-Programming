@@ -22,6 +22,8 @@ const json = resolve(process.env.LW_ARDUINOJSON_SRC || join(root, '.pio/libdeps/
 assert.ok(existsSync(join(json, 'ArduinoJson.h')), 'run after the pinned firmware dependency install');
 const dir = mkdtempSync(join(tmpdir(), 'lw-clock-look-'));
 try {
+  // Exercise the optional day scheduler even on a branch without that module.
+  writeFileSync(join(dir, 'LightweaverDay.h'), '#pragma once\nvoid lightweaverDayHold();\n');
   writeFileSync(join(dir, 'Arduino.h'), '#pragma once\n#include <cstdint>\n#include <string>\nusing String = std::string;\ntemplate <typename T> constexpr T constrain(T v, T a, T b) { return v < a ? a : v > b ? b : v; }\n');
   const clock = extract(web, 'void handleSharedClockControl(JsonDocument& doc) {');
   writeFileSync(join(dir, 'look-with-clock.inc'), [

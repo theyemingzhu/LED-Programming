@@ -106,6 +106,11 @@ bool startLook(uint8_t index) {
   return !failDraw;
 }
 void showLeds() { ++displays; }
+uint32_t dayHolds;
+void lightweaverDayHold() {
+  assert(displays == dayHolds + 1);
+  ++dayHolds;
+}
 #include "look-with-clock.inc"
 
 static JsonDocument command(uint32_t clock = 123) {
@@ -122,6 +127,7 @@ static void reject(JsonDocument doc = command()) {
   handleLookWithClockControl(doc);
   assert(server.status >= 400 && server.reply["ok"] == false);
   assert(cardStateRevision == 41 && displays == 0 && lookTuningSession == 77);
+  assert(dayHolds == 0);
   assert(!runtimeConfig.syncZones && !currentLookIndex && activePatternId == "aurora");
   for (uint8_t i = 0; i < 2; ++i) {
     assert(!zoneAnimationClocks[i].pendingSet && zoneAnimationClocks[i].virtualMs == 77);
@@ -220,6 +226,7 @@ int main() {
     handleLookWithClockControl(doc);
     const auto& out = server.reply;
     assert(server.status == 200 && out["ok"] == true && displays == previous + 1);
+    assert(dayHolds == displays);
     assert(firstClock[0] == clock && firstClock[1] == clock);
     for (auto& slot : zoneAnimationClocks) assert(!slot.pendingSet);
     assert(out["clockMs"] == clock && out["appliedAtUptimeMs"] == now);
@@ -235,4 +242,10 @@ int main() {
     assert(runtimeConfig.zones[0].patternId == "fire" && runtimeConfig.zones[1].patternId == "fire");
     ++now;
   }
+  // Clock maintenance alone must not suspend the automatic day schedule.
+  JsonDocument clockOnly;
+  clockOnly["clockMs"] = 50U;
+  const auto previousHolds = dayHolds;
+  handleSharedClockControl(clockOnly);
+  assert(server.status == 200 && dayHolds == previousHolds);
 }
