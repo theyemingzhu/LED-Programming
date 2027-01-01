@@ -199,8 +199,17 @@ test('a click outside closes the more menu', async ({ page }) => {
   await expect(home(page).getByRole('menu')).toHaveCount(0);
 });
 
-test('the quick switcher lists recent projects, opens one, and reaches Home and Open file', async ({ page }) => {
+async function openSwitcherLayout(page: Page) {
+  // Model only the two ordinary startup reads with no card connected.
+  for (const host of ['lightweaver.local', '192.168.4.1']) {
+    await page.route(`http://${host}/api/status`, route =>
+      route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
+  }
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+}
+
+test('the quick switcher lists recent projects, opens one, and reaches Home and Open file', async ({ page }) => {
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five', 'Six']);
   const switcher = page.getByTestId('topbar-project-switcher');
   await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
@@ -257,7 +266,7 @@ async function delayRecentFile(page: Page) {
 }
 
 test('a late Recent file cannot take the project under the pointer', async ({ page }) => {
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two']);
   await delayRecentFile(page);
   const trigger = page.getByTestId('topbar-project-switcher');
@@ -277,7 +286,7 @@ test('a late Recent file cannot take the project under the pointer', async ({ pa
 });
 
 test('a late Recent file preserves the arrow-key target and both menu actions', async ({ page }) => {
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five']);
   await delayRecentFile(page);
   const trigger = page.getByTestId('topbar-project-switcher');
@@ -303,9 +312,28 @@ test('a late Recent file preserves the arrow-key target and both menu actions', 
   await expect(rows).toHaveCount(7);
 });
 
+test('the quick switcher checks a remembered file renamed after hover', async ({ page }) => {
+  await openSwitcherLayout(page);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.hover();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await page.evaluate(async () => {
+    const { rememberProjectFile, PROJECT_FILES_CHANGED_EVENT } = await import('/src/lib/projectFileHandles.js');
+    const file = await (await navigator.storage.getDirectory()).getFileHandle('newer.lw.json');
+    // As with a save in another tab, this window receives no change event.
+    window.addEventListener(PROJECT_FILES_CHANGED_EVENT, event => event.stopImmediatePropagation(), { capture: true, once: true });
+    await rememberProjectFile(file, { projectName: 'Updated elsewhere', projectId: 'newer-file', savedAt: Date.now() });
+  });
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  await expect(menu.getByRole('menuitem', { name: /^Updated elsewhere/ })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toHaveCount(0);
+});
+
 test('on a phone the quick switcher is a chevron beside the project name, and its menu fits the screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await openSwitcherLayout(page);
   await seedBrowserProjects(page, ['One', 'Two']);
   const switcher = page.getByTestId('topbar-project-switcher');
   await expect(switcher).toBeVisible();
