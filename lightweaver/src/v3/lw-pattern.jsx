@@ -24,7 +24,7 @@ import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { createTilePieceSelector, createTileYield } from '../lib/carvedTile.js';
-import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx';
+import { PieceCaption, PreviewMeta, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -1879,6 +1879,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? renderedId : '';
     const previewCaption = !previewDiffers ? selectedDisplayLabel
       : captionPatternId ? patternNameFor(captionPatternId) : 'Multiple looks';
+    const showPieceCaption = !shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0;
+    const pieceTitle = !showPieceCaption ? '' : tryingId ? `Trying ${REAL_PATTERN_BY_ID.get(tryingId).label}`
+      : layersMode && targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : previewCaption;
     const tuningScope = selectedTarget?.kind === 'section' ? targetLabel(selectedTarget) : 'All sections';
     const tuningPattern = selectedTarget?.kind === 'section' ? patternNameFor(look.patternId) : selectedDisplayLabel;
     const presentationRows = useMemo(() => deriveSectionPresentationRows({
@@ -5229,10 +5232,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-target">
                 <div className="card pm-pane pm-preview-pane" ref={previewPaneRef}>
                   <div className="pm-preview-controls" aria-label="Pattern preview controls">
-                    <div className="pm-preview-meta" data-testid="pattern-preview-meta" title={shiftPicture ? shiftLabel : `${previewTargetName} · ${previewCaption}`}>
-                      <span className="t">{shiftPicture ? 'Shift colors' : 'Studio preview'}</span>
-                      <span className="m">{shiftPicture ? shiftLabel : previewCaption}</span>
-                    </div>
+                    <PreviewMeta target={previewTargetName} selection={previewCaption} caption={pieceTitle} shift={shiftPicture ? shiftLabel : null}/>
                     <div className="pm-preview-nav" role="group" aria-label="Preview navigation">
                     <button
                       type="button"
@@ -5372,8 +5372,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     {!shiftPicture && previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
-                  {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={tryingId ? `Trying ${REAL_PATTERN_BY_ID.get(tryingId).label}` : layersMode ? (targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : '') : previewCaption}
+                  {showPieceCaption && <PieceCaption
+                    name={pieceTitle}
                     text={tryingId ? `On ${targetPlace}. Click to keep it; move away to go back.` : (REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}

@@ -150,6 +150,14 @@ export function CardActionTrail({ onClose, link }) {
       setMessage('Select the text below and copy it by hand.');
     }
   };
+  if (!onClose && !latest && !issue && !trail.firstIssue) {
+    return (
+      <section className="card-support-panel check-empty" aria-label="Latest check" data-testid="card-action-trail">
+        <p data-testid="card-action-summary"><strong>Latest check</strong> · No card actions in this tab yet.</p>
+        {!trail.persistent && <p>Storage is unavailable.</p>}
+      </section>
+    );
+  }
   return (
     <section className="card-support-panel" aria-label="Recent check" data-testid="card-action-trail">
       <div className="check-heading">

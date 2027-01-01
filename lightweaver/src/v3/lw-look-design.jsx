@@ -84,9 +84,9 @@ export function LookDesignScreen({ active = true }) {
 
   return (
     <div className="screen look-design" data-testid="look-design-screen">
-      <RoomSlot name="status" active={active}>
-        <span className="look-design-status">{on ? 'Trying a look in Studio' : 'Design a look on your piece'}</span>
-      </RoomSlot>
+      {on && <RoomSlot name="status" active={active}>
+        <span className="look-design-status">Trying a look in Studio</span>
+      </RoomSlot>}
       {panesFit && <RoomSlot name="primary" active={active}><PanesMenu set={LOOK_DESIGN_PANES}/></RoomSlot>}
       <div className="look-design-stage">
         {shown.length ? (
@@ -121,7 +121,7 @@ export function LookDesignScreen({ active = true }) {
           // Say what it is for and put the one way in on it, so it never
           // reads as a broken or switched-off screen.
           <div className="look-design-start" data-testid="look-design-start">
-            <p>Six versions of a look, made for your piece.</p>
+            <p>Create six variations</p>
             <button type="button" className="btn primary" data-testid="look-designer-on" onClick={() => setStartRequest(n => n + 1)}>Start designing</button>
           </div>
         )}
@@ -133,7 +133,7 @@ export function LookDesignScreen({ active = true }) {
         )}
       </div>
       <aside className="look-design-side side" aria-label="Look designer controls">
-        {panesFit && <PaneBar name="Controls"/>}
+        {panesFit && <PaneBar name={on ? "Controls" : "Inspector"}/>}
         {shown.length > 0 && (
           <LookDesignerControl stageStart strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre} startRequest={startRequest}/>
         )}

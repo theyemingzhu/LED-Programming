@@ -97,7 +97,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
             <button type="button" className="btn primary" data-testid="front-door-studio" disabled={opening} onClick={openStudio}>
               {opening ? 'Opening Studio…' : 'Open the Studio'}
             </button>
-            <button type="button" className="btn" onClick={() => goTo(signIn)}>I have a piece</button>
+            <button type="button" className="btn" onClick={() => goTo(signIn)}>{signedIn ? 'Control my piece' : 'Sign in to control my piece'}</button>
             <button type="button" className="front-more" onClick={() => goTo('[data-stage="draw"]')}>See how a piece is made</button>
           </div>
         </div>

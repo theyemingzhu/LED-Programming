@@ -264,7 +264,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
 
   return (
     <section className="la-placed ld" data-testid="layout-look-designer" aria-label="Look designer">
-      <span className="la-symmetry-k" id="layout-look-designer-label">Look designer</span>
+      <span className="la-symmetry-k" id="layout-look-designer-label">{stageStart && !on ? 'How they differ' : 'Look designer'}</span>
       <div className="la-symmetry-seg is-pair" hidden={stageStart && !on} role="group" aria-labelledby="layout-look-designer-label">
         <button type="button" className="btn" aria-pressed={!on} data-testid="look-designer-off"
                 onClick={() => setLookDesigner(null)}>None</button>
@@ -272,7 +272,6 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
       </div>
       {stageStart && !on && (
         <div className="ld-start-guide">
-          <strong>Six variations</strong>
           <p>Each uses your layout with a different mix of color, motion and timing.</p>
           <p>In <b>Bloom</b>, the center lights up first. <b>Tide</b> starts at the edges. In <b>One breath</b>, all areas start together.</p>
         </div>

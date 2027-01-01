@@ -68,6 +68,11 @@
 .pm.pm-workspace.pm-studio .pm-cards > .pm-cards-group:first-child { padding-top: 0; }
 
 /* ── Under the piece: what is playing ───────────────────────────────────── */
+.pm-preview-meta .pm-preview-label {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-mid);
+}
 .pl-caption { display: flex; align-items: center; gap: var(--space-1); flex: none; min-width: 0; padding: var(--space-1) var(--space-2); }
 .pl-caption-words { flex: 1 1 0; min-width: 0; margin-right: var(--space-2); }
 .pl-caption h2 { margin: 0; font: 600 var(--text-title)/1.25 var(--font-ui); color: var(--text-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -55,3 +55,35 @@ test('A narrow palette fits the six initial swatches and Add in two balanced row
   const styles = readFileSync(new URL('../../styles/v3-settings-console.css', import.meta.url), 'utf8');
   assert.ok(/@container [^{]+\{\s*\.set \.set-pal \{[^}]*grid-template-columns: repeat\(4,/.test(styles));
 });
+
+test('Nearby actions belong to local status, with a separate saved collection', () => {
+  const cards = readFileSync(new URL('../home/HomeCardsPage.jsx', import.meta.url), 'utf8');
+  const [nearby, saved] = cards.split('data-testid="home-known-cards"');
+  assert.ok(nearby.includes('Nearby cards'));
+  assert.ok(nearby.includes("signedIn ? 'Find cards on this Wi-Fi' : 'Sign in to find nearby cards'"));
+  assert.ok(saved.includes('Saved cards') && !saved.includes('Sign in'));
+  const welcome = readFileSync(new URL('../pieces/FrontDoor.jsx', import.meta.url), 'utf8');
+  assert.ok(welcome.includes("signedIn ? 'Control my piece' : 'Sign in to control my piece'"));
+});
+
+test('Untouched drafts have one state and download-only browsers skip the remembered list', () => {
+  const home = readFileSync(new URL('../home/HomeScreen.jsx', import.meta.url), 'utf8');
+  assert.ok(home.includes("untouchedDraft ? 'Unsaved'"));
+  assert.ok(home.includes("page === 'files' && !fileSupport") && !home.includes('No files are remembered'));
+  assert.ok(home.includes('This browser downloads copies.'));
+});
+
+test('Both dial settings and all three startup modes retain their firmware values', async () => {
+  const { DIAL_VALUE, RUNTIME_VALUE } = await import('../../v3/settingsDisplay.js');
+  assert.deepEqual(DIAL_VALUE, { Brighten: 'clockwise-brighter', Dim: 'clockwise-dimmer' });
+  assert.deepEqual(RUNTIME_VALUE, { Timeline: 'sequence', Single: 'procedural', Sequence: 'preset' });
+});
+
+test('Routing totals omit empty pins and remain independent of project size', async () => {
+  const { routingTotals } = await import('../../v3/settingsDisplay.js');
+  assert.deepEqual(routingTotals([{ pixels: 3 }, { pixels: 0 }, { pixels: 6 }]), { count: 2, pixels: 9 });
+  assert.deepEqual(routingTotals([]), { count: 0, pixels: 0 });
+  const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
+  assert.ok(settings.includes('<b>{config.led.pixels}</b>'));
+  assert.ok(settings.includes('className="set-routing-count"'));
+});

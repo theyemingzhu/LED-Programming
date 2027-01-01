@@ -51,7 +51,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 
 function formatRecoveryTime(lastSaved) {
   if (!lastSaved) return 'No recovery copy yet';
-  return `Recovery copy ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return `Recovery copy · ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 function readView() {
@@ -236,8 +236,11 @@ export function HomeScreen({
   const recovered = projectLifecycleLabel === 'New project' && projectLifecycle.generation === 0
     && !openedFromFile && (partialCardCopy || project?.layout?.starterPending === false)
     && ['autosave', 'backup'].includes(autosaveStatus?.restoredFrom);
+  const untouchedDraft = projectLifecycleLabel === 'New project' && !projectHasUnsavedChanges
+    && !recovered && !openedFromFile && !partialCardCopy && !library.activeRemoteProject
+    && !browserRecord && !signedOutOnlineCopyFor(project?.id) && !projectLifecycle.persistence?.destination;
   const lifecycleStatus = recovered ? 'Recovered in this browser'
-    : openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
+    : (untouchedDraft || openedFromFile) && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -276,9 +279,7 @@ export function HomeScreen({
   const emptyBrowser = 'No projects saved in this browser yet.';
   const emptyTextFor = () => {
     if (page === 'files') {
-      return fileSupport
-        ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
-        : 'No files are remembered in this browser.';
+      return 'No files remembered yet. Save a copy to computer or open a file, and it shows here.';
     }
     if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : emptyBrowser;
     if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
@@ -367,9 +368,8 @@ export function HomeScreen({
       )}
       <div className="set-recovery" data-testid="autosave-status">
         <span>
-          {formatRecoveryTime(lastSaved)}
+          {formatRecoveryTime(lastSaved)} on this browser
           {autosaveStatus?.restoredFrom ? ` · restored from ${autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session` : ''}
-          {' · This browser only'}
         </span>
         {autosaveStatus?.quarantine && (
           <span className="set-recovery-warn" data-testid="autosave-quarantine">
@@ -511,6 +511,8 @@ export function HomeScreen({
         )}
       </section>
     );
+  } else if (page === 'files' && !fileSupport) {
+    body = notices;
   } else if (page === 'people') {
     body = isOwner ? (
       <HomePeoplePage googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
@@ -561,7 +563,7 @@ export function HomeScreen({
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && lifecycleStatus && <span className="proj-status">{lifecycleStatus}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
-              {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : describeAssociation({
+              {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : untouchedDraft ? 'Unsaved' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,
@@ -587,7 +589,7 @@ export function HomeScreen({
               {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
             </button>
             {page === 'files' && !fileSupport && (
-              <p className="home-hint">This browser saves a downloaded copy instead. Chrome and the installed app remember files.</p>
+              <p className="home-hint">This browser downloads copies. Use Chrome or the installed app to remember files.</p>
             )}
           </section>
           {(page === 'device' || page === 'recent') && recovery}

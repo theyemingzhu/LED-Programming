@@ -25,7 +25,23 @@ test('Strip dimensions keep the linked controls together and the project chipset
   assert.ok(group, 'density belongs to the strip, chipset applies to the project');
   assert.match(group[1], /la-dimensions-title[^>]*>Line .*dimensions/);
   assert.match(group[1], /Starting strip LEDs.*value="90".*Starting strip size in metres.*value="1.50".*60 LEDs\/m" aria-pressed="true"/);
+  assert.match(group[1], /Use the actual LED count for accurate spacing\./);
+  assert.doesNotMatch(html, /Import an SVG or choose a shape/);
+  const drawer = render('../modes/PrimitiveStarter.jsx', 'PrimitiveStarter', { compact: true, currentPixelCount: 90, defaultDensity: 60 });
+  assert.doesNotMatch(drawer, /la-primitive-intro/);
   assert.match(html, /90 LEDs · 60\/m/);
+});
+
+test('Preview names move to the caption only when it repeats the same selection', () => {
+  const preview = props => render('../../../v3/PieceCaption.jsx', 'PreviewMeta', {
+    target: 'Whole piece', selection: 'Lava Lamp', ...props,
+  });
+  const duplicate = preview({ caption: 'Lava Lamp' });
+  assert.match(duplicate, /class="sr-only">Lava Lamp/);
+  assert.match(duplicate, /Studio preview/);
+  assert.match(preview({ caption: 'Another look' }), /class="m">Lava Lamp/);
+  assert.match(preview({}), /class="m">Lava Lamp/);
+  assert.match(preview({ shift: 'Test red', caption: 'Lava Lamp' }), /Shift colors.*class="m">Test red/);
 });
 
 test('Empty compact Timeline keeps creation tools but omits inactive playback until expanded', () => {

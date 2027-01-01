@@ -1140,8 +1140,8 @@ function ShowScreen({
           </span>
           <RoomSlot name="primary" active={active}>
             <div className="sh-destination" id="show-destination" data-testid="show-destination">
-              <strong title={destination}>{destination}</strong>
-              <span>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'Connect a card to play'}</span>
+              <strong title={destination}><span className="sh-output-label">Output</span> {destination}</strong>
+              <span role="status" className={onLights ? 'sh-playing' : undefined}>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'Connect a card to play'}</span>
             </div>
             <button
               type="button"
@@ -1172,8 +1172,9 @@ function ShowScreen({
             <div
               role="group"
               aria-label="Show layout template"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}
+              className="sh-preview-layout"
             >
+              <span>Preview layout</span>
               <button
                 type="button"
                 data-testid="show-template-mandala"
@@ -1190,15 +1191,15 @@ function ShowScreen({
                 aria-pressed={activeTemplateKind === 'connected'}
                 disabled={!connectedUsable}
                 onClick={() => setRequestedTemplate('connected')}
-                title={connectedUsable ? 'Preview and stream your connected layout' : 'No visible connected pixels'}
+                title={connectedUsable ? 'Preview and stream your project layout' : 'No visible pixels in the project layout'}
                 style={{ ...chipStyle(activeTemplateKind === 'connected'), opacity: connectedUsable ? 1 : 0.45, cursor: connectedUsable ? 'pointer' : 'not-allowed' }}
               >
-                Connected layout
+                Project layout
               </button>
             </div>
             {!connectedUsable && (
               <div style={{ maxWidth: 460, fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-faint)', textAlign: 'center' }}>
-                Connected layout has no visible pixels, so Show is using the Mandala template.
+                Project layout has no visible pixels, so Show is using the Mandala template.
               </div>
             )}
             <div

@@ -936,17 +936,12 @@ function ConnectionLogPanel() {
   return (
     <div className="card-support-panel" data-testid="connection-log-panel">
       <h2>Connection history</h2>
-      <p>
-        Every time Studio&rsquo;s connection to the card changed, with the reason and how long
-        it lasted. It survives a reload, keeps the most recent {CARD_LINK_JOURNAL_LIMIT} changes, and
-        never leaves this browser.
-      </p>
       <p data-testid="connection-log-summary">
         {entries.length === 0
           ? 'Nothing recorded yet: the connection has not changed since this browser last cleared its data.'
           : `${summary.drops} drop${summary.drops === 1 ? '' : 's'} across ${entries.length} change${entries.length === 1 ? '' : 's'}${summary.spanHours >= 0.05 ? ` over ${summary.spanHours.toFixed(1)} hours` : ''}${summary.lastReason ? ` · most recent reason: ${summary.lastReason}` : ''}`}
       </p>
-      <div className="set-actions">
+      <div className="set-actions log-actions">
         <button type="button" className="btn primary" onClick={copy} disabled={!entries.length}>Copy log</button>
         <button type="button" className="btn" onClick={refresh}>Refresh</button>
         <button
@@ -956,6 +951,7 @@ function ConnectionLogPanel() {
           onClick={() => { clearCardLinkJournal(); refresh(); }}
         >Clear</button>
       </div>
+      <p className="log-retention">This browser keeps the last {CARD_LINK_JOURNAL_LIMIT} connection changes across reloads, including the reason and duration. The log stays local.</p>
       {copied && <p data-testid="connection-log-copied">{copied}</p>}
       <textarea
         className="set-json"
@@ -1048,7 +1044,7 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
     case 'deployment':
       return <DeploymentCheckPanel />;
     case 'connection-log':
-      return <div className="card-overview"><CardActionTrail /><ConnectionLogPanel /></div>;
+      return <div className="card-overview"><ConnectionLogPanel /><CardActionTrail /></div>;
     default:
       return (
         <nav className="card-support-groups" aria-label="Support tools">

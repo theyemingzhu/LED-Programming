@@ -83,7 +83,7 @@ test('Patterns confines each assignment palette to a swatch at phone width', asy
 
 test('Discovery presents connection before a pin choice when offline', async ({ page }) => {
   await page.goto('/#screen=discovery');
-  await expect(page.getByRole('heading', { name: 'Connect your card first.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect your card to test its pins.' })).toBeVisible();
   await fits(page);
 });
 
@@ -180,4 +180,47 @@ test('Live keeps Studio preview and the card destination separate on narrow phon
     }).toBe(true);
     await fits(page);
   }
+});
+
+test('Wiring distinguishes channel order from correction and the supply from the estimate', async ({ page }) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto('/#screen=card&section=overview');
+  await expect(page.getByTestId('fact-color-order')).toContainText('Color order');
+  await expect(page.getByTestId('fact-strip-colour')).toContainText('Color correction');
+  const power = page.getByTestId('fact-power');
+  await expect(power).toContainText('Supply rating');
+  await expect(power).toContainText('Estimated draw');
+  await expect(power.getByRole('spinbutton')).toBeVisible();
+  await fits(page);
+});
+
+test('Live names the geometry without implying the card is connected', async ({page}) => {
+  await page.goto('/#screen=show');
+  await expect(page.getByTestId('show-template-connected')).toHaveText('Project layout');
+  await expect(page.getByTestId('show-destination')).toContainText('Connect a card to play');
+});
+
+test('Cards offers local discovery separately from saved devices', async ({page}) => {
+  await page.setViewportSize({width:320,height:700});
+  await page.goto('/#screen=card&home=cards');
+  const local = page.getByTestId('home-connected-card');
+  await expect(local.getByRole('button',{name:'Sign in to find nearby cards'})).toBeVisible();
+  await expect(page.getByTestId('home-known-cards')).toContainText('Saved cards');
+  await fits(page);
+});
+
+test('An empty check leaves connection history and its actions available', async ({ page }) => {
+  await page.goto('/#screen=card&section=support&tool=connection-log');
+  await expect(page.getByRole('heading',{name:'Connection history'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Copy recent check'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Clear recent check'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Copy log'})).toBeVisible();
+});
+
+test('An untouched draft shows its name once without a duplicate lifecycle label', async ({page}) => {
+  await page.goto('/#screen=card&home=recent');
+  const draft = page.getByTestId('projects-current');
+  await expect(draft).toContainText('Untitled Project');
+  await expect(draft).not.toContainText('New project');
+  await expect(draft).toContainText(/unsaved|not saved/i);
 });

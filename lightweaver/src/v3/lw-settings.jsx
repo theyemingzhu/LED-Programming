@@ -18,7 +18,8 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
 import { useTweaks } from '../components/Tweaks.jsx';
 import { MOTION_SMOOTHING_MODES } from '../lib/motionSmoothing.js';
-import { STANDALONE_RUNTIME_MODES, DEFAULT_STANDALONE_OUTPUTS } from '../lib/standaloneController.js';
+import { DIAL_VALUE, RUNTIME_VALUE, routingTotals } from './settingsDisplay.js';
+import { DEFAULT_STANDALONE_OUTPUTS } from '../lib/standaloneController.js';
 import { patchBoardToZones } from '../lib/cardRuntimeContract.js';
 import { getCardPatternById } from '../lib/cardPatternBank.js';
 import {
@@ -48,12 +49,16 @@ import { WorkspacePrefsSection } from './lw-workspace-prefs.jsx';
 
 const SettingsFieldContext = createContext(null);
 
-  function Row({ label, hint, stack, children }) {
+  function Row({ label, shortLabel, hint, stack, children }) {
     const reactId = useId();
     const field = { controlId: `${reactId}-control`, labelId: `${reactId}-label`, label };
     return (
       <div className={"set-row" + (stack ? " stack" : "")}>
-        <div className="set-k"><span className="kk" id={field.labelId}>{label}</span>{hint && <span className="hh">{hint}</span>}</div>
+        <div className="set-k">
+          {shortLabel && <span className="kk" aria-hidden="true">{shortLabel}</span>}
+          <span className={shortLabel ? 'lw-sr-only' : 'kk'} id={field.labelId}>{label}</span>
+          {hint && <span className="hh">{hint}</span>}
+        </div>
         <div className="set-v"><SettingsFieldContext.Provider value={field}>{children}</SettingsFieldContext.Provider></div>
       </div>
     );
@@ -114,10 +119,8 @@ const SettingsFieldContext = createContext(null);
 
   const FPS_LABELS = ['15', '25', '30', '40'];
 
-  const RUNTIME_LABELS = ['Timeline', 'Single', 'Sequence'];
-  // real STANDALONE_RUNTIME_MODES = ['sequence','procedural','preset']
-  const RUNTIME_VALUE = { Timeline: 'sequence', Single: 'procedural', Sequence: 'preset' };
-  const RUNTIME_LABEL = { sequence: 'Timeline', procedural: 'Single', preset: 'Sequence' };
+  const DIAL_LABELS = Object.keys(DIAL_VALUE);
+  const RUNTIME_LABELS = Object.keys(RUNTIME_VALUE);
 
 
   // ── Ring hardware summary (live RingSummary visual) ──────────────────
@@ -293,8 +296,9 @@ const SettingsFieldContext = createContext(null);
     // Outputs that actually carry pixels — what the read-only summary lists.
     const routedOutputs = staleLooks.length ? [] : controllerOutputs.filter(output => (output.pixels || 0) > 0);
 
+    const routing = routingTotals(config.led.outputs);
     const encoder = standaloneController?.controls?.encoder || {};
-    const encoderDir = encoder.rotateDirection === 'clockwise-dimmer' ? 'clockwise-dimmer' : 'clockwise-brighter';
+    const dialLabel = DIAL_LABELS.find(label => DIAL_VALUE[label] === encoder.rotateDirection) || 'Brighten';
     const encoderStep = Number.isFinite(+encoder.brightnessStep) ? +encoder.brightnessStep : 18;
 
     // ── Controller mutators (card-specific calibration only) ───────────
@@ -408,7 +412,7 @@ const SettingsFieldContext = createContext(null);
     const smoothLabel = SMOOTH_LABEL[motionSmoothing] || 'Soft';
     const resLabel = RES_LABEL(tweaks.dpr || 1);
     const fpsLabel = FPS_LABELS.includes(String(tweaks.wledFps)) ? String(tweaks.wledFps) : '25';
-    const runtimeLabel = RUNTIME_LABEL[standaloneController?.runtimeMode] || 'Timeline';
+    const runtimeLabel = RUNTIME_LABELS.find(label => RUNTIME_VALUE[label] === standaloneController?.runtimeMode) || 'Timeline';
     const addPaletteColor = () => {
       // pick the next wheel swatch not already in the palette, else the first
       const next = SWATCHES.find(s => !palette.includes(s)) || SWATCHES[palette.length % SWATCHES.length];
@@ -490,10 +494,10 @@ const SettingsFieldContext = createContext(null);
             <div className="set-cols">
               <div className="set-col">
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><IconLayout /><span className="t">Project</span><span className="m">Name and timing</span></div>
-                  <Row label="Project name"><FieldInput className="pm-input" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></Row>
-                  <Row label="Default BPM" hint="Used for beat-quantized clip recording"><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
-                  <Row label="Show duration" hint="Total timeline length"><div className="set-v-inline"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /><span className="set-u">sec</span></div></Row>
+                  <div className="sec-h"><IconLayout /><span className="t">Project</span></div>
+                  <Row label="Project name" shortLabel="Name"><FieldInput className="pm-input" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></Row>
+                  <Row label="Tempo (BPM)" hint="Sets the beat for clip recording."><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
+                  <Row label="Show duration (sec)"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /></Row>
                 </section>}
 
                 {showPreferences && <section className="card set-card">
@@ -519,15 +523,11 @@ const SettingsFieldContext = createContext(null);
                   </Row>
                 </section>}
 
-                {/* Dial / encoder — relocated here from Patterns.
-                    It sits in this column, beside Card & hardware, because in
-                    card mode the preferences sections above are hidden and
-                    this column would otherwise be empty — leaving one very
-                    wide module with its controls marooned at the far right
-                    instead of two readable columns. */}
                 {showCard && <section className="card set-card">
-                  <div className="sec-h"><IconBoard /><span className="t">Dial / encoder</span><span className="m">Physical controls</span></div>
-                  <Row label="Rotate direction" hint="Which way turns the brightness up"><Seg opts={["CW brighter", "CW dimmer"]} val={encoderDir === 'clockwise-dimmer' ? 'CW dimmer' : 'CW brighter'} set={(o) => updateController({ controls: { encoder: { rotateDirection: o === 'CW dimmer' ? 'clockwise-dimmer' : 'clockwise-brighter' } } })} /></Row>
+                  <div className="sec-h"><IconBoard /><span className="t">Dial</span></div>
+                  <Row label="Turn clockwise to">
+                    <Seg opts={DIAL_LABELS} val={dialLabel} set={(choice) => updateController({ controls: { encoder: { rotateDirection: DIAL_VALUE[choice] } } })} />
+                  </Row>
                   <Row label="Brightness step" hint="How much each click changes brightness"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
                 </section>}
               </div>
@@ -545,8 +545,8 @@ const SettingsFieldContext = createContext(null);
                 </section>}
 
                 {showCard && <section className="card set-card is-live">
-                  <div className="sec-h"><IconHardware /><span className="t">Card &amp; hardware</span><span className="m">ESP32-S3 · Playback</span></div>
-                  <Row label="Runtime mode" hint="What the card plays from on boot"><Seg opts={RUNTIME_LABELS} val={runtimeLabel} set={(o) => updateController({ runtimeMode: RUNTIME_VALUE[o] })} /></Row>
+                  <div className="sec-h"><IconHardware /><span className="t">Playback</span><span className="m">ESP32-S3</span></div>
+                  <Row label="At startup"><Seg opts={RUNTIME_LABELS} val={runtimeLabel} set={(o) => updateController({ runtimeMode: RUNTIME_VALUE[o] })} /></Row>
                   {/* The colour order itself is set on Card Home's Color
                       order row (three keys, pushed live and read back). The
                       check confirms the physical colors. */}
@@ -559,7 +559,7 @@ const SettingsFieldContext = createContext(null);
                       facts rows now (a fader and the supply amps, in place);
                       Hardware settings keeps the colour check, runtime mode, the
                       dial and the card address. */}
-                  <Row label="Layout & outputs" hint="Read-only. Layout owns structure and routing" stack>
+                  <Row label="Layout & outputs" stack>
                     <div className="set-outputs">
                       <div className="set-outputs-toolbar">
                         {/* When the project could not be packaged, `config` is
@@ -568,12 +568,6 @@ const SettingsFieldContext = createContext(null);
                             pixels here would be a confident wrong number
                             sitting under an alert that says the values are
                             unavailable, which is worse than no number. */}
-                        {/* The same four numbers the sentence used to carry —
-                            LEDs, sections, outputs, routed — read as three
-                            tiles now so the totals are legible at a glance
-                            from the far side of the room. The wording of each
-                            label is unchanged, and screen-smoke still asserts
-                            all four. */}
                         <div data-testid="output-routing-summary">
                           {staleLooks.length ? (
                             <strong>Card configuration totals are unavailable until the saved looks are updated</strong>
@@ -583,11 +577,10 @@ const SettingsFieldContext = createContext(null);
                             <>
                               <span className="set-stat is-live"><b>{config.led.pixels}</b><i>LEDs</i></span>
                               <span className="set-stat"><b>{hardwareSections.length || hardwareSectionCount}</b><i>sections</i></span>
-                              <span className="set-stat"><b>{routedOutputs.length || 1}</b><i>{routedOutputs.length === 1 ? 'output' : 'outputs'} · {config.led.outputs.reduce((sum, output) => sum + (output.pixels || 0), 0)} LEDs routed</i></span>
+                              <span className="set-stat"><b>{routing.count}</b><i>{routing.count === 1 ? 'output' : 'outputs'}</i></span>
+                              <span className="set-routing-count">{routing.pixels} LEDs routed</span>
                             </>
                           )}
-                        </div>
-                        <div className="set-actions">
                           <button className="btn" type="button" onClick={openLayoutWire}>Edit in Layout</button>
                         </div>
                       </div>

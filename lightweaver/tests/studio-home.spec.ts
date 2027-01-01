@@ -513,7 +513,8 @@ for (const partial of [true, false]) test('reloading an opened ' + (partial ? 'p
   const current = projects.getByTestId('projects-current');
   const source = partial ? 'Card copy (partial, no artwork)' : 'Opened from file';
   await page.getByTestId('topbar-brand').click();
-  await expect(current).toContainText('New project');
+  await expect(current).toContainText('Unsaved');
+  await expect(current).not.toContainText('New project');
   await page.evaluate(async partial => {
     const { createDefaultProject } = await import('/src/lib/projectModel.js');
     const project: any = createDefaultProject();
@@ -545,7 +546,8 @@ for (const partial of [true, false]) test('reloading an opened ' + (partial ? 'p
   await projects.getByRole('button', { name: 'New project', exact: true }).click();
   await expect(projects).toHaveCount(0);
   await page.getByTestId('topbar-brand').click();
-  await expect(current).toContainText('New project');
+  await expect(current).toContainText('Unsaved');
+  await expect(current).not.toContainText('New project');
   await expect(current).not.toContainText('Recovered in this browser');
 });
 
@@ -555,8 +557,9 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await page.getByTestId('topbar-brand').click();
   const projectFile = home(page).getByRole('region', { name: 'Project file' });
   const current = home(page).getByTestId('projects-current');
-  await expect(current).toContainText('New project');
-  await expect(current.getByTestId('projects-association')).toHaveText('Not saved yet');
+  await expect(current).toContainText('Unsaved');
+  await expect(current).not.toContainText('New project');
+  await expect(current.getByTestId('projects-association')).toHaveText('Unsaved');
   await expect(projectFile.getByRole('button', { name: /^Save to / })).toHaveCount(0);
   await projectFile.getByRole('button', { name: 'Save a copy to computer…' }).click();
   // Like Save project, a written copy closes Home; open it again to see the file.
@@ -617,5 +620,5 @@ test('a remembered file can be removed from the list and opened again', async ({
 
 test('without file access the Files page says what happens instead', async ({ page }) => {
   await page.goto('/#screen=layout&home=files', { waitUntil: 'domcontentloaded' });
-  await expect(home(page).getByText('This browser saves a downloaded copy instead. Chrome and the installed app remember files.')).toBeVisible();
+  await expect(home(page).getByText('This browser downloads copies. Use Chrome or the installed app to remember files.')).toBeVisible();
 });

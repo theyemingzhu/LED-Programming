@@ -358,7 +358,7 @@ test('falls back to the Mandala with an inline explanation when no connected pix
 
   await expect(page.getByTestId('show-stage')).toHaveAttribute('data-template', 'mandala');
   await expect(page.getByTestId('show-template-connected')).toBeDisabled();
-  await expect(page.getByText(/connected layout.*no visible pixels/i)).toBeVisible();
+  await expect(page.getByText(/project layout.*no visible pixels/i)).toBeVisible();
 });
 
 test('connected preview and frames follow split, reversed, and off physical chain addresses', async ({ page }) => {

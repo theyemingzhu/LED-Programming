@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './strip-discovery.css';
+import { pinSelectionState } from './cardPresentation.js';
 import {
   BENCH_DEFAULT_PORT_PIXELS,
   BENCH_MAX_MILLIAMPS,
@@ -2123,7 +2124,8 @@ export function StripDiscoveryPanel({
   const shownConfiguredPins = new Set(cardConnected && !observedCard?.provisionalSetup
     ? cardLink?.readiness?.outputs?.map(output => output.pin) : []);
   const eligiblePins = sweepPins.filter(pin => !shownConfiguredPins.has(pin)).sort((a, b) => pinPriority(b) - pinPriority(a));
-  const choosingSparePin = shownConfiguredPins.size > 0 && selectedPort === null && findMode === 'pick';
+  const selection = pinSelectionState(testTarget, portsKnown);
+  const choosingSparePin = selection.showPins && shownConfiguredPins.size > 0 && selectedPort === null && findMode === 'pick';
   const fullPinoutButton = <button type="button" className="btn btn-ghost" ref={pinoutButtonRef}
     onClick={() => showPinout(true)}>Full pinout</button>;
   const pinList = eligiblePins.length > 0 && (
@@ -2280,12 +2282,12 @@ export function StripDiscoveryPanel({
                         : configuredOutputs.length >= cardMaxOutputs ? 'Spare pins for a move' : 'Spare pins to test'}</h3>
                       {fullPinoutButton}
                     </div>
-                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>{testTarget ? 'Pick the LED pin.' : 'Connect your card first.'}</h3>}
+                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>{selection.heading}</h3>}
                   {pinnedPort !== null && <p>Testing {formatGpio(pinnedPort)} until you pick another pin or stop the lights.</p>}
                   {suggestedPinUnavailable && <p className="strip-discovery-note" role="status">
                     {formatGpio(preferredPin)} is unavailable for LED data. Pick another pin.
                   </p>}
-                  {!portsKnown && <p role="status">{testTarget ? 'Checking the available pins.' : 'Connect the card to test its pins.'}</p>}
+                  {selection.status && <p role="status">{selection.status}</p>}
                   {canSweep && countNote}
                   {canSweep && pinnedPort === null && (
                     <div className="strip-discovery-actions">
@@ -2296,7 +2298,7 @@ export function StripDiscoveryPanel({
               )}
               {notices}
               {!choosingSparePin && <div className="strip-discovery-actions">{fullPinoutButton}</div>}
-              {selectedPort === null && findMode !== 'quiet' && (
+              {selection.showPins && selectedPort === null && findMode !== 'quiet' && (
                 <>
                   {choosingSparePin
                     ? !profile && <p className="strip-discovery-pin-caption">Board model unconfirmed</p>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectCopyTarget, cardToolBackLabel } from './cardPresentation.js';
+import { recommendPowerRange } from '../../lib/powerRecommendation.js';
+import { projectCopyTarget, cardToolBackLabel, powerReadings, pinSelectionState } from './cardPresentation.js';
 
 test('project copy emphasizes only the current card and boot', () => {
   const link = { card: { id: 'Neon' }, validatedBootId: 'now' };
@@ -18,4 +19,18 @@ test('support tools respect their entry path and default to Support on direct li
   assert.equal(cardToolBackLabel(recovery, { section: 'overview' }), 'Back to Card');
   assert.equal(cardToolBackLabel({ section: 'support', supportTool: 'connection-log' }, recovery), 'Back to Recovery');
   assert.equal(cardToolBackLabel({ section: 'settings' }, { section: 'support', supportTool: 'guide' }), 'Back to install guide');
+});
+
+test('power estimates keep LED draw separate from supply sizes and wait for a count', () => {
+  assert.deepEqual(powerReadings(null), { draw: 'Needs LED count', supply: '' });
+  const range = recommendPowerRange({ ledCount: 41, milliampsPerPixel: 50 });
+  assert.deepEqual(powerReadings(range), { draw: 'Most looks draw about 0.61 A, all white 2.05 A.', supply: '1 A to 3 A supply' });
+});
+
+test('pin selection waits for a target, then shows the checking state until pins are known', () => {
+  assert.equal(pinSelectionState('', false).showPins, false);
+  assert.equal(pinSelectionState('', true).showPins, false);
+  assert.equal(pinSelectionState('card', false).status, 'Checking the available pins.');
+  assert.equal(pinSelectionState('card', true).showPins, true);
+  assert.equal(pinSelectionState('card', true).status, '');
 });

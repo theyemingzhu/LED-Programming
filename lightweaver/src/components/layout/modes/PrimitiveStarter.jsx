@@ -59,13 +59,10 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
   return (
     <section className={`la-primitive-starter${compact ? ' is-compact' : ''}`} data-testid="layout-primitive-picker" aria-label="Start a layout">
       {/* On a phone the drawer's own bar carries the name and Import. */}
-      {!compact && <><div className="la-primitive-heading">
+      {!compact && <div className="la-primitive-heading">
         <strong>Start your layout</strong>
         {onImport && <button type="button" className="la-primitive-import" onClick={onImport}>Import SVG</button>}
-      </div>
-      <p className="la-primitive-intro">
-        Import an SVG or choose a shape. Enter the real LED count to space the lights.
-      </p></>}
+      </div>}
       <div className="la-primitive-grid" role="group" aria-label="Layout shape">
         {STARTER_PRIMITIVES.map(primitive => (
           <button
@@ -84,6 +81,7 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
       </div>
       <div className="la-primitive-physical" role="group" aria-label="Strip dimensions">
         <strong className="la-dimensions-title">{STARTER_PRIMITIVES.find(shape => shape.key === selected).label} dimensions</strong>
+        {!compact && <p className="la-primitive-intro">Use the actual LED count for accurate spacing.</p>}
         <div className="la-primitive-dimensions">
           <label>
             <span>LEDs</span>

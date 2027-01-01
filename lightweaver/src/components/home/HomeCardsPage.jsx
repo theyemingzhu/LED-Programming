@@ -49,7 +49,7 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
   return (
     <section className="home-page home-devices" data-testid="home-cards-page">
       <div className="home-section" data-testid="home-connected-card" data-connected={Boolean(current)}>
-        <h3>Connected card</h3>
+        <h3>Nearby cards</h3>
         {current ? (
           <div className="home-card-row">
             <CardIdentity {...current} piece={signedIn && current.id ? known.find(card => card.id === current.id)?.piece : null} />
@@ -62,11 +62,16 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
             <button type="button" className="btn" onClick={() => onOpenCardHome?.()}>Open Card Home</button>
           </div>
         )}
+        <div className="home-card-actions">
+          <button type="button" className="btn" onClick={() => onFindCards?.()}>
+            {signedIn ? 'Find cards on this Wi-Fi' : 'Sign in to find nearby cards'}
+          </button>
+        </div>
       </div>
 
       <div className="home-section" data-testid="home-known-cards">
-        <h3>Cards on your pieces</h3>
-        {!signedIn && <p className="home-page-note">Sign in to see the cards on your pieces.</p>}
+        <h3>Saved cards</h3>
+        {!signedIn && <p className="home-page-note">Cards linked to your account appear here.</p>}
         {signedIn && !known.length && <p className="home-page-note">No cards are on your pieces yet.</p>}
         {signedIn && known.length > 0 && (
           <ul className="home-card-list">
@@ -77,9 +82,6 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
             ))}
           </ul>
         )}
-        <div className="home-card-actions">
-          <button type="button" className="btn" onClick={() => onFindCards?.()}>Find cards on this Wi-Fi</button>
-        </div>
       </div>
     </section>
   );

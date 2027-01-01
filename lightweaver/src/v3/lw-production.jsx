@@ -1244,7 +1244,6 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
   }
 
   if (!cap.canProductionWebSerial) {
-    const mobile = cap.isMobile;
     const retainedCode = new URLSearchParams(window.location.hash.slice(1)).get('job');
     const address = 'led.mandalacodes.com/#screen=production' + (retainedCode ? '&job=' + encodeURIComponent(retainedCode) : '');
     const copyAddress = async () => {
@@ -1257,14 +1256,13 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
     };
     const handoff = (
       <ProductionLandmark className="prod-handoff" ref={primaryRef} tabIndex={-1}>
-        <span className="prod-kicker">Production setup</span>
-        <ProductionHeading>{mobile ? 'Continue on a workshop computer' : 'Open this page in Chrome or Edge'}</ProductionHeading>
-        <p>Production needs USB access. Open this address in Chrome or Edge on a desktop or laptop.</p>
+        <ProductionHeading>USB required</ProductionHeading>
+        <p>Open this link in Chrome or Edge on a computer.</p>
         <div className="workshop-address">
           <code>{address}</code>
-          {retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}
           <button type="button" className="btn primary" onClick={copyAddress}>Copy workshop link</button>
         </div>
+        {retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}
         {copyStatus && <p role="status">{copyStatus}</p>}
       </ProductionLandmark>
     );

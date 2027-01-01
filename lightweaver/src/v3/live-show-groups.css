@@ -12,6 +12,22 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.sh .sh-preview-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-mid);
+  font-size: var(--text-small);
+}
+.sh-destination .sh-output-label {
+  margin-inline-end: var(--space-1);
+  font-size: var(--text-caption);
+  color: var(--text-mid);
+  font-weight: 500;
+}
+.sh-destination .sh-playing { color: var(--control-selected-ink); font-weight: 600; }
 .room-slot-primary:has(.sh-destination) {
   display: flex;
   align-items: center;
@@ -58,6 +74,7 @@
   padding-top: var(--space-3);
 }
 @media (max-width: 640px) {
+  .sh .sh-preview-layout > span { flex-basis: 100%; text-align: center; }
   .sh .transport .show-transport-source { flex: 0 0 100%; }
   .sh .transport .tp-spring { display: none; }
   .sh .transport .sh-destination {

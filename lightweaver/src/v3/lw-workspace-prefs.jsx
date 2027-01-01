@@ -41,7 +41,7 @@ export function WorkspacePrefsSection({ children }) {
               options={[['compact', 'Compact'], ['comfortable', 'Comfortable']]} value={readDensity()} onChange={setDensity}/>
       <Choice testId="pref-text" label="Text size" hint="Panel and field text"
               options={[['standard', 'Standard'], ['larger', 'Larger']]} value={readTextSize()} onChange={setTextSize}/>
-      <Choice testId="pref-lights-down" label="Lights down strength" hint="How far the panels dim while a look plays"
+      <Choice testId="pref-lights-down" label="Dim panels while a look plays"
               options={[['off', 'Off'], ['gentle', 'Gentle'], ['deep', 'Deep']]} value={readLightsDownLevel()} onChange={setLightsDownLevel}/>
       <Choice testId="pref-show-selection" label="Show selection on canvas" hint="Off keeps only a thin line beside the strip"
               options={[['on', 'On'], ['off', 'Off']]} value={readShowSelectionPref() ? 'on' : 'off'} onChange={id => setShowSelectionPref(id === 'on')}/>

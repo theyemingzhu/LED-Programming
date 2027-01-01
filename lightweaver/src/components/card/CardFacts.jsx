@@ -8,7 +8,8 @@ import { pushLiveHardwareToCard } from '../../lib/cardLiveControl.js';
 import { cardPowerCeilingReleased, heldCardPowerCeiling, readCardStatusEnvelope, releaseCardPowerCeiling } from '../../lib/cardPushClient.js';
 import { cardConnectionOptionsFor, cardLoadMethodForProtocol } from '../../lib/cardConnection.js';
 import { readPowerSupplySettings, withPowerSupplySettings } from '../../lib/powerSupplySettings.js';
-import { describePowerDraw, formatSupplyRange, recommendPowerRange } from '../../lib/powerRecommendation.js';
+import { powerReadings } from './cardPresentation.js';
+import { recommendPowerRange } from '../../lib/powerRecommendation.js';
 import { readCardCommissioningVerification } from '../../lib/cardInstallGate.js';
 import { cardCrashLine, formatCardCrashDetails, parseCardCrashReport } from '../../lib/cardCrashReport.js';
 import { isDevelopmentFirmwareBuildId } from '../../lib/footerFirmwareStatus.js';
@@ -122,8 +123,9 @@ export function CardFacts({
     && !cardLink?.card?.id && !cardLink?.readiness?.cardId && !cardLink?.expectedCard?.id;
   const powerSupply = readPowerSupplySettings(standaloneController);
   const powerRange = recommendPowerRange({ ledCount: powerLedCount, milliampsPerPixel: powerSupply.milliampsPerPixel });
-  const powerAdvice = powerRange ? `${describePowerDraw(powerRange)} ${parallelLights
-    ? `Includes ${parallelLights.toLocaleString()} extra ${parallelLights === 1 ? 'light' : 'lights'} wired in parallel. ` : ''}` : '';
+  const readings = powerReadings(powerRange);
+  const powerAdvice = powerRange && parallelLights
+    ? `Includes ${parallelLights.toLocaleString()} extra ${parallelLights === 1 ? 'light' : 'lights'} wired in parallel. ` : '';
   const brightness255 = Math.round((Number.isFinite(Number(led.brightnessLimit)) ? Number(led.brightnessLimit) : 0.45) * 255);
   const installedBuild = Number.isSafeInteger(firmwareStatus?.installedBuildNumber)
     ? firmwareStatus.installedBuildNumber
@@ -427,7 +429,7 @@ export function CardFacts({
             )}
           </Row>
           <Row
-            label="Color"
+            label="Color order"
             hint={colorConfirmed ? 'Last confirmed on the strip' : 'Not confirmed. Try an order, then Check colors.'}
             hintTone={colorConfirmed ? '' : 'warn'}
             wrapHint={!colorConfirmed}
@@ -448,7 +450,7 @@ export function CardFacts({
             </div>
           </Row>
           <Row
-            label="Strip color"
+            label="Color correction"
             hint={gammaOn ? (balanceNeutral ? 'Like the screen' : 'Like the screen, white balanced') : 'Raw: pale colors look white'}
             hintTone={gammaOn ? '' : 'warn'}
             testId="fact-strip-colour"
@@ -482,8 +484,8 @@ export function CardFacts({
               </>
             )}
           >
-            <div className="lw-keys" role="group" aria-label="Strip color" data-testid="fact-gamma-keys">
-              <button type="button" className={`lw-key${gammaOn ? ' on' : ''}`} aria-pressed={gammaOn} title="The strip shows the colors you see on screen" onClick={() => setGamma(true)}>Screen</button>
+            <div className="lw-keys" role="group" aria-label="Color correction" data-testid="fact-gamma-keys">
+              <button type="button" className={`lw-key${gammaOn ? ' on' : ''}`} aria-pressed={gammaOn} title="The strip shows the colors you see on screen" onClick={() => setGamma(true)}>Match screen</button>
               <button type="button" className={`lw-key${gammaOn ? '' : ' on'}`} aria-pressed={!gammaOn} title="Colors go to the strip unchanged; pale colors look white" onClick={() => setGamma(false)}>Raw</button>
             </div>
           </Row>
@@ -519,41 +521,44 @@ export function CardFacts({
         </div>
         <div className="lw-facts-col">
           <h3 className="fact-group-title"><IconPower size={16} />Output</h3>
-          <Row
-            label="Power"
-            hint={heldCeiling !== null
-              ? `${powerAdvice}This card holds its lights to ${formatCeiling(heldCeiling)}, and Save to card keeps that.`
-              : `${powerAdvice}Advice only; the card never dims for power.`}
-            wrapHint
-            testId="fact-power"
-            note={heldCeiling !== null && (
-              <p className="hh lw-fact-note" data-testid="fact-power-ceiling">
-                {ceilingReleased
-                  ? `The next Save to card removes the ${formatCeiling(heldCeiling)} limit. The card then asks for a light check. `
-                  : `Limit: ${formatCeiling(heldCeiling)}. Keep it while the lights run from a computer's USB port. `}
-                <button type="button" className="btn ghost-sm" data-testid="fact-power-ceiling-toggle" onClick={toggleCeilingRelease}>
-                  {ceilingReleased ? 'Keep the limit' : 'Remove the limit on next save'}
-                </button>
-              </p>
-            )}
-          >
-            <Readout dim={!powerRange} testId="fact-power-range">
-              {powerRange ? formatSupplyRange(powerRange) : 'Count the lights first'}
-            </Readout>
-            <label className="lw-inline-field" title="Your supply, for reference only">
-              <input
-                className="lw-stepper-input"
-                type="number"
-                inputMode="decimal"
-                min="0.5"
-                step="0.5"
-                aria-label="Power supply amps"
-                value={powerSupply.psuAmps}
-                onChange={event => setSupplyAmps(event.target.value)}
-              />
-              <span className="lw-unit">A</span>
-            </label>
-          </Row>
+          <div className="power-readings" data-testid="fact-power">
+            <Row label="Supply rating">
+              <label className="lw-inline-field" title="Your supply, for reference only">
+                <input
+                  className="lw-stepper-input"
+                  type="number"
+                  inputMode="decimal"
+                  min="0.5"
+                  step="0.5"
+                  aria-label="Power supply amps"
+                  value={powerSupply.psuAmps}
+                  onChange={event => setSupplyAmps(event.target.value)}
+                />
+                <span className="lw-unit">A</span>
+              </label>
+            </Row>
+            <Row
+              label="Estimated draw"
+              block
+              hint={heldCeiling !== null
+                ? `${powerAdvice}This card holds its lights to ${formatCeiling(heldCeiling)}, and Save to card keeps that.`
+                : `${powerAdvice}Advice only; the card never dims for power.`}
+              wrapHint
+              note={heldCeiling !== null && (
+                <p className="hh lw-fact-note" data-testid="fact-power-ceiling">
+                  {ceilingReleased
+                    ? `The next Save to card removes the ${formatCeiling(heldCeiling)} limit. The card then asks for a light check. `
+                    : `Limit: ${formatCeiling(heldCeiling)}. Keep it while the lights run from a computer's USB port. `}
+                  <button type="button" className="btn ghost-sm" data-testid="fact-power-ceiling-toggle" onClick={toggleCeilingRelease}>
+                    {ceilingReleased ? 'Keep the limit' : 'Remove the limit on next save'}
+                  </button>
+                </p>
+              )}
+            >
+              <span className="power-draw">{readings.draw}</span>
+              {readings.supply && <Readout testId="fact-power-range">{readings.supply}</Readout>}
+            </Row>
+          </div>
           <Row label="Brightness" hint="The brightest the card will play" testId="fact-brightness"
                note={<p className="hh lw-fact-note" data-testid="fact-brightness-usb">Running the lights from a computer's USB port? Keep brightness low, around 30% or less.</p>}>
             <input

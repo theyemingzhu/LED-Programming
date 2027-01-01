@@ -905,7 +905,7 @@ test.describe('the introduction page', () => {
       await strangerAt(page);
       const door = page.getByTestId('front-door');
       await expect(door.getByTestId('front-door-studio')).toBeInViewport({ ratio: 1 });
-      await expect(door.getByRole('button', { name: 'I have a piece' })).toBeInViewport({ ratio: 1 });
+      await expect(door.getByRole('button', { name: 'Sign in to control my piece' })).toBeInViewport({ ratio: 1 });
       expect(await door.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       for (const [stage, title] of [
         ['draw', 'It starts as the drawing you cut from.'],
@@ -920,7 +920,7 @@ test.describe('the introduction page', () => {
     });
   }
 
-  test('Sign in and I have a piece both lead to the sign-in panel', async ({ page }) => {
+  test('Sign in and Sign in to control my piece both lead to the sign-in panel', async ({ page }) => {
     await strangerAt(page);
     const door = page.getByTestId('front-door');
     const google = door.getByRole('button', { name: 'Continue with Google' });
@@ -929,7 +929,7 @@ test.describe('the introduction page', () => {
     await door.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(google).toBeInViewport({ ratio: 1 });
     await door.evaluate(el => { el.scrollTop = 0; });
-    await door.getByRole('button', { name: 'I have a piece' }).click();
+    await door.getByRole('button', { name: 'Sign in to control my piece' }).click();
     await expect(google).toBeInViewport({ ratio: 1 });
   });
 

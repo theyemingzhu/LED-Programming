@@ -86,6 +86,44 @@
   padding-block: var(--space-2);
   overflow-wrap: anywhere;
 }
+.sh-intro .sh-usb-help {
+  margin: 0;
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  text-align: center;
+}
+section.lw-facts.is-compact :is(.power-readings .lw-fact, [data-testid="fact-strip-colour"]) > .kk {
+  white-space: normal;
+}
+section.lw-facts.is-compact .power-readings .lw-fact > .lw-fact-v {
+  margin-inline-start: 0;
+}
+.power-readings .lw-fact-blk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.power-readings .power-draw {
+  color: var(--text-hi);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+section.lw-facts.is-compact .power-readings .lw-rv {
+  white-space: normal;
+  height: auto;
+  padding-block: var(--space-1);
+}
+.card-support-panel .log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.card-support-panel .log-retention,
+.card-support-panel.check-empty {
+  font-size: var(--text-small);
+}
+.card-support-panel.check-empty strong { color: var(--text-hi); }
 .card-support-panel .release-origin { overflow-wrap: anywhere; }
 .card-support-panel .trail-ident {
   display: flex;
@@ -126,7 +164,22 @@
   margin-top: var(--space-4);
   padding-top: var(--space-3);
 }
-.prod-handoff .workshop-address code { margin-top: 0; }
+.prod-handoff .workshop-address {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.prod-handoff .workshop-address code {
+  flex: 1 1 17rem;
+  min-width: 0;
+  margin-top: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 600px) {
+  .prod-handoff .workshop-address .btn { flex-basis: 100%; }
+}
 .install-handoff .bridge-option > p { margin-block: var(--space-2); }
 .card.install-handoff .bridge-resume {
   display: flex;
@@ -161,8 +214,6 @@
 }
 .fl .card.erase-options > .k { color: var(--warn); }
 .inst .inst-stepbody .inst-step-action { margin-top: var(--space-2); white-space: normal; height: auto; min-height: var(--control-h); }
-.prod-handoff .btn { margin-block-start: var(--space-3); }
-.prod-handoff code { overflow-wrap: anywhere; white-space: normal; }
 
 /* The primary find action stays in the guide. File and drawing commands
    form a pair, separate from the alternative setup path. */
@@ -245,3 +296,38 @@
 }
 .inst .inst-wiring-checks .inst-stop strong { font-size: var(--text-small); color: var(--warn); }
 .inst .inst-wiring-checks .inst-stop span { font-size: var(--text-small); color: var(--text-mid); }
+
+/* Keep the three start actions clear of the bottom rail on short phones. */
+@media (max-width: 640px) and (height <= 760px) {
+  .card-workspace-screen .card-workspace-header.is-home:has(.card-workspace-chip:empty) h1 {
+    flex: 0 1 auto;
+    font-size: var(--text-section);
+  }
+  .card-workspace-screen .sh-guide.first-run-guide {
+    padding: var(--space-1) var(--space-2);
+    gap: var(--space-1);
+    margin-bottom: var(--space-1);
+  }
+  .sh-guide .sh-steps[data-current="card"] > .sh-step {
+    padding: var(--space-1) var(--space-2);
+  }
+  .sh-guide .sh-device > .btn {
+    flex-basis: auto;
+    padding-inline: var(--space-2);
+  }
+  .sh-guide .sh-device .lw-setup-chip,
+  .sh-guide .sh-device > .btn,
+  .sh-guide .sh-signin .btn { min-height: var(--control-h-touch); }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-worker-start[data-start-panel="overview"] {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+  .lw-mod-status [data-start-panel="overview"] .sh-intro-local {
+    margin: 0;
+    padding-top: var(--space-1);
+  }
+  .card-workspace-screen .lw-mod-status .lw-worker-start[data-start-panel="overview"] .lw-worker-start-path {
+    padding: var(--space-1) var(--space-2);
+    gap: var(--space-1);
+  }
+}

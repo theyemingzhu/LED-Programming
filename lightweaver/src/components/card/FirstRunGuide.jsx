@@ -188,9 +188,10 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
         ) : <StartHereArt id={step.art} />}
         <div>
           <h1 id="first-card-title">{step.headline}</h1>
-          <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE
-            : offerWifi ? wifiRetryLine(retryStation)
-            : canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
+          {(canUseUsb || networkQuestion || offerWifi) && (
+            <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE
+              : offerWifi ? wifiRetryLine(retryStation) : step.line}</p>
+          )}
         </div>
       </div>
       {problem && !finding && <p ref={explanation} tabIndex={-1} className="sh-intro-problem" id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{problem.message}</p>}
@@ -207,6 +208,9 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
         onClick={finding ? undefined : onFindCard}>
         {finding ? 'Checking the card…' : !canUseUsb ? 'Connect over Wi-Fi' : choosePort ? 'Choose USB port' : step.door}
       </button>
+      {!canUseUsb && !networkQuestion && !offerWifi && (
+        <p className="sh-usb-help" id="first-card-socket">Need USB? Use Chrome or Edge on a computer.</p>
+      )}
       {children}
       <button type="button" className="sh-intro-more" onClick={finding ? onCancelFind : onShowControls}>
         {finding ? 'Stop looking' : 'Show all card controls'}

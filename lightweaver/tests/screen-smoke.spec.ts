@@ -938,7 +938,8 @@ test('settings screen prioritizes card setup and keeps raw config advanced', asy
   const routingSummary = page.getByTestId('output-routing-summary');
   await expect(routingSummary).toContainText(/\d+\s*LEDs/);
   await expect(routingSummary).toContainText(/\d+\s*sections/);
-  await expect(routingSummary).toContainText(/\d+\s*outputs? · \d+ LEDs routed/);
+  await expect(routingSummary.locator('.set-stat').filter({hasText: /outputs?/})).toContainText(/\d+\s*outputs?/);
+  await expect(routingSummary.locator('.set-routing-count')).toContainText(/\d+ LEDs routed/);
   await expect(page.locator('[data-testid="output-summary-row"] input')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Single output' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Split by sections' })).toHaveCount(0);
@@ -1097,7 +1098,7 @@ test('settings text and number boxes accept direct typing', async ({ page }) => 
   await projectNameInput.fill('Typed Piece');
   await expect(projectNameInput).toHaveValue('Typed Piece');
 
-  const bpmInput = page.locator('.set-row', { hasText: 'Default BPM' }).locator('input');
+  const bpmInput = page.locator('.set-row', { hasText: 'Tempo (BPM)' }).locator('input');
   await bpmInput.fill('96');
   await expect(bpmInput).toHaveValue('96');
 });

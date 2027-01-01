@@ -90,7 +90,7 @@ for (const viewport of [
       } else {
         await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
       }
-      await expect(layoutStart).toContainText('Enter the real LED count');
+      await expect(layoutStart).toContainText('Use the actual LED count for accurate spacing.');
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();
       await press('Open saved work');
