@@ -46,7 +46,14 @@ export function cardProjectFingerprint(project, capabilities = undefined) {
 // project with several arrangements; both are exact recomputations, so
 // accepting either is not a relaxation, only recognition of an older write.
 export function cardProjectFingerprintVariants(project, capabilities = undefined) {
+  return fingerprintCandidates(project, capabilities);
+}
+
+function fingerprintCandidates(project, capabilities, wanted) {
   const withCapabilities = cardProjectFingerprint(project, capabilities);
+  // A positive comparison needs no legacy build for this particular copy.
+  // Callers collecting variants still get both, and every copy is checked.
+  if (withCapabilities && withCapabilities === wanted) return [withCapabilities];
   const plain = capabilities ? cardProjectFingerprint(project) : withCapabilities;
   const variants = [...new Set([withCapabilities, plain].filter(Boolean))];
   return variants.length ? variants : [withCapabilities];
@@ -67,7 +74,8 @@ export function cardProjectId(value) {
 export function matchesCardProjectEvidence(project, evidence) {
   if (!project || typeof project !== 'object'
     || cardProjectId(project.id) !== cardProjectId(evidence.projectId)) return false;
-  return cardProjectFingerprintVariants(project, evidence.capabilities).includes(evidence.projectFingerprint);
+  const wanted = evidence.projectFingerprint;
+  return fingerprintCandidates(project, evidence.capabilities, wanted).includes(wanted);
 }
 
 const CARD_PROJECT_EVIDENCE_FIELDS = Object.freeze([

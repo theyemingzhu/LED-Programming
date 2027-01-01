@@ -84,8 +84,9 @@ test('only a deliberate release is recorded, preserving a real controller refusa
 function switchPress() {
   const src = read('../components/card/CardTabs.jsx');
   const press = src.slice(src.indexOf('const canWait = tab'), src.indexOf('// The next gesture owns'));
-  let reply, pending, cleanup, check, markerCurrent = true;
-  const tab = { id: 'lw-111111111111', piece: 'Private name', record: {} };
+  let reply, pending, cleanup, check, switched, markerCurrent = true;
+  const tab = { id: 'lw-111111111111', piece: 'Private name', record: {},
+    poll: { bootId: 'new-boot', checkedAt: Date.now() }, answer: { bootId: 'new-boot' } };
   const live = { card: { id: tab.id }, state: 'connected-direct', validatedBootId: 'new-boot', transport: 'direct',
     readiness: { cardId: tab.id, bootId: 'new-boot', projectId: 'sample-project', projectRevision: 7,
       knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true, runtimePhase: 'ready',
@@ -95,10 +96,11 @@ function switchPress() {
   const deps = {
     ...trail, ...bar, link: live, switchingId: '', switches: () => true, close() {}, setSwitchingId() {},
     openPiece: () => new Promise(resolve => { reply = resolve; }), getCardLinkState: () => live,
+    currentCardSwitch: () => ({ cardId: tab.id }), CARD_LOOK_MS: 30000,
     useCallback: fn => fn, useRef: () => action, useState: () => [pending, value => { pending = value; }],
     useLayoutEffect: effect => { cleanup = effect(); }, useEffect: effect => { check = effect; },
     readProjectLifecycle: () => ({ generation: 3, editedRevision: 0 }), isProjectLifecycleMarkerCurrent: () => markerCurrent,
-    look() {}, openCard() {}, setNotice() {},
+    look(value) { switched = value; }, openCard() {}, setNotice() {},
   };
   const render = Function(...Object.keys(deps), 'session', press + '\nreturn press;');
   const commit = (project = open) => {
@@ -108,34 +110,41 @@ function switchPress() {
   };
   const click = commit({ id: 'previous' });
   return { click, live, open, commit, reply: value => reply(value), unmount: () => cleanup?.(),
+    canSkip: () => switched?.current(), expire: () => { tab.poll.checkedAt -= 30000; },
     replace: () => { markerCurrent = false; } };
 }
 
 test('a switch waits for the actual opened target, never copying the last card into the reply', async () => {
-  const { click, reply, commit } = switchPress();
+  const { click, reply, commit, canSkip, expire } = switchPress();
   const pending = click();
   assert.equal(recent()[0]?.kind, 'switch');
   assert.ok(!recent().some(e => e.step === 'ok'));
   reply({ ok: true });
   await pending;
+  assert.equal(canSkip(), false, 'the visible editor has not confirmed this switch yet');
   commit();
+  assert.equal(canSkip(), true);
+  expire();
+  assert.equal(canSkip(), false);
   assert.equal(recent().at(-1).code, 'opened');
   assert.equal(recent().at(-1).revision, 7);
   const rejected = click();
   reply({ ok: false, reason: 'card-project-mismatch', message: 'Private message' });
   await rejected;
+  assert.equal(canSkip(), undefined);
   assert.equal(recent().at(-1).step, 'failed');
   assert.doesNotMatch(JSON.stringify(recent()), /Private|sample-project/);
 });
 
 test('a connected switch to a different same-ID shared draft does not confirm the installation', async () => {
-  const { click, reply, commit, open } = switchPress();
+  const { click, reply, commit, open, canSkip } = switchPress();
   const pending = click();
   reply({ ok: true });
   await pending;
   const draft = { ...open, fingerprint: 'c'.repeat(32), name: 'Private comp' };
   commit(draft);
   commit(draft);
+  assert.equal(canSkip(), false);
   assert.deepEqual(recent().map(e => [e.step, e.code]), [['start', undefined], ['draft', 'mismatch']]);
   assert.match(trail.formatCardActionTrail(), /switch · draft .*mismatch/);
   assert.doesNotMatch(trail.formatCardActionTrail(), /Private|sample-project|new-boot/);
@@ -177,6 +186,7 @@ test('an unmount, changed foreground or newer selection cancels exactly the outs
     change(trip);
     trip.commit();
     trip.commit();
+    assert.equal(trip.canSkip(), false);
     assert.deepEqual(recent().map(e => e.step), ['start', 'cancelled'], String(change));
   }
   for (const next of ['unmount', 'cancel', 'another click']) {

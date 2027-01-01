@@ -122,8 +122,7 @@ import { useProject } from '../state/ProjectContext.jsx';
           <div className={`inst${embedded ? ' embedded' : ''}`}>
             <header className="inst-hero">
               <div>
-                <div className="inst-kicker">Installer</div>
-                <InstallerHeading>Worker install</InstallerHeading>
+                <InstallerHeading className={embedded ? 'inst-subheading' : undefined}>Worker install</InstallerHeading>
                 <p>Flash the card, wire the piece, load the project, then run the bench checks before it leaves the shop.</p>
               </div>
             </header>

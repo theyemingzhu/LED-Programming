@@ -1260,9 +1260,11 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
         <span className="prod-kicker">Production setup</span>
         <ProductionHeading>{mobile ? 'Continue on a workshop computer' : 'Open this page in Chrome or Edge'}</ProductionHeading>
         <p>Production needs USB access. Open this address in Chrome or Edge on a desktop or laptop.</p>
-        <code>{address}</code>
-        {retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}
-        <button type="button" className="btn primary" onClick={copyAddress}>Copy workshop link</button>
+        <div className="workshop-address">
+          <code>{address}</code>
+          {retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}
+          <button type="button" className="btn primary" onClick={copyAddress}>Copy workshop link</button>
+        </div>
         {copyStatus && <p role="status">{copyStatus}</p>}
       </ProductionLandmark>
     );

@@ -193,6 +193,7 @@ export function SetupScreen({
   startOwnsPrimary = false,
   startActions = null,
   firstRunGuide = null,
+  guideShowsProgress = false,
   renderHomePanels = null,
   // The header's connection chip slot (lw-card.jsx). Null until it mounts.
   chipHost = null,
@@ -1822,7 +1823,7 @@ export function SetupScreen({
                 <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>{exactTransport ? 'Card connection options' : 'Set up this card'}</button>
               )}
               {openingInstalled && <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>}
-              <span className={installedHome ? 'm lw-sr' : 'm'} aria-hidden={installedHome || undefined} data-testid="setup-progress">
+              <span className={installedHome || guideShowsProgress ? 'm lw-sr' : 'm'} aria-hidden={installedHome || guideShowsProgress || undefined} data-testid="setup-progress">
                 {chooseSavedProject ? 'Saved project found' : installedHome ? 'Installed project' : journey.setupComplete && !finishingTest && !firstSaveOpen
                   ? 'Setup complete'
                   : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}

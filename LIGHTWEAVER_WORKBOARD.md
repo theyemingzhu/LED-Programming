@@ -7,6 +7,15 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Studio polish · 1 Jan 2027
+
+Done locally on codex/studio-polish-15 from shipped 3568. Fifteen UI refinements.
+7,771 unit checks and production build passed. Low disk space required linking
+existing binary assets during build. 16 production UI regressions passed, plus
+focused development tests including simulated card save/readback. Impeccable
+clean on 26 edited UI files. Blood Browser 38 comparisons and six 320px views.
+Review Studio-15.html in private bench evidence. No physical tests or release.
+
 ## Sprint · 29 Studio design treatments · 31 Dec 2026 Pacific
 
 Done locally on codex/studio-29 from d118d12e. Extended the Oxygen and Neon

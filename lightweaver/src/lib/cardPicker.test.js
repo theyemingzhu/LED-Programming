@@ -31,7 +31,7 @@ import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } f
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
-import { PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
+import { createProjectLibraryRecord, createRecentProjectReader, PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
 import { canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
 import { beginCardCommissioning, interruptedNewCardInspection, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
 import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
@@ -987,6 +987,49 @@ test('checks the station address in a shared-name reply against that exact card 
   });
   assert.deepEqual(result.cards.map(card => card.id), [cardA]);
   assert.deepEqual(requests.map(({ url }) => new URL(url).hostname), ['lightweaver.local', hostB]);
+});
+
+test('a tab rechecks the label against live bytes without parsing an unchanged library again', async t => {
+  const storage = storageFixture(t);
+  const saved = createProjectLibraryRecord({ ...createDefaultProject(), id: 'evening-loop', name: 'Evening Loop' });
+  const write = (...records) => storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, JSON.stringify({ records }));
+  write(saved);
+  let current = true;
+  const read = createRecentProjectReader(() => current);
+  const readTabLabels = () => read({ storage });
+  const [snapshot] = readTabLabels();
+  const answer = status(cardA, { projectRevision: 3, capabilities: { exactWrites: { version: 1 } },
+    projectFingerprint: cardProjectFingerprint(snapshot.project) });
+  let parses = 0;
+  const parse = JSON.parse;
+  t.mock.method(JSON, 'parse', (value, ...args) => {
+    if (value === storage.getItem(PROJECT_LIBRARY_STORAGE_KEY)) parses++;
+    return parse(value, ...args);
+  });
+  const requests = [];
+  const choose = async (reply = answer, options = { readTabLabels }) => {
+    const result = await selectPickerCard({ id: cardA, host: hostA }, {
+      fetchImpl: routeStatuses({ [hostA]: reply }, requests), ...options,
+    });
+    return result.card?.projectTitle;
+  };
+  assert.equal(await choose(), 'Evening Loop');
+  assert.equal(parses, 0, 'the tab parsed and migrated the preloaded library again');
+  assert.equal(await choose({ ...answer, projectFingerprint: 'f'.repeat(16) }), '');
+  assert.equal(await choose({ ...answer, cardId: cardB }), undefined);
+  assert.equal(parses, 0);
+  const changed = { ...saved, name: 'New name', project: { ...saved.project, name: 'New name' } };
+  write(changed); // Same record ID and timestamps.
+  assert.equal(await choose(), '');
+  assert.equal(parses, 1);
+  write(saved, { ...saved, id: 'duplicate' });
+  assert.equal(await choose(), '', 'several exact browser copies stay ambiguous');
+  write(saved);
+  assert.equal(await choose(), 'Evening Loop');
+  current = false;
+  assert.equal(await choose(), '', 'do not reuse a previous session');
+  assert.equal(await choose(answer, {}), 'Evening Loop', 'ordinary selection has its own read');
+  assert.equal(requests.length, 8, 'each selection still probes the card');
 });
 
 test('uses the installed project title only when the browser project matches card evidence', async t => {

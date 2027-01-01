@@ -276,6 +276,24 @@
   box-shadow: var(--lw-inset);
 }
 .set .set-palx { width: 18px; height: 18px; background: var(--bg-elev-2); }
+.set .set-palx:focus-visible { opacity: 1; }
+
+/* Seven controls need 384px plus the panel padding. Keep Add immediately
+   after the last colour when that row no longer fits. */
+@container (max-width: 420px) {
+  .set .set-pal {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, var(--space-12)));
+  }
+  .set .set-pal .set-palsw,
+  .set .set-pal .set-paladd {
+    width: 100%;
+    min-width: var(--control-h-touch);
+  }
+}
+@container (max-width: 240px) {
+  .set .set-pal { grid-template-columns: repeat(3, minmax(0, var(--space-12))); }
+}
 
 /* ── status banners ──────────────────────────────────────── */
 

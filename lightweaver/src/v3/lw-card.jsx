@@ -2,6 +2,7 @@ import { BackChevron } from '../components/ui/BackChevron.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
+import { cardToolBackLabel } from '../components/card/cardPresentation.js';
 import { FirstCardIntro, FirstRunGuide, FirstVisitChoices } from '../components/card/FirstRunGuide.jsx';
 import { useCardTabs } from './CardTabsContext.jsx';
 import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
@@ -124,7 +125,7 @@ function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checkin
         {!focused && <IconHardware />}
         <strong>{focused ? 'Wi-Fi or firmware' : checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>}
-      {focused && <h2 className="sh-intro-local">Work offline</h2>}
+      {(focused || showingFind) && <h2 className="sh-intro-local">Work offline</h2>}
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         {!focused && <IconLayout />}
         <strong>Start a layout</strong>
@@ -934,7 +935,7 @@ function ConnectionLogPanel() {
   };
   return (
     <div className="card-support-panel" data-testid="connection-log-panel">
-      <h2>Connection log</h2>
+      <h2>Connection history</h2>
       <p>
         Every time Studio&rsquo;s connection to the card changed, with the reason and how long
         it lasted. It survives a reload, keeps the most recent {CARD_LINK_JOURNAL_LIMIT} changes, and
@@ -1198,7 +1199,9 @@ function CardProjectAccount({ onOpenProjects }) {
 function CardResetReview({ cardId, onOpenInstaller }) {
   const dialog = useRef(null);
   return (
-    <div className="card-reset-review" role="group" aria-label="Erase and reinstall">
+    <div className="card-reset-review" role="group" aria-label="Card maintenance">
+      <strong>Card maintenance</strong>
+      <span>{cardId || 'No card selected'}</span>
       <button type="button" className="lw-link" aria-haspopup="dialog" aria-describedby="card-reset-warning"
         onClick={() => dialog.current.showModal()}>Flash card and start fresh</button>
       <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
@@ -1224,6 +1227,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   const homeName = useCardHomeName(cardLink);
   // Where the header's connection chip mounts: SetupScreen owns the connection
   // facts, the header owns the place, so the chip is portalled into this slot.
+  const [guideSlot, setGuideSlot] = useState(null);
   const [chipSlot, setChipSlot] = useState(null);
   const bodyRef = useRef(null);
   const mountedRef = useRef(false);
@@ -1656,7 +1660,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       <SetupScreen
         {...cardProps}
         onOpenLocalHandoff={onOpenLocalHandoff}
-        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable}
+        firstRunGuide={showWelcome && <FirstRunGuide deviceRef={setGuideSlot} onFindCard={() => findStarter(true)} finding={checkingCable}
           networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind}
           wifiCheck={{ station: retryStation, problem: firstFindIssue, choosePort: chooseFirstPort, retry: () => findStarter(false, retryStation) }}
           connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
@@ -1705,7 +1709,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
         onLayoutWaitChange={setLayoutWaiting}
         onCountEditor={setCountEditor}
         installAction={installAction}
-        chipHost={chipSlot}
+        chipHost={guideSlot || chipSlot}
+        guideShowsProgress={Boolean(guideSlot)}
         renderHomePanels={(openingInstalled, checkingSave) => (
           <CardHomePanels
             {...cardProps}
@@ -1740,7 +1745,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       />
     </>
   );
-  else if (route.section === 'settings') content = <SettingsScreen embedded mode="card" {...cardProps} />;
+  else if (route.section === 'settings') content = <SettingsScreen embedded mode="card" {...cardProps} onOpenConnectionCenter={onOpenConnectionCenter} />;
   else if (route.section === 'support') content = (
     <CardSupport tool={route.supportTool} cardProps={cardProps} onOpenConnectionCenter={onOpenConnectionCenter} onOpenSection={onOpenSection} />
   );
@@ -1797,18 +1802,16 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     : route.section === 'install' && installTitle ? installTitle
       : SUPPORT_TOOLS.find(([id]) => id === route.supportTool)?.[1] || SECTION_HEADINGS[route.section];
   const fromHash = window.history.state?.cardToolFrom;
-  const fromRoute = fromHash ? cardRouteFromHash(fromHash) : null;
+  const fromRoute = typeof fromHash === 'string' ? cardRouteFromHash(fromHash) : null;
   const backToSupport = fromRoute?.section === 'support'
-    || (!fromRoute && route.supportTool && route.supportTool !== 'recovery');
+    || (!fromRoute && route.supportTool);
   // Every page under Card has the same way out, in the same place: a back
   // control on the title line. Install and Preferences used to have none, and
   // Workshop's said "Back to Hardware" while it landed on Card Home.
   const boards = route.section === 'boards';
   const showToolBack = !home && !boards;
   const toolsHeader = showToolBack && !workshop;
-  const toolBackLabel = route.section === 'settings' && fromRoute?.supportTool === 'guide'
-    ? 'Back to install guide'
-    : backToSupport ? 'Back to Support' : 'Back to Card';
+  const toolBackLabel = cardToolBackLabel(route, fromRoute);
   const toolBackSection = backToSupport ? 'support' : workshop ? 'overview' : 'setup';
   return (
     <div className="screen card-workspace-screen">
@@ -1964,9 +1967,9 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
               {showPublicWorkerStart && (
                 <div className="card-first-run-options">
                   <CardProjectAccount />
-                  {!choices.length && resetReview}
                 </div>
               )}
+              {showPublicWorkerStart && !choices.length && resetReview}
             </div>
           ) : content}
         </main>

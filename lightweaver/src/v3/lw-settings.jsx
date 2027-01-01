@@ -34,6 +34,7 @@ import {
   readStoredCardHost,
   writeStoredCardHost,
 } from '../lib/cardConnection.js';
+import { projectCopyTarget } from '../components/card/cardPresentation.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { saveProjectToCardFromGesture } from '../lib/cardProjectSave.js';
 import { holdUpdateForCardSave } from '../lib/keepOnPiece.js';
@@ -191,7 +192,7 @@ const SettingsFieldContext = createContext(null);
     );
   }
 
-  function SettingsScreen({ embedded = false, mode = 'all', cardLink = {} } = {}) {
+  function SettingsScreen({ embedded = false, mode = 'all', cardLink = {}, onOpenConnectionCenter } = {}) {
     const {
       projectId,
       projectLifecycle,
@@ -328,6 +329,7 @@ const SettingsFieldContext = createContext(null);
 
     const loadMethod = cardLoadMethodForProtocol(typeof window !== 'undefined' ? window.location.protocol : 'https:');
     const directPushAvailable = loadMethod.directPush;
+    const copyTarget = projectCopyTarget(cardLink, getActiveCardTransportAuthority(cardHost));
 
     const saveProjectToCard = async () => {
       const authority = getActiveCardTransportAuthority(cardHost);
@@ -457,9 +459,9 @@ const SettingsFieldContext = createContext(null);
                   <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span><span className="m">{directPushAvailable ? 'local card write' : 'copy or download'}</span></div>
                   <Row label="Editable project" hint="A full project copy; separate from the installed configuration" stack>
                     <div>
-                      <p className="copy-target">Destination <strong>{cardLink?.card?.id || 'No card selected'}</strong></p>
-                      <div className="set-actions">
-                        <button
+                      <div className="set-actions copy-destination" data-testid="copy-destination">
+                        <p className="copy-target">Destination <strong>{copyTarget || 'No card selected'}</strong></p>
+                        {copyTarget || cardProjectSave.status === 'pending' ? <button
                           className="btn primary"
                           type="button"
                           onClick={saveProjectToCard}
@@ -467,14 +469,14 @@ const SettingsFieldContext = createContext(null);
                           data-testid="save-project-to-card"
                         >
                           {cardProjectSave.status === 'pending' ? 'Saving project…' : 'Save project to this card'}
-                        </button>
+                        </button> : <button className="btn" type="button" onClick={onOpenConnectionCenter}>Choose card</button>}
                         {cardProjectSave.status === 'pending' && (
                           <button className="btn ghost-sm" type="button" onClick={() => cardProjectSaveAbortRef.current?.abort()}>Cancel</button>
                         )}
                       </div>
-                      <p className="hh">{!cardLink?.card?.id ? 'Connect a card to save a project copy.' : cardNeedsTouch(cardLink?.readiness)
+                      {copyTarget && <p className="hh">{cardNeedsTouch(cardLink?.readiness)
                         ? 'When prompted, touch a physical control on the card. The card must confirm that gesture before Studio can save.'
-                        : 'Studio saves to this exact card. Nothing needs pressing on the card.'}</p>
+                        : 'Studio saves to this exact card. Nothing needs pressing on the card.'}</p>}
                       <p className="hh">Open copy: <strong>{projectCopySource}</strong>{cardProjectSave.progress ? ` · ${cardProjectSave.progress}` : ''}</p>
                     </div>
                   </Row>

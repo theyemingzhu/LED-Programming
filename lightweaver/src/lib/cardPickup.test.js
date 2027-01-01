@@ -659,9 +659,10 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true, st
     performance: { now: () => stream.now }, CARD_LOOK_MS: 30000,
     readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),
     isCardLinkConnected: snapshot => snapshot.state === 'connected-direct',
-    selectPickerCard: async (card, { expectedProject, liveSwitch }) => {
+    selectPickerCard: async (card, { expectedProject, liveSwitch, readTabLabels }) => {
       if (card.id === previous.card.id) return { ok: false }; // unavailable on return
       if (stream) {
+        stream.tabLabels = readTabLabels === deps.tabPickups.records;
         stream.events.push('read');
         if (stream.read) await stream.read();
       }
@@ -710,6 +711,7 @@ test('a warm card tab can read during live stop but cannot carry a stale handoff
     const switched = ['live', 'idle', 'Find'].includes(scenario);
     const result = await pending;
     assert.equal(result.ok, switched, scenario);
+    assert.equal(stream.tabLabels, scenario !== 'Find', 'only tab presses reuse the session reader');
     assert.deepEqual(events, switched ? ['stop', 'read', 'activate'] : ['stop', 'read'], scenario);
     assert.equal(f.reads(), switched ? 1 : 0, 'only a current selection gets an independent final check');
     if (!switched) assert.deepEqual(f.calls, []);
