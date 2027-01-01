@@ -4906,6 +4906,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["lookWithClock"] = 1;
+  runtimeWriteLookWithClockIds(doc["lookWithClockIds"].to<JsonArray>());
   doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;

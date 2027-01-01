@@ -74,6 +74,10 @@ uint32_t runtimeStateRevision();
 // capability sharedClock: set every zone's animation clock (milliseconds) as of
 // now. Applied at the next frame. Writes nothing to storage.
 void runtimeSetSharedClock(uint32_t clockMs);
+// The installed whole-piece transaction draws the selected look with its new
+// clock in one pass. There is no queued action for a later loop iteration.
+void runtimeWriteLookWithClockIds(JsonArray ids);
+bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appliedAt);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();

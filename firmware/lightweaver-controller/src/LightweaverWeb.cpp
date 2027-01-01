@@ -2889,6 +2889,78 @@ void handleLookTuningControl(JsonObjectConst request) {
   server.send(200, "application/json", body);
 }
 
+// A legacy card rejects clockMs mixed with any look. A capable card takes
+// only this whole, bound command. No posted work survives the request.
+void handleLookWithClockControl(JsonDocument& doc) {
+  const String id = doc["patternId"] | "";
+  if (server.args() || !doc.is<JsonObject>() || doc.size() != 5 ||
+      !id.length() || id.length() > 32 || doc["patternId"].as<JsonString>().size() != id.length() ||
+      !doc["syncZones"].is<bool>() || !doc["syncZones"].as<bool>() ||
+      !doc["clockMs"].is<uint32_t>() ||
+      doc["projectFingerprint"].as<JsonString>().size() != 64 ||
+      doc["expectedHead"].as<JsonString>().size() != 64) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"incomplete clocked look\"}");
+    return;
+  }
+  const String card = runtimeCardId(), boot = runtimeBootId();
+  const auto& head = lightweaverProjectRepository().head().current;
+  if (!corsOriginAllowed(server.header("Origin")) || !runtimeConfigPtr ||
+      lightweaver::exactWriteIdentity(server.header("X-Lightweaver-Card-Id").c_str(),
+          server.header("X-Lightweaver-Boot-Id").c_str(), card.c_str(), boot.c_str()) !=
+          lightweaver::ExactWriteResult::accepted ||
+      runtimeConfigPtr->projectFingerprint != doc["projectFingerprint"].as<const char*>() ||
+      head != doc["expectedHead"].as<const char*>()) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"card or project changed\"}");
+    return;
+  }
+  constexpr auto scope = ProvisioningOutputScope::AllOutputs;
+  const uint8_t count = runtimeAffectedOutputCount("", true, scope);
+  if (count != runtimeConfigPtr->outputCount || !provisioningControlAdvancesRevision(true, scope, count)) {
+    server.send(422, "application/json", "{\"ok\":false,\"error\":\"check the active outputs\"}");
+    return;
+  }
+  const uint32_t clockMs = doc["clockMs"].as<uint32_t>();
+  JsonDocument out(lwPsramJsonAllocator());
+  out["ok"] = true;
+  out["cardId"] = card;
+  out["bootId"] = boot;
+  out["projectFingerprint"] = runtimeConfigPtr->projectFingerprint;
+  out["projectHead"] = head;
+  out["clockMs"] = clockMs;
+  out["patternId"] = id;
+  out["confirmedLook"]["patternId"] = id;
+  out["confirmedLook"]["zone"] = "";
+  out["confirmedLook"]["syncZones"] = true;
+  out["affectedOutputCount"] = count;
+  out["affectedOutputScope"] = "all-active-outputs";
+  JsonArray affected = out["affectedOutputs"].to<JsonArray>();
+  for (uint8_t i = 0; i < count; ++i) {
+    const String output = runtimeAffectedOutputId("", true, scope, i);
+    if (!output.length() || output != runtimeConfigPtr->outputs[i].id || !affected.add(output)) {
+      server.send(422, "application/json", "{\"ok\":false,\"error\":\"output unavailable\"}");
+      return;
+    }
+  }
+  uint32_t appliedAt = 0;
+  if (out.overflowed() || !runtimePlayLookWithClock(id, clockMs, appliedAt)) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"clocked look unavailable\"}");
+    return;
+  }
+  out["stateRevision"] = runtimeAdvanceStateRevision();
+  out["appliedAtUptimeMs"] = appliedAt;
+  out["appliedPatternId"] = runtimeCurrentPatternId();
+  out["blackout"] = runtimeIsBlackedOut();
+  out["outputCalibrationActive"] = runtimeHasTransientOutputCalibration();
+  if (out.overflowed() || id != (out["appliedPatternId"] | "") || !runtimeGetSyncZones() ||
+      runtimeIsBlackedOut() || runtimeHasTransientOutputCalibration()) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"check playback before another command\"}");
+    return;
+  }
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
 // capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
 // zone's animation clock at that value as of now. The body is the number on its
 // own (the exact-write ids may ride along as expectedCardId). It sets no look,
@@ -2966,6 +3038,11 @@ void handleControlPost() {
           key != "lookTuning") valid = false;
     }
     if (!valid) { server.send(403, "application/json", "{\"ok\":false,\"error\":\"client control unavailable\"}"); return; }
+  }
+  if (!doc["expectedHead"].isUnbound() || !doc["projectFingerprint"].isUnbound() ||
+      (!doc["clockMs"].isUnbound() && !doc["patternId"].isUnbound())) {
+    handleLookWithClockControl(doc);
+    return;
   }
   if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
     handleSharedClockControl(doc);
