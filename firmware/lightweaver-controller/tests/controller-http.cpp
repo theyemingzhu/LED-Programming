@@ -1,5 +1,5 @@
 // Exercise the real bounded owner/controller endpoint and the guard used by
-// regular and raw handlers, without a radio, filesystem or serial device.
+// regular and raw handlers, using in-memory files and no devices.
 #include <cassert>
 #include <WebServer.h>
 #include "LightweaverController.h"
@@ -7,8 +7,14 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverProjectRepository.h"
 
+static fs::FS LittleFS;
+#include "project-staging.inc"
+
 uint32_t g_hostMillis = 1000;
 static ControllerJob job = ControllerJob::None;
+static bool probation = false, mutationsEnabled = true;
+bool lightweaverFirmwareBootProbationActive() { return probation; }
+bool lightweaverCardStudioMutationsEnabled() { return mutationsEnabled; }
 static bool usbFence = false;
 static bool discovery = false, httpLease = false, streaming = false, media = false;
 bool lightweaverWifiJoinInFlight() { return usbFence; }
@@ -30,7 +36,10 @@ void runtimeCancelStream() {}
 void stopLightweaverHttpFrameStream() { ++retired; }
 void lightweaverCrashNoteActivity(const char*) {}
 bool LightweaverProjectRepository::begin(String& head, bool) {
-  head_.current = head; return true;
+  head_.current = head;
+  head_.knownGood = "previous";
+  available_ = true;
+  return true;
 }
 LightweaverProjectRepository& lightweaverProjectRepository() {
   static LightweaverProjectRepository repository;
@@ -66,6 +75,83 @@ static JsonDocument submit(WebServer& web, const char* action, const char* id, u
   if (code == 403) return doc;
   assert(doc["controller"]["active"].is<bool>() && doc["controller"]["busy"].is<bool>());
   return doc;
+}
+
+static void startUpload() {
+  auto& repo = lightweaverProjectRepository();
+  const String hash(std::string(64, 'a'));
+  String message;
+  assert(repo.beginStaging("tree", 8, 4, hash, hash, "head-a", message));
+  reportProjectResult(true, "/api/projects/begin");
+  assert(repo.stagingActive());
+}
+
+static void checkAbandonedUpload() {
+  auto& repo = lightweaverProjectRepository();
+  LittleFS.files = {{"/lw-config/installed", "saved look"},
+                    {"/lw-projects/immutable-current.json", "current"},
+                    {"/lw-projects/immutable-previous.json", "previous"},
+                    {LW_PROJECT_HEAD_PATH, "valid head"}};
+  // Leave just enough quota for one eight-byte upload. Even a torn first
+  // chunk would block a new begin() because preflight precedes cleanup.
+  const size_t occupied = repo.quotaBytes() - LW_PROJECT_RECOVERY_HEADROOM_BYTES - 8 - repo.usedBytes();
+  LittleFS.files["/existing-media"] = std::string(occupied, 'x');
+  const auto originals = LittleFS.files;
+  g_hostMillis = UINT32_MAX - 1000;
+  startUpload();
+  assert(!strcmp(controllerUsbWifiBusyReason(), "project-upload"));
+  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS - 1;
+  pollController();
+  assert(repo.stagingActive());
+  const uint8_t chunk[] = {1, 2, 3, 4};
+  String message;
+  assert(repo.appendChunk(0, chunk, sizeof(chunk), message));
+  reportProjectResult(true, "/api/projects/chunk");
+  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS - 1;
+  assert(!repo.appendChunk(0, chunk, sizeof(chunk), message));  // refused, no progress
+  reportProjectResult(false, "/api/projects/chunk");
+  assert(!strcmp(controllerUsbWifiBusyReason(), "project-upload"));
+  assert(LittleFS.files.at(LW_PROJECT_STAGING_PATH).size() == sizeof(chunk));
+  assert(!repo.preflight("tree", 8, "head-a", message));
+  LittleFS.files[LW_PROJECT_HEAD_TMP_PATH] = "interrupted";
+  ++g_hostMillis;
+  pollController();  // legacy transfer with no active controller lease
+  assert(!repo.stagingActive());
+  assert(LittleFS.files == originals);
+  assert(repo.currentHead() == "head-a" && repo.head().knownGood == "previous");
+  assert(!repo.appendChunk(1, chunk, sizeof(chunk), message));
+  assert(repo.preflight("tree", 8, "head-a", message));
+  assert(!repo.preflight("tree", 8, "stale", message));
+  assert(!controllerUsbWifiBusyReason());
+
+  startUpload();
+  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS;
+  job = ControllerJob::Firmware;
+  pollController();
+  assert(repo.stagingActive());
+  job = ControllerJob::None;
+  probation = true;
+  assert(!strcmp(controllerUsbWifiBusyReason(), "project-upload"));
+  assert(repo.stagingActive());
+  probation = false;
+  mutationsEnabled = false;
+  pollController();
+  assert(repo.stagingActive());
+  mutationsEnabled = true;
+  assert(!controllerUsbWifiBusyReason());
+  assert(!repo.stagingActive() && LittleFS.files == originals);
+
+  // A successful commit closes its job. No timer may clean a future file.
+  startUpload();
+  repo.cleanupAbandonedStaging();
+  reportProjectResult(true, "/api/projects/commit");
+  LittleFS.files[LW_PROJECT_HEAD_TMP_PATH] = "unrelated";
+  noteControllerJob(ControllerJob::Candidate);
+  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS;
+  pollController();
+  assert(!controllerUsbWifiBusyReason());
+  assert(LittleFS.files.at(LW_PROJECT_HEAD_TMP_PATH) == "unrelated");
+  LittleFS.files.erase(LW_PROJECT_HEAD_TMP_PATH);
 }
 
 int main() {
@@ -230,10 +316,7 @@ int main() {
   noteControllerJob(ControllerJob::Candidate);
   assert(!strcmp(controllerUsbWifiBusyReason(), "wiring-candidate"));
   noteControllerJob(ControllerJob::Candidate, true);
-  noteControllerJob(ControllerJob::Project);
-  assert(!strcmp(controllerUsbWifiBusyReason(), "project-upload"));
-  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS;
-  assert(!controllerUsbWifiBusyReason());
+  checkAbandonedUpload();
   discovery = true; assert(!strcmp(controllerUsbWifiBusyReason(), "discovery")); discovery = false;
   media = true; assert(!strcmp(controllerUsbWifiBusyReason(), "media-upload")); media = false;
   httpLease = true; assert(!strcmp(controllerUsbWifiBusyReason(), "live-stream")); httpLease = false;
@@ -245,5 +328,18 @@ int main() {
   assert(!lightweaverOwnerCapability().active(millis()));
   assert(submit(web, "claim", first, 8, 409)["reason"] == "controller-changed");
   assert(submit(web, "claim", first, 9, 200)["controller"]["active"]);
+  // A controller renewal keeps its lease but is not project progress.
+  startUpload();
+  g_hostMillis += LW_OWNER_CAPABILITY_TTL_MS - 5000;
+  assert(submit(web, "renew", first, 10, 200)["controller"]["busy"]);
+  g_hostMillis += 5000;
+  pollController();
+  assert(!lightweaverProjectRepository().stagingActive());
+  web.route("/api/projects/begin");
+  headers(web, second, "10");
+  assert(!admitControllerMutation(web));
+  headers(web, first, "10");
+  assert(admitControllerMutation(web));
+  assert(controllerProofCurrent(web));
   delete web.handler;
 }

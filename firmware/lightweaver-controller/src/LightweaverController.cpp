@@ -2,7 +2,9 @@
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <WebServer.h>
+#include "LightweaverCardStudio.h"
 #include "LightweaverControllerLease.h"
+#include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverMedia.h"
@@ -17,6 +19,10 @@ lightweaver::ControllerLease lease;
 ControllerJob staged = ControllerJob::None;
 uint32_t lastProgress = 0;
 
+bool stagedJobExpired(uint32_t now) {
+  return now - lastProgress >= LW_OWNER_CAPABILITY_TTL_MS;
+}
+
 // Multipart uploads and a staged candidate have gaps between requests. A
 // crashed client loses the reservation after one permission lifetime without
 // accepted progress. Firmware, probation and Wi-Fi use the runtime's own end.
@@ -25,7 +31,18 @@ ControllerJob jobAt(uint32_t now) {
   if (job != ControllerJob::None) return job;
   if (lightweaverWifiJoinInFlight()) return ControllerJob::Joining;
   if (lightweaverMediaControllerBusy(now)) return ControllerJob::Media;
-  if (now - lastProgress >= LW_OWNER_CAPABILITY_TTL_MS) staged = ControllerJob::None;
+  if (staged == ControllerJob::None || !stagedJobExpired(now)) return staged;
+  // A stale project upload still blocks saves and firmware preflight until
+  // its repository transaction ends. Retire only this job's temporary files.
+  if (staged == ControllerJob::Project) {
+    auto& repo = lightweaverProjectRepository();
+    if (repo.stagingActive()) {
+      if (!repo.available() || !lightweaverCardStudioMutationsEnabled() ||
+          lightweaverFirmwareBootProbationActive()) return staged;
+      repo.cleanupAbandonedStaging();
+    }
+  }
+  staged = ControllerJob::None;
   return staged;
 }
 
@@ -143,7 +160,9 @@ void noteControllerJob(ControllerJob job, bool complete) {
 
 void pollController() {
   const uint32_t now = millis();
-  if (lease.active() && !lease.remaining(now)) refresh(now);
+  // Legacy uploads have no controller lease. Renewal alone is not progress.
+  if ((lease.active() && !lease.remaining(now)) ||
+      (staged == ControllerJob::Project && stagedJobExpired(now))) refresh(now);
 }
 
 void writeControllerStatus(JsonDocument& doc) {
