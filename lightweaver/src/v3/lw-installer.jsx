@@ -20,10 +20,10 @@ import { useProject } from '../state/ProjectContext.jsx';
     ["Shared ground", "GND", "required between card and LED supply"],
   ];
   const STEPS = [
-    { t: "Flash the card", b: `Use Chrome or Edge on a computer. ${USB_SOCKET_HINT} Select the card’s serial port in Studio.`, a: "Open flash", go: "flash" },
-    { t: "Wire one output first", b: "Connect LED data to GPIO 16 through the level shifter. Power LEDs from the final supply, not USB. Confirm shared ground before lighting anything." },
+    { t: "Flash the card", b: `Use Chrome or Edge on a computer. ${USB_SOCKET_HINT} Select the card’s serial port in Studio.`, a: "Flash chip", go: "flash" },
+    { t: "Wire one output first", b: "Connect LED data to GPIO 16 through the level shifter.", wiring: true },
     { t: "Join setup WiFi", b: "After flashing, look for a WiFi network whose name starts with Lightweaver- and ends in four characters unique to this card. Join it, open 192.168.4.1, then add the shop or customer WiFi and set the hostname." },
-    { t: "Load the project", b: "Open the public Studio, choose patterns, layout, and settings. Save the card package through the card page so it survives reboot.", a: "Open settings", go: "settings" },
+    { t: "Load the project", b: "Open the public Studio, choose patterns, layout, and settings. Save the card package through the card page so it survives reboot.", a: "Save project to card", go: "settings" },
     { t: "Prove it survives", b: "Reboot the card. Confirm the right pattern starts, the dial dims and brightens, dial press changes looks, and the inner and outer zones match the project." },
   ];
   const STOPS = [
@@ -126,10 +126,6 @@ import { useProject } from '../state/ProjectContext.jsx';
                 <InstallerHeading>Worker install</InstallerHeading>
                 <p>Flash the card, wire the piece, load the project, then run the bench checks before it leaves the shop.</p>
               </div>
-              <div className="inst-actions">
-                <button className="btn primary" onClick={() => goTo("flash")}>{I.bolt}Flash chip</button>
-                <button className="btn" onClick={() => goTo("settings")}>Save project to card</button>
-              </div>
             </header>
 
             <div className="inst-grid">
@@ -143,8 +139,13 @@ import { useProject } from '../state/ProjectContext.jsx';
                         <div className="inst-stepbody">
                           <strong>{s.t}</strong>
                           <p>{s.b}</p>
+                          {s.wiring && <div className="inst-stops inst-wiring-checks" role="group" aria-label="Before lighting the strip">
+                            {STOPS.map(([title, note]) => (
+                              <div className="inst-stop" key={title}><strong>{title}</strong><span>{note}</span></div>
+                            ))}
+                          </div>}
+                          {s.a && <button className="btn inst-step-action" onClick={() => goTo(s.go)}>{s.go === 'flash' && I.bolt}{s.a}</button>}
                         </div>
-                        {s.a && <button className="btn ghost-sm" onClick={() => goTo(s.go)}>{s.a}</button>}
                       </div>
                     ))}
                   </div>
@@ -165,15 +166,6 @@ import { useProject } from '../state/ProjectContext.jsx';
               </div>
 
               <aside className="inst-stack">
-                <section className="card inst-sec">
-                  <div className="sec-h"><span className="t">Hard stops</span><span className="m">fix before shipping</span></div>
-                  <div className="inst-stops">
-                    {STOPS.map(([t, b]) => (
-                      <div className="inst-stop" key={t}><strong>{t}</strong><span>{b}</span></div>
-                    ))}
-                  </div>
-                </section>
-
                 <section className="card inst-sec">
                   <div className="sec-h"><span className="t">If something fails</span><span className="m">recovery</span></div>
                   <div className="inst-fails">

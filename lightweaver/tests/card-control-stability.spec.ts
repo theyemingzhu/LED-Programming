@@ -34,6 +34,7 @@ async function setup(page: Page, baseURL: string, cards: typeof strip[], selecte
     });
     const spec = {
       ...cardState('installed-different'), projectId: project.id, projectName: project.name, exactWrites: true,
+      firmwareVersion: '1.9.1', buildNumber: 3500,
       ownerNoTouch: true, cardNameSupported: true, cardName: card.name,
     };
     const board = createCardSimulator(spec, { cardId: card.id });
@@ -62,6 +63,98 @@ async function measure(targets: Locator[]) {
     return box;
   }));
 }
+
+test('Control groups each card with its own chip and keeps inspection read-only at phone width', async ({ page, baseURL }, info) => {
+  const oxygen = { ...sky, name: 'Oxygen' };
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const readOnly = await setup(page, baseURL!, [oxygen, neon], oxygen);
+  await page.goto(STUDIO_ORIGIN + '/#screen=card', { waitUntil: 'domcontentloaded' });
+  const control = page.getByTestId('controller-menu');
+  const panel = page.getByTestId('controller-panel');
+  await expect(control).toHaveAttribute('data-card-id', oxygen.id, { timeout: 20_000 });
+  await expect(tab(page, neon)).toHaveAttribute('data-dot', 'on');
+  await control.press('Enter');
+  await expect(panel).toBeFocused();
+  const rows = panel.getByTestId('controller-row');
+  await expect(rows).toHaveCount(2);
+  await expect(panel.getByTestId('controller-claim')).toBeEnabled();
+  await panel.screenshot({ path: info.outputPath('control-desktop.png') });
+  for (const [card, symbol] of [[oxygen, 'O'], [neon, 'Ne']] as const) {
+    const row = panel.getByRole('group', { name: card.name + ' · ' + card.id, exact: true });
+    await expect(row).toContainText(card.id);
+    await expect(row).toContainText(card.title);
+    await expect(row).toContainText('Revision 4');
+    await expect(row).toContainText('Firmware build 3500');
+    await expect(row).toContainText('Wi-Fi');
+    await expect(row).toContainText('Checked');
+    await expect(row).toContainText('No one has control');
+    await expect(row).toHaveAttribute('data-owned', 'false');
+    const chip = row.locator('.ct-device-chip[aria-hidden="true"]');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveText(symbol);
+  }
+  for (const name of ['Close', 'Recent check']) {
+    await page.keyboard.press('Tab');
+    await expect(panel.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Tab');
+  await expect(panel.getByTestId('controller-label')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(control).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 760 });
+  await control.click();
+  await expect(panel).toBeInViewport();
+  await panel.screenshot({ path: info.outputPath('control-phone.png') });
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const row of await rows.all()) {
+    await row.locator('.ct-device-chip').click();
+    await expect(row).toHaveAttribute('data-owned', 'false');
+  }
+  await expect(control).toHaveAttribute('data-card-id', oxygen.id);
+  await expect(control).toHaveAttribute('data-state', 'free');
+  const other = panel.getByRole('group', { name: neon.name + ' · ' + neon.id, exact: true });
+  await page.route('http://' + neon.host + '/api/status**', route => route.abort('connectionrefused'));
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(other).toHaveAttribute('data-stale', 'true');
+  await expect(other).toContainText('Last reply');
+  await expect(other).toContainText('Last known');
+  await expect(other).not.toContainText(/Firmware build|Wi-Fi|Mandala/);
+  await expect(other.getByRole('button')).toHaveCount(0);
+  await other.scrollIntoViewIfNeeded();
+  await panel.screenshot({ path: info.outputPath('control-stale.png') });
+  await page.keyboard.press('Escape');
+  await expect(control).toBeFocused();
+  readOnly();
+});
+
+test('Control keeps keyboard focus when a card action replaces its button', async ({ page, baseURL }) => {
+  const readOnly = await setup(page, baseURL!, [sky], sky);
+  await page.goto(STUDIO_ORIGIN + '/#screen=card', { waitUntil: 'domcontentloaded' });
+  const control = page.getByTestId('controller-menu');
+  const panel = page.getByTestId('controller-panel');
+  await expect(control).toHaveAttribute('data-card-id', sky.id, { timeout: 20_000 });
+  await control.press('Enter');
+  await expect(panel).toBeFocused();
+  for (const [action, result] of [['view', 'view'], ['claim', 'owned'], ['release', 'view']]) {
+    const button = panel.getByTestId('controller-' + action);
+    await expect(button).toBeEnabled();
+    await button.press('Enter');
+    await expect(control).toHaveAttribute('data-state', result);
+    expect.soft(await panel.evaluate(el => el.contains(document.activeElement)), action).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(control).toBeFocused();
+  // If focus has already moved outside the dialog, Escape leaves it there.
+  await control.press('Enter');
+  await expect(panel).toBeFocused();
+  const outside = page.getByTestId('card-tabs-add');
+  await outside.focus();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(outside).toBeFocused();
+  readOnly();
+});
 
 test('Control of Sky stays put when the second card’s Release expires', async ({ page, baseURL }) => {
   test.setTimeout(65_000);

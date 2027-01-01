@@ -25,6 +25,9 @@ import { useCardProjectLink } from '../../v3/useCardProjectLink.js';
 import { useFoundCard } from '../../v3/useFoundCard.js';
 import { StartHereArt } from './startHereArt.jsx';
 import './start-here.css';
+import './first-visit-groups.css';
+
+const stepName = { card: 'Card', project: 'Project', lights: 'Lights' };
 
 const MAX_TILES = 4;
 // A local-only distribution has no account service behind its login URL.
@@ -172,7 +175,12 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
         if (finding && event.key === 'Escape') { event.stopPropagation(); onCancelFind?.(); }
       }}>
       <div className="sh-intro-plug" data-testid="first-run-card" data-current="true">
-        <StartHereArt id={step.art} />
+        {!canUseUsb || offerWifi || networkQuestion ? (
+          <svg viewBox="0 0 24 24" className="sh-intro-wifi" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <path d="M2 8a15 15 0 0 1 20 0M5 11a11 11 0 0 1 14 0M8 14a6 6 0 0 1 8 0" />
+            <circle cx="12" cy="18" r="1.5" fill="currentColor" stroke="none" />
+          </svg>
+        ) : <StartHereArt id={step.art} />}
         <div>
           <h1 id="first-card-title">{step.headline}</h1>
           <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE
@@ -326,8 +334,9 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
         <h2>Start here</h2>
         <ol className="sh-progress" aria-label="Progress">
           {guide.steps.map(step => (
-            <li key={step.id} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'} aria-label={`Step ${step.number}${step.done ? ', done' : ''}`}>
-              {step.done ? '✓' : step.number}
+            <li key={step.id} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'} aria-current={step.current ? 'step' : undefined}
+              aria-label={`Step ${step.number}, ${stepName[step.id]}${step.done ? ', done' : ''}`}>
+              <span>{step.done ? '✓' : step.number}</span>{stepName[step.id]}
             </li>
           ))}
         </ol>

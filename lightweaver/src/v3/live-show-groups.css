@@ -1,0 +1,53 @@
+.sh .sh-source-name {
+  font-weight: 600;
+  font-size: var(--text-control);
+  color: var(--text-hi);
+}
+.room-slot-primary:has(.sh-destination) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-3);
+}
+.sh-destination {
+  display: grid;
+  min-width: 0;
+  max-width: 25ch;
+  color: var(--text-mid);
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  text-align: right;
+}
+/* In the room header the destination and status must share its single row.
+   Phones render these controls inside the taller transport instead. */
+.room-slot-primary .sh-destination {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 40ch;
+  white-space: nowrap;
+}
+.room-slot-primary .sh-destination span { flex: none; }
+.sh-destination strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-hi);
+  font-size: var(--text-control);
+}
+.sh .sh-input-level {
+  display: flex;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+}
+@media (max-width: 640px) {
+  .sh .transport .sh-destination {
+    order: 2;
+    text-align: left;
+    flex: 1 1 100px;
+  }
+  .sh .transport .sh-destination + .btn { order: 3; }
+  .sh .transport .show-stream-execution { order: 4; }
+}

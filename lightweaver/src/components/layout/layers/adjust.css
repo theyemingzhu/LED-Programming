@@ -93,3 +93,18 @@
   .adj-stop, .adj-segments button { min-height: var(--lw-tap); }
   .adj-stop { width: var(--lw-tap); }
 }
+
+.adj-assignment {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+  margin-block-end: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.adj-assignment .adj-head { flex-wrap: wrap; }
+.adj-assignment .adj-place {
+  flex: 1 1 10ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

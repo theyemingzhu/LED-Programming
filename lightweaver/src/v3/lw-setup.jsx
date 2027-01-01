@@ -1807,7 +1807,7 @@ export function SetupScreen({
             {chipHost && createPortal(connectChip, chipHost)}
             <div className="lw-mod-head">
               <span className={`lw-led${exactTransport ? ' is-live' : ''}`} aria-hidden="true" />
-              <span className="t">Status</span>
+              <span className="t">{startActions ? 'Card and project' : 'Status'}</span>
               {firmwareBannerCopy && (
                 <button
                   type="button"

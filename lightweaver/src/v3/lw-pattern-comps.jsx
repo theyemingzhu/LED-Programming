@@ -103,7 +103,7 @@ export function CompSections({ groupings, groupingId, players, selectedKey, onSe
         const on = row.key === selectedKey;
         const name = row.key.startsWith('strip:') ? stripName(row.name) : row.name;
         return (
-          <div key={row.key} className={`pm-section-entry${on ? ' on' : ''}${fill ? ' has-fill' : ''}`} style={fill ? { '--pm-fill': fill } : undefined}>
+          <div key={row.key} className={`pm-section-entry${on ? ' on' : ''}`}>
             <button type="button" className={`pm-section-item${on ? ' on' : ''}`} aria-pressed={on} data-testid="comp-section" onClick={() => onSelect(row.key)}>
               <span className="pm-section-identity"><strong title={name}>{name}</strong><small>From Layout</small></span>
               <span className="pm-section-look">

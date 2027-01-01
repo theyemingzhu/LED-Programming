@@ -121,6 +121,7 @@ function finalStationWifiAuthority(link = {}) {
 export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded = false }) {
   const cap = useMemo(capabilities, []);
   const [job, setJob] = useState(null);
+  const [copyStatus, setCopyStatus] = useState('');
   const [run, setRun] = useState(() => readProductionRun());
   const [release, setRelease] = useState({ state: 'idle', value: null, error: '' });
   const [hardware, setHardware] = useState(null);
@@ -1245,7 +1246,26 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
   if (!cap.canProductionWebSerial) {
     const mobile = cap.isMobile;
     const retainedCode = new URLSearchParams(window.location.hash.slice(1)).get('job');
-    const handoff = <ProductionLandmark className="prod-handoff" ref={primaryRef} tabIndex={-1}><span className="prod-kicker">Production setup</span><ProductionHeading>{mobile ? 'Continue on a workshop computer' : 'Open this page in Chrome or Edge'}</ProductionHeading><p>{mobile ? 'Production USB setup needs a desktop or laptop. On that computer, open led.mandalacodes.com in Chrome or Edge and choose Production setup.' : 'Use the secure top-level led.mandalacodes.com page in desktop Chrome or Edge. Studio uses direct local HTTP when allowed and the card&rsquo;s own page from HTTPS.'}</p><code>led.mandalacodes.com/#screen=production{retainedCode ? `&job=${retainedCode}` : ''}</code>{retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}</ProductionLandmark>;
+    const address = 'led.mandalacodes.com/#screen=production' + (retainedCode ? '&job=' + encodeURIComponent(retainedCode) : '');
+    const copyAddress = async () => {
+      try {
+        await navigator.clipboard.writeText('https://' + address);
+        setCopyStatus('Workshop link copied.');
+      } catch {
+        setCopyStatus('Select the address and copy it by hand.');
+      }
+    };
+    const handoff = (
+      <ProductionLandmark className="prod-handoff" ref={primaryRef} tabIndex={-1}>
+        <span className="prod-kicker">Production setup</span>
+        <ProductionHeading>{mobile ? 'Continue on a workshop computer' : 'Open this page in Chrome or Edge'}</ProductionHeading>
+        <p>Production needs USB access. Open this address in Chrome or Edge on a desktop or laptop.</p>
+        <code>{address}</code>
+        {retainedCode && <p>Job code <strong>{retainedCode}</strong> is retained in this address.</p>}
+        <button type="button" className="btn primary" onClick={copyAddress}>Copy workshop link</button>
+        {copyStatus && <p role="status">{copyStatus}</p>}
+      </ProductionLandmark>
+    );
     return embedded ? <div className="prod-screen prod-embedded">{handoff}</div> : <div className="screen prod-screen">{handoff}</div>;
   }
 

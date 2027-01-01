@@ -12,11 +12,12 @@ import { connectedUsbIdentity, connectedSetupUsbId } from '../lib/connectedUsbCa
 import { deriveCardAction } from '../lib/cardActionAuthority.js';
 import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { requestGrantedInspection } from '../lib/usbInspection.js';
+import '../components/card/card-groups.css';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CardActionTrail } from '../components/card/CardActionTrail.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
-import { IconHardware, IconLayout, IconRecovery, IconSupport } from '../components/card/CardIcons.jsx';
+import { IconHardware, IconLayout, IconRecovery, IconSavedWork, IconSupport } from '../components/card/CardIcons.jsx';
 import { deriveStudioArrivalReadiness } from '../lib/studioArrivalReadiness.js';
 import { BoardManager, BoardManagerEntry } from '../components/card/BoardManager.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
@@ -105,27 +106,31 @@ const SUPPORT_TOOLS = [
   ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
   ['workshop', 'Batch production', 'Signed jobs, card identity, and pass records.'],
 ];
-// Support reads in the order of the question that brought you here: first
-// the tools that fix this card, then the maker's own tools (Impeccable pass
-// 2026-12-16; it was one grid of seven equal tiles).
+// Keep inspection and repair separate from commands that can write a device.
 const SUPPORT_GROUPS = [
-  ['Fix this card', ['recovery', 'connection-log', 'guide', 'technician']],
-  ['Maker tools', ['json', 'deployment', 'workshop']],
+  ['Fix this card', ['recovery', 'connection-log'], IconRecovery],
+  ['Installation', ['guide'], IconHardware],
+  ['Maker tools', ['json', 'deployment'], IconLayout],
+  ['Technician tools', ['technician', 'workshop'], IconSupport],
 ];
 
 function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind, focused = false }) {
   return (
-    <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
+    <div className="lw-worker-start" data-start-panel={focused ? 'intro' : 'overview'} data-testid="public-worker-start" role="group" aria-label="Start">
       {/* Disabling the focused button during the USB check moves focus to
           the document, so Escape from the options panel loses its opener. */}
       {onSetUpCard && <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card"
         aria-disabled={checking || undefined} onClick={checking ? undefined : onSetUpCard}>
+        {!focused && <IconHardware />}
         <strong>{focused ? 'Wi-Fi or firmware' : checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>}
+      {focused && <h2 className="sh-intro-local">Work offline</h2>}
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
+        {!focused && <IconLayout />}
         <strong>Start a layout</strong>
       </button>
       <button type="button" className="lw-worker-start-path" onClick={focused ? () => onOpenProjects('first-card') : onOpenProjects}>
+        {!focused && <IconSavedWork />}
         <strong>Open saved work</strong>
       </button>
     </div>
@@ -945,7 +950,7 @@ function ConnectionLogPanel() {
         <button type="button" className="btn" onClick={refresh}>Refresh</button>
         <button
           type="button"
-          className="btn ghost-sm"
+          className="btn ghost-sm history-clear"
           disabled={!entries.length}
           onClick={() => { clearCardLinkJournal(); refresh(); }}
         >Clear</button>
@@ -1046,9 +1051,9 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
     default:
       return (
         <nav className="card-support-groups" aria-label="Support tools">
-          {SUPPORT_GROUPS.map(([title, ids]) => (
+          {SUPPORT_GROUPS.map(([title, ids, GroupIcon]) => (
             <section key={title} className="card-support-group" aria-label={title}>
-              <h2>{title}</h2>
+              <h2><GroupIcon size={16} />{title}</h2>
               <div className="card-support-grid">
                 {ids.map(id => SUPPORT_TOOLS.find(tool => tool[0] === id)).map(([id, label, description]) => (
                   <button
@@ -1061,6 +1066,7 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
                       : onOpenSection('support', { tool: id, keepBack: true })}
                   >
                     <strong>{label}</strong><span>{description}</span>
+                    {(id === 'technician' || id === 'workshop') && <span className="support-write-note">Can change card software</span>}
                   </button>
                 ))}
               </div>
@@ -1192,7 +1198,7 @@ function CardProjectAccount({ onOpenProjects }) {
 function CardResetReview({ cardId, onOpenInstaller }) {
   const dialog = useRef(null);
   return (
-    <div className="card-reset-review">
+    <div className="card-reset-review" role="group" aria-label="Erase and reinstall">
       <button type="button" className="lw-link" aria-haspopup="dialog" aria-describedby="card-reset-warning"
         onClick={() => dialog.current.showModal()}>Flash card and start fresh</button>
       <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>

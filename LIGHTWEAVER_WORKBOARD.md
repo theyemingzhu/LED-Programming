@@ -7,6 +7,17 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · 29 Studio design treatments · 31 Dec 2026 Pacific
+
+Done locally on codex/studio-29 from d118d12e. Extended the Oxygen and Neon
+grouping across Studio. Checkpoint passed 7,768 tests and build. After two
+320px fixes, rebuilt and passed 10 browser regressions and 8 daylight checks.
+Impeccable found two existing Pattern Lab animation warnings. Blood Browser
+captured 50 paired views offline with preview workers blocked. Visual feedback remains open.
+Studio release requested for db184f50 and the controller tiles. Primary tracks
+publication under the common Git directory via background-release after merge.
+No physical checks, account access or firmware changes.
+
 ## Studio and card control — active, 2026-12-29
 
 ### First failures hidden by retries · 29 Dec, 00:09 PST · active

@@ -65,11 +65,134 @@
 .ct-menu { width: min(340px, calc(100vw - 16px)); }
 .ct-controller[data-state="owned"] { color: var(--accent-hi); border-color: var(--accent-line); }
 .ct-controller[data-state="other"], .ct-controller[data-state="busy"] { color: var(--text-hi); background: var(--bg-elev-2); }
-.ct-control-panel { overflow-wrap: anywhere; }
+.card-summary.ct-control-panel {
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--space-3);
+  background: var(--bg-app);
+  font-size: var(--text-small);
+  line-height: calc(var(--leading-body) - .15);
+  overflow-wrap: anywhere;
+}
+.ct-control-panel > * { flex: none; min-width: 0; }
 .ct-control-panel .ct-head { justify-content: space-between; }
+.ct-control-panel .ct-panel-title { padding-inline-start: var(--space-1); font-size: var(--text-section); }
+.ct-panel-title button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h-sm);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--bg-elev);
+  color: var(--text-mid);
+}
+.ct-panel-title button:hover { color: var(--text-hi); background: var(--control-hover); }
+@media (pointer: coarse) {
+  .ct-panel-title button { width: var(--control-h-touch); }
+}
 .ct-control-row { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-top: 1px solid var(--border-hair); font-size: var(--text-small); overflow-wrap: anywhere; }
 .ct-control-row .ct-head { justify-content: space-between; }
 .ct-control-row[data-stale="true"] { color: var(--text-mid); }
+
+/* The room list uses the same controller data. Only the Control popover
+   groups the selected card and its controls inside one outlined tile. */
+.ct-control-panel .ct-device {
+  --chip-ink: color-mix(in oklch, var(--card-tab-line) 80%, var(--text-hi));
+  border: 1px solid var(--control-edge);
+  border-radius: var(--space-2);
+  background: var(--bg-panel);
+  padding: var(--space-3);
+}
+.ct-control-panel .ct-device-selected {
+  --chip-ink: var(--accent-hi);
+  border-color: var(--accent-line);
+  background: linear-gradient(var(--control-selected), var(--bg-panel) calc(var(--space-12) * 2));
+}
+.ct-control-panel .ct-control-row {
+  padding: 0;
+  border: 0;
+  gap: var(--space-2);
+  color: var(--text-mid);
+  align-content: start;
+}
+.ct-device-head {
+  display: grid;
+  grid-template-columns: var(--control-h-touch) minmax(0, 1fr) fit-content(42%);
+  gap: var(--space-2);
+  align-items: center;
+}
+.ct-device-chip { width: 100%; color: var(--chip-ink); }
+.ct-device-chip text { font-size: var(--text-title); font-weight: 600; letter-spacing: -.03em; }
+.ct-device-chip text[data-pair="true"] { font-size: calc(var(--text-title) * .88); }
+.ct-device-name { display: grid; gap: var(--comp-cell-pad); }
+.ct-device-name strong { color: var(--text-hi); font-size: var(--text-title); font-weight: 650; line-height: calc(var(--leading-body) - .35); }
+.ct-device-name code { color: var(--text-mid); font-size: var(--text-small); }
+.ct-device-signal { display: grid; justify-items: end; gap: var(--comp-cell-pad); text-align: right; font-size: var(--text-caption); }
+.ct-device-signal span:first-child, .ct-control-panel .ct-history {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.ct-device-signal span:first-child {
+  padding: var(--comp-cell-pad) var(--space-2);
+  border-radius: var(--space-3);
+  color: color-mix(in oklch, var(--ok) 75%, var(--text-hi));
+  background: var(--ok-dim);
+}
+.ct-control-row[data-stale="true"] .ct-device-signal span:first-child {
+  color: color-mix(in oklch, var(--warn) 75%, var(--text-hi));
+  background: color-mix(in oklch, var(--warn) 14%, transparent);
+}
+.ct-device-signal svg, .ct-history svg {
+  width: var(--badge-h);
+  height: var(--badge-h);
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+.ct-device-info {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: color-mix(in oklch, var(--bg-canvas) 40%, transparent);
+  border-radius: var(--r-lg);
+}
+.ct-device-info > div { display: flex; gap: var(--space-2); justify-content: space-between; }
+.ct-device-info span:nth-child(2) { flex: none; max-width: 48%; text-align: right; }
+.ct-device-info b, .ct-device-info code { margin-inline-start: var(--space-1); color: var(--text-hi); font-weight: 600; }
+.ct-device-info code { font-size: var(--text-caption); }
+.ct-device-owner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.ct-device-owner strong { color: var(--text-hi); font-weight: 600; }
+.ct-device-owner > div { width: 100%; }
+.ct-control-panel .ct-history { color: var(--accent-hi); text-decoration: none; }
+.ct-control-panel .ct-history:hover { text-decoration: underline; }
+.ct-device-actions {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--text-mid);
+}
+.ct-device-selected .ct-device-actions {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.ct-device-actions .ct-head { color: var(--text-hi); font-weight: 600; }
+.ct-device-actions .ct-head input { border-radius: var(--r-lg); font-weight: 400; }
+.ct-device-actions .cs-actions { gap: var(--space-2); }
+.ct-device-actions .cs-actions .btn { flex: 1 1 0; min-width: 0; border-radius: var(--r-lg); font-weight: 600; }
+.ct-device-actions [role="status"] { color: var(--text-hi); }
 .ct-place-controllers { max-height: min(34vh, 300px); overflow-y: auto; text-align: left; }
 .ct-place-controllers summary { padding-block: var(--space-1); cursor: pointer; font-size: var(--text-small); color: var(--text-hi); }
 @media (min-width: 641px) {

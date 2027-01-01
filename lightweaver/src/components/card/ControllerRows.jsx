@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { DeviceChip } from './DeviceChip.jsx';
 import {
   controllerLink, controllerListVersion, controllerRows, releaseCardControl, subscribeCardControllers,
 } from '../../lib/cardController.js';
@@ -62,7 +63,40 @@ function StatusSamples({ readings }) {
   );
 }
 
-export function ControllerRow({ row, name, selected = false, disabled = false, keepHeight = false, onControl, children }) {
+function DeviceSummary({ row, title, project, firmware, freshness }) {
+  return <>
+    <div className="ct-device-head">
+      <DeviceChip title={title} />
+      <div className="ct-device-name">
+        <strong>{title}</strong>
+        <code>{row.id}</code>
+      </div>
+      <div className="ct-device-signal">
+        <span>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            {row.stale ? <path d="M8 2 1 14h14L8 2Zm0 4v3m0 2.5v.1" />
+              : row.transport === 'Wi-Fi' ? <path d="M1 6a11 11 0 0 1 14 0M3.5 8.5a7 7 0 0 1 9 0M6 11a3 3 0 0 1 4 0M8 13.5h.01" />
+                : <path d="M1.5 3h13v10h-13zM2 6h12" />}
+          </svg>
+          {row.stale ? 'Stale' : row.transport}
+        </span>
+        <span>{freshness}</span>
+      </div>
+    </div>
+    {(project || row.revision != null || firmware) && <div className="ct-device-info">
+      {(project || row.revision != null) && <div>
+        {project && <span>Installed <b>{project}</b></span>}
+        {row.revision != null && <span>Revision <b>{row.revision}</b></span>}
+      </div>}
+      {firmware && <div>
+        {row.buildNumber && <span>Firmware build <b>{row.buildNumber}</b></span>}
+        {row.bootLabel && <span>Boot <code>{row.bootLabel}</code></span>}
+      </div>}
+    </div>}
+  </>;
+}
+
+export function ControllerRow({ row, name, menu = false, selected = false, disabled = false, keepHeight = false, onControl, children }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const rowRef = useRef(null);
@@ -86,26 +120,41 @@ export function ControllerRow({ row, name, selected = false, disabled = false, k
     } finally { setPending(false); }
   };
   const title = name || row.name || row.project || 'Card';
+  const project = !row.stale && row.project !== title && row.project;
+  const firmware = !row.stale && (row.buildNumber || row.bootLabel);
+  const freshness = (row.stale ? 'Last reply ' : 'Checked ') + age(row.ageMs);
   const result = [owner, row.screen, row.source].filter(Boolean).join(' · ');
+  const release = row.owned && !selected && <button type="button" className="btn ghost-sm" data-testid="controller-row-release"
+    aria-label={'Release control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled} onClick={changeControl}>Release</button>;
+  const ownership = children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>;
   return (
     <div ref={rowRef} role="group" aria-label={title + ' · ' + row.id} className="ct-control-row" data-testid="controller-row"
       data-card-id={row.id} data-stale={row.stale} data-owned={row.owned}>
-      <div className="ct-head">
-        <strong>{title}</strong>
-        {row.owned && !selected && <button type="button" className="btn ghost-sm" data-testid="controller-row-release"
-          aria-label={'Release control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled} onClick={changeControl}>Release</button>}
-        {onControl && row.rejoin && <button type="button" className="btn ghost-sm" data-testid="controller-row-take"
-          aria-label={'Take control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled}
-          onClick={changeControl}>Take control</button>}
-      </div>
-      <div>{row.id}{row.revision != null && ' · Revision ' + row.revision}</div>
-      {!row.stale && (row.bootLabel || row.buildNumber) && <div>
-        {[row.buildNumber && 'Firmware build ' + row.buildNumber, row.bootLabel && 'Boot ' + row.bootLabel].filter(Boolean).join(' · ')}
-      </div>}
-      {row.project && !row.stale && row.project !== title && <div>Installed · {row.project}</div>}
-      {children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>}
-      <div>{row.stale ? 'Stale · Last reply ' : row.transport + ' · Checked '}{age(row.ageMs)}
-        {row.localOnly && !selected ? ' · This browser only' : ''}{row.busy ? ' · Save or test in progress' : ''}</div>
+      {menu ? <>
+        <DeviceSummary row={row} title={title} project={project} firmware={firmware} freshness={freshness} />
+        <div className="ct-device-owner">
+          {ownership}
+          {release}
+          {row.localOnly && !selected && <span>This browser only</span>}
+        </div>
+        {row.busy && <div>Save or test in progress</div>}
+      </> : <>
+        <div className="ct-head">
+          <strong>{title}</strong>
+          {release}
+          {onControl && row.rejoin && <button type="button" className="btn ghost-sm" data-testid="controller-row-take"
+            aria-label={'Take control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled}
+            onClick={changeControl}>Take control</button>}
+        </div>
+        <div>{row.id}{row.revision != null && ' · Revision ' + row.revision}</div>
+        {firmware && <div>
+          {[row.buildNumber && 'Firmware build ' + row.buildNumber, row.bootLabel && 'Boot ' + row.bootLabel].filter(Boolean).join(' · ')}
+        </div>}
+        {project && <div>Installed · {project}</div>}
+        {ownership}
+        <div>{row.stale ? 'Stale' : row.transport} · {freshness}
+          {row.localOnly && !selected ? ' · This browser only' : ''}{row.busy ? ' · Save or test in progress' : ''}</div>
+      </>}
       <BeforeFirstStatus counts={row.readings?.beforeFirst} />
       {onControl && <StatusSamples readings={row.readings} />}
       {message && <div role="status">{message}</div>}

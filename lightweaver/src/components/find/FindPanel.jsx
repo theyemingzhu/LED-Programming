@@ -16,7 +16,10 @@ import { playComp } from '../layout/comps/playComp.js';
 import { useRowSelection } from '../layout/comps/rowSelectionStore.js';
 import { currentMenus, FIND_PATTERN_EVENT } from './findStore.js';
 
-const EXAMPLES = ['slow warm', 'dead light', 'make a film', 'ocean at night'];
+const EXAMPLES = [
+  ['Looks', ['slow warm', 'ocean at night']],
+  ['Tools', ['dead light', 'make a film']],
+];
 const onPage = () => studioViewFromHash(window.location.hash, { screenKeys: ['card', 'layout', 'pattern'], fallbackView: 'other' });
 
 // What the Find box opens: patterns as the piece playing them, then comps, parts and tools.
@@ -140,7 +143,19 @@ export default function FindPanel({ anchor, close }) {
              aria-label="Find anything" placeholder="A feeling, a pattern, a tool, a part" value={query} onChange={event => setQuery(event.target.value)}/>
       <div className="find-results" id="find-results" role="listbox" aria-label="Found">
         {!query.trim() ? (
-          <div className="find-try"><span>Try</span>{EXAMPLES.map(words => <button key={words} type="button" className="find-example" onClick={event => { setQuery(words); event.currentTarget.closest('.find-panel').querySelector('input').focus(); }}>{words}</button>)}</div>
+          <div className="find-try">
+            {EXAMPLES.map(([label, phrases]) => (
+              <div key={label} className="find-try-group" role="group" aria-label={label}>
+                <span>{label}</span>
+                {phrases.map(words => (
+                  <button key={words} type="button" className="find-example" onClick={() => {
+                    setQuery(words);
+                    box.current?.querySelector('input')?.focus();
+                  }}>{words}</button>
+                ))}
+              </div>
+            ))}
+          </div>
         ) : order.length ? (toolFirst ? [toolPart, patternPart, compPart, layerPart] : [patternPart, compPart, layerPart, toolPart])
           : query === query && <p className="find-none" data-testid="find-none">Nothing by those words. Try a color, a mood or what you want to do.</p>}
       </div>

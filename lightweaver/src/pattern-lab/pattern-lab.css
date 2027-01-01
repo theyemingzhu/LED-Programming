@@ -1696,8 +1696,6 @@
     display: flex;
     padding-block: var(--space-2);
   }
-  .plab-screen[data-sheet-detent="peek"] .plab-action-file,
-  .plab-screen[data-sheet-detent="half"] .plab-action-file { display: none; }
   /* Project handoff belongs to the full Add to Looks step. Keeping its
      two-row explanation in the compact play strip leaves no room for the
      live sliders the strip exists to expose. */

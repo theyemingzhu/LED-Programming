@@ -1,3 +1,4 @@
+import './strip-start.css';
 import { useEffect, useState } from 'react';
 import { STARTER_PRIMITIVES } from '../../../lib/layoutPrimitives.js';
 import { DENSITY_OPTIONS, clampLedCount } from '../../../lib/layoutGeometry.js';
@@ -79,7 +80,8 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
           </button>
         ))}
       </div>
-      <div className="la-primitive-physical">
+      <div className="la-primitive-physical" role="group" aria-label="Strip dimensions">
+        <strong className="la-dimensions-title">Strip dimensions</strong>
         <div className="la-primitive-dimensions">
           <label>
             <span>LEDs</span>
@@ -91,7 +93,7 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
                    onChange={e => setLinkedCount(e.target.value)}/>
           </label>
           <label>
-            <span>Size</span>
+            <span>Length</span>
             <input type="number" min="0.001" step="0.001"
                    value={lengthDraft}
                    aria-label="Starting strip size in metres"
@@ -113,13 +115,13 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
                     onClick={() => setLinkedDensity(option)}>{option}/m</button>
           ))}
         </div>
-        {onLedTypeChange && (
-          <LedChipsetSelect value={ledType} onChange={onLedTypeChange}
-                            groupLabel="Starting strip LED chipset"/>
-        )}
       </div>
+      {onLedTypeChange && (
+        <LedChipsetSelect value={ledType} onChange={onLedTypeChange}
+                          groupLabel="Starting strip LED chipset"/>
+      )}
       <div className="la-primitive-action">
-        <span>{freeDraw ? 'Place points directly on the canvas.' : `${density} LEDs/m`}</span>
+        <span>{freeDraw ? 'Place points directly on the canvas.' : `${ledCount} LEDs · ${density}/m`}</span>
         <button
           type="button"
           className="btn primary"

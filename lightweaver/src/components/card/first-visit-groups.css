@@ -1,0 +1,52 @@
+.sh-intro-wifi {
+  color: var(--accent);
+  padding: var(--space-2);
+  background: var(--accent-soft);
+  border-radius: var(--r-lg);
+  box-sizing: border-box;
+  width: 100%;
+}
+.sh-intro-local {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border-soft);
+  padding-top: var(--space-3);
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-mid);
+}
+.sh-guide .sh-head,
+.sh-guide .sh-progress { flex-wrap: wrap; }
+.sh-guide .sh-progress li {
+  display: flex;
+  gap: var(--space-1);
+  width: auto;
+  aspect-ratio: auto;
+  border-radius: var(--r-md);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-mid);
+}
+.sh-guide .sh-progress li span { font-variant-numeric: tabular-nums; }
+.sh-guide .sh-progress li[aria-current] { font-weight: 600; }
+
+/* Keep dismissal after the current task in tab order. Only the visual
+   heading shares its first row, so the step names get the full width. */
+@media (max-width: 640px) {
+  .sh-guide .sh-head { display: contents; }
+  .sh-guide .sh-head h2 { grid-area: 1 / 1; align-self: center; }
+  .sh-guide .sh-dismiss { align-self: center; min-height: var(--control-h-touch); }
+  .sh-guide .sh-progress {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    gap: var(--space-1);
+  }
+  .sh-guide .sh-progress li {
+    padding-inline: var(--space-1);
+    justify-content: center;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+}

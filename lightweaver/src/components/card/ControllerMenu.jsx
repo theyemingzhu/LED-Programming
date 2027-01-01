@@ -11,6 +11,7 @@ import { noteControlKey } from '../../lib/editorControl.js';
 import { useDismiss, usePlaceAbove } from './useBarPopover.js';
 import { ControllerRow, useControllerRows } from './ControllerRows.jsx';
 import { CardCheckDialog } from './CardActionTrail.jsx';
+import { IconClose } from './CardIcons.jsx';
 
 const words = { owned: 'In control', other: 'Viewing', view: 'Draft', free: 'Control', busy: 'Busy', checking: 'Checking' };
 
@@ -91,6 +92,13 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview, 
     : control.state === 'checking' ? 'Checking control…' : control.state === 'view' ? 'Editing a draft' : 'No one has control';
   const owner = [selected?.stale ? 'Last known' : '', who, control.screen, control.source].filter(Boolean).join(' · ');
   const buttonName = id ? title + ' · ' + owner : title;
+  // These actions disable or replace their button. Keep Escape's return
+  // path inside this panel before the browser drops focus on the body.
+  const keepActionFocus = ({ target }) => {
+    if (target === document.activeElement && target.matches('button:enabled')) {
+      popRef.current?.focus({ preventScroll: true });
+    }
+  };
   const act = async release => {
     if (task.current || disabled) return;
     const action = new AbortController();
@@ -118,36 +126,52 @@ function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview, 
       {open && createPortal(
         <div ref={popRef} tabIndex={-1} className="card-summary ct-menu ct-control-panel" role="dialog"
           aria-label={title} data-testid="controller-panel" style={place || undefined}>
-          <div className="ct-head"><strong>{title}</strong><button type="button" className="cs-link" onClick={() => close(true)}>Close</button></div>
-          {id && <ControllerRow row={selected} name={name} selected>
-            <strong data-testid="controller-owner" aria-live="polite">{owner}</strong>
-            {owned && <FrameTimes id={id} status={link.readiness} grantedAt={control.lastActionAt} />}
-          </ControllerRow>}
-          {id && ['Layout', 'Card'].includes(currentScreen()) && <button type="button" className="cs-link"
-            onClick={() => { close(true); onCheck(); }}>Recent check</button>}
-          {id && control.localOnly && <div>This browser only. Other computers can still control this card.</div>}
-          <label className="ct-head">My label
-            <input value={label} maxLength={48} data-testid="controller-label" onChange={event => setLabel(event.target.value)}
-              onBlur={() => setLabel(setControllerLabel(label))} onKeyDown={event => {
-                if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-              }} />
-          </label>
-          {id && !owned && <div>{held ? 'Taking control stops the other window. The lights can then show the draft open here.'
-            : control.state === 'view' ? 'Your edits stay off this card until you take control.'
-              : 'Your first play or edit takes control if the card is free.'}</div>}
-          {id && <div className="cs-actions">
-            {owned
-              ? <button type="button" className="btn" disabled={disabled} data-testid="controller-release" onClick={() => act(true)}>Release control</button>
-              : <>
-                <button type="button" className="btn primary" disabled={disabled} data-testid={held ? 'controller-take' : 'controller-claim'} onClick={() => act(false)}>Take control</button>
-                <button type="button" className="btn" disabled={pending || control.state === 'checking' || control.state === 'view'}
-                  data-testid="controller-view" onClick={() => { viewCardDraft(link); setMessage('Your edits stay off this card.'); }}>Edit a draft</button>
-              </>}
-          </div>}
-          {id && <div data-testid="controller-message" role="status">{message || control.message || (busy ? 'Wait for the save or test to finish.'
-            : recheck ? 'Checking what the other window saved on this card…' : '')}</div>}
+          <div className="ct-head ct-panel-title">
+            <strong>{title}</strong>
+            <button type="button" aria-label="Close" title="Close" onClick={() => close(true)}>
+              <IconClose size={24} />
+            </button>
+          </div>
+          <div className={id ? 'ct-device ct-device-selected' : undefined}>
+            {id && <ControllerRow row={selected} name={name} menu selected>
+              <strong data-testid="controller-owner" aria-live="polite">{owner}</strong>
+              {['Layout', 'Card'].includes(currentScreen()) && <button type="button" className="cs-link ct-history"
+                onClick={() => { close(true); onCheck(); }}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 3v4h4M2 7a6 6 0 1 1 1 4M8 5v3l2 1.5" />
+                </svg>
+                Recent check
+              </button>}
+              {owned && <FrameTimes id={id} status={link.readiness} grantedAt={control.lastActionAt} />}
+            </ControllerRow>}
+            <div className="ct-device-actions">
+              {id && control.localOnly && <div>This browser only. Other computers can still control this card.</div>}
+              <label className="ct-head">My label
+                <input value={label} maxLength={48} data-testid="controller-label" onChange={event => setLabel(event.target.value)}
+                  onBlur={() => setLabel(setControllerLabel(label))} onKeyDown={event => {
+                    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+                  }} />
+              </label>
+              {id && !owned && <div>{held ? 'Taking control stops the other window. The lights can then show the draft open here.'
+                : control.state === 'view' ? 'Your edits stay off this card until you take control.'
+                  : 'Your first play or edit takes control if the card is free.'}</div>}
+              {id && <div className="cs-actions" onClickCapture={keepActionFocus}>
+                {owned
+                  ? <button type="button" className="btn" disabled={disabled} data-testid="controller-release" onClick={() => act(true)}>Release control</button>
+                  : <>
+                    <button type="button" className="btn primary" disabled={disabled} data-testid={held ? 'controller-take' : 'controller-claim'} onClick={() => act(false)}>Take control</button>
+                    <button type="button" className="btn" disabled={pending || control.state === 'checking' || control.state === 'view'}
+                      data-testid="controller-view" onClick={() => { viewCardDraft(link); setMessage('Your edits stay off this card.'); }}>Edit a draft</button>
+                  </>}
+              </div>}
+              {id && <div data-testid="controller-message" role="status">{message || control.message || (busy ? 'Wait for the save or test to finish.'
+                : recheck ? 'Checking what the other window saved on this card…' : '')}</div>}
+            </div>
+          </div>
           {rows.filter(row => row.id !== id).map(row => (
-            <ControllerRow key={row.id} row={row} name={tabs.find(tab => tab.id === row.id)?.displayName} disabled={pending} keepHeight />
+            <div className="ct-device" key={row.id}>
+              <ControllerRow row={row} name={tabs.find(tab => tab.id === row.id)?.displayName} menu disabled={pending} keepHeight />
+            </div>
           ))}
         </div>, document.body)}
     </>

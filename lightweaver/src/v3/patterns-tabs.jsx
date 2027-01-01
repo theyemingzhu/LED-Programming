@@ -92,7 +92,7 @@ export function YoursShelf({ groupings, selectedId, piece, query = '', onPick })
 
 const IDEAS = 6;
 
-export function IdeasPanel({ groupings, groupingId, refs, place, piece, playlist = null, update, onOpenFull }) {
+export function IdeasPanel({ groupings, groupingId, refs, place, arrangement, piece, playlist = null, update, onOpenFull }) {
   const [way, setWay] = useState('');
   const [keeps, setKeeps] = useState({ colors: false, motion: false });
   const [turn, setTurn] = useState(0);
@@ -166,28 +166,33 @@ export function IdeasPanel({ groupings, groupingId, refs, place, piece, playlist
       <div className="pt-scroll">
         <div className="pt-group">
           <h3 className="pt-title" data-testid="ideas-title">{from.recipe && way !== 'surprise' ? `More like ${from.label}` : 'New patterns'}</h3>
-          <p className="pt-line">{`Click one to see it on ${place || 'the piece'}.`}</p>
-        </div>
-        {from.recipe && (
-          <div className="pt-chips" role="group" aria-label="What to keep">
-            <button type="button" className="pt-chip" aria-pressed={keeps.colors} data-testid="ideas-keep-colors" onClick={() => toggleKeep('colors')}>Keep its colors</button>
-            <button type="button" className="pt-chip" aria-pressed={keeps.motion} data-testid="ideas-keep-motion" onClick={() => toggleKeep('motion')}>Keep its motion</button>
+          <div className="pt-preview-scope">
+            <span>Preview on <strong>{place || 'the piece'}</strong></span>
+            {arrangement && <span>{arrangement}</span>}
           </div>
-        )}
-        <div className="pt-chips" role="group" aria-label="Which way">
-          {IDEA_WAYS.map(item => (
-            <button key={item.id} type="button" className="pt-chip" aria-pressed={way === item.id} data-testid={`ideas-${item.id}`} onClick={() => pickWay(item.id)}>{item.label}</button>
-          ))}
         </div>
-        <div className="pt-tiles is-ideas" data-testid="ideas-tiles">
-          {ideas.map(tile => (
-            <Tile key={tile.id} name={tile.name} on={tile === chosen} testId="idea" piece={piece}
-                  patternId={tile.patternId || tile.id} palette={tile.patternId ? tile.stops : null} colors={tile.palette} onClick={() => tryIdea(tile)}/>
-          ))}
-        </div>
-        <div className="pt-chips">
-          <button type="button" className="btn" data-testid="ideas-more" onClick={() => setTurn(turn + 1)}>Six more</button>
-          <button type="button" className="btn" data-testid="ideas-open-full" title="Give each part of the piece its own movement" onClick={onOpenFull}>Design part by part</button>
+        <div className="pt-suggestions" role="group" aria-label="Pattern suggestions">
+          {from.recipe && (
+            <div className="pt-chips" role="group" aria-label="What to keep">
+              <button type="button" className="pt-chip" aria-pressed={keeps.colors} data-testid="ideas-keep-colors" onClick={() => toggleKeep('colors')}>Keep its colors</button>
+              <button type="button" className="pt-chip" aria-pressed={keeps.motion} data-testid="ideas-keep-motion" onClick={() => toggleKeep('motion')}>Keep its motion</button>
+            </div>
+          )}
+          <div className="pt-chips" role="group" aria-label="Which way">
+            {IDEA_WAYS.map(item => (
+              <button key={item.id} type="button" className="pt-chip" aria-pressed={way === item.id} data-testid={`ideas-${item.id}`} onClick={() => pickWay(item.id)}>{item.label}</button>
+            ))}
+          </div>
+          <div className="pt-tiles is-ideas" data-testid="ideas-tiles">
+            {ideas.map(tile => (
+              <Tile key={tile.id} name={tile.name} on={tile === chosen} testId="idea" piece={piece}
+                    patternId={tile.patternId || tile.id} palette={tile.patternId ? tile.stops : null} colors={tile.palette} onClick={() => tryIdea(tile)}/>
+            ))}
+          </div>
+          <div className="pt-chips">
+            <button type="button" className="btn" data-testid="ideas-more" onClick={() => setTurn(turn + 1)}>Six more</button>
+            <button type="button" className="btn" data-testid="ideas-open-full" title="Give each part of the piece its own movement" onClick={onOpenFull}>Design part by part</button>
+          </div>
         </div>
       </div>
       {chosen && (

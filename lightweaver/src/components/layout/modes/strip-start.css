@@ -1,0 +1,41 @@
+.la-primitive-starter .la-primitive-physical {
+  margin: 0;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--border);
+}
+.la-dimensions-title {
+  display: block;
+  font: 600 var(--text-control)/1.35 var(--font-ui);
+  color: var(--text-hi);
+}
+.la-primitive-starter .la-primitive-dimensions,
+.la-primitive-starter .la-primitive-action {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.la-primitive-starter .la-primitive-density button { flex: 1; }
+.la-primitive-starter .la-primitive-action > span {
+  color: var(--text-mid);
+  font: 500 var(--text-small)/1.35 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.la-primitive-starter .la-primitive-action .btn.primary {
+  background: var(--control-selected);
+  border-color: var(--control-selected-edge);
+  color: var(--control-selected-ink);
+}
+.la-primitive-starter .la-primitive-action .btn.primary:hover { border-color: var(--accent-hi); }
+.la-wire-panel .wire-discovered-list .la-dimensions-title {
+  margin-block-end: var(--space-2);
+}
+.la-wire-panel .wire-discovered-list .wiring-pin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .la-primitive-starter .la-primitive-physical :is(button,input[type=number]),
+  .la-primitive-starter :is(.la-primitive-import,.la-primitive-action .btn) { min-height: var(--lw-tap); }
+}

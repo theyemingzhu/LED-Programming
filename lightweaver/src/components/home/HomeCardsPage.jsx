@@ -4,6 +4,7 @@ import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import {
   cardLinkStatusText, getCardLinkState, isCardLinkConnected, subscribeCardLink,
 } from '../../lib/cardLink.js';
+import { DeviceChip } from '../card/DeviceChip.jsx';
 import './home-pages.css';
 
 function connectedCard(link) {
@@ -11,6 +12,19 @@ function connectedCard(link) {
   const card = link?.card || {};
   const id = String(card.id || link?.readiness?.cardId || '');
   return { id, name: cardDisplayName(id, undefined, { cardName: card.cardName || '' }) || card.name || 'Lightweaver card' };
+}
+
+function CardIdentity({ name, id, piece }) {
+  return (
+    <div className="home-card-identity">
+      <DeviceChip title={name} />
+      <div>
+        <div className="home-card-name">{name}</div>
+        {id && id !== name && <div className="home-card-meta" dir="ltr">{id}</div>}
+        {piece && <div className="home-card-piece">{piece}</div>}
+      </div>
+    </div>
+  );
 }
 
 // Cards: the one connected now, and the cards this account's pieces use.
@@ -33,17 +47,13 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
   }, [artworks, accountCards]);
 
   return (
-    <section className="home-page" data-testid="home-cards-page">
-      <div className="home-section" data-testid="home-connected-card">
+    <section className="home-page home-devices" data-testid="home-cards-page">
+      <div className="home-section" data-testid="home-connected-card" data-connected={Boolean(current)}>
         <h3>Connected card</h3>
         {current ? (
           <div className="home-card-row">
-            <div>
-              <div className="home-card-name">{current.name}</div>
-              <div className="home-card-meta">
-                {cardLinkStatusText(link)}
-              </div>
-            </div>
+            <CardIdentity {...current} piece={signedIn && current.id ? known.find(card => card.id === current.id)?.piece : null} />
+            <span className="home-current-status">{cardLinkStatusText(link)}</span>
             <button type="button" className="btn primary" onClick={() => onOpenCardHome?.()}>Open Card Home</button>
           </div>
         ) : (
@@ -58,12 +68,11 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
         <h3>Cards on your pieces</h3>
         {!signedIn && <p className="home-page-note">Sign in to see the cards on your pieces.</p>}
         {signedIn && !known.length && <p className="home-page-note">No cards are on your pieces yet.</p>}
-        {known.length > 0 && (
+        {signedIn && known.length > 0 && (
           <ul className="home-card-list">
             {known.map(card => (
-              <li key={card.id} data-testid="home-known-card">
-                <span className="home-card-name" title={card.id}>{cardDisplayName(card.id, undefined, { accountName: card.name })}</span>
-                <span className="home-card-meta">{card.piece}</span>
+              <li key={card.id} data-testid="home-known-card" data-connected={current?.id === card.id}>
+                <CardIdentity name={cardDisplayName(card.id, undefined, { accountName: card.name })} id={card.id} piece={card.piece} />
               </li>
             ))}
           </ul>

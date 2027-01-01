@@ -30,12 +30,15 @@ export function DeploymentCheckPanel() {
   return (
     <section className="card-support-panel" data-testid="deployment-check-panel">
       <h2>Deployment check</h2>
-      <p>
-        Verifies that <strong>{origin || 'this site'}</strong> is serving a coherent signed release:
+      <p className="release-origin"><strong>{origin || 'This site'}</strong> · {status === 'idle' ? 'Not checked yet' : status === 'running' ? 'Checking release…' : 'Check complete'}</p>
+      <details className="card-tool-detail">
+        <summary>What Studio checks</summary>
+        <p>Checks for a coherent signed release:
         manifest signature against the pinned Lightweaver release key, factory image hash,
         matching provenance, every indexed production job artifact, and the required cache policies.
         Runs entirely in this browser. No repo clone or install needed.
-      </p>
+        </p>
+      </details>
       <div className="set-actions">
         <button type="button" className="btn primary" onClick={run} disabled={status === 'running'}>
           {status === 'running' ? 'Checking…' : status === 'done' ? 'Run again' : 'Run deployment check'}

@@ -111,18 +111,20 @@ export function AdjustRows({
 
   return (
     <div className="adj" data-testid="adjust-rows">
-      <div className="adj-head">
-        <i className="adj-chip" style={{ background: patternGradient(first.pattern, first) }} aria-hidden="true"/>
-        <span className="adj-name" data-testid={nameTestId} title={first.label}>{label}</span>
-        <span className="adj-place" data-testid="adjust-place" title={place}>{focused ? 'Everywhere it plays' : place}</span>
-      </div>
-      {!focused && (
-        <div className="adj-scope" role="group" aria-label="What a change applies to">
-          <button type="button" aria-pressed={scope === 'only'} data-testid="adjust-only" onClick={() => setEvery(false)}>{refs.length > 1 ? `Only these ${refs.length}` : 'Only here'}</button>
-          <button type="button" aria-pressed={scope === 'every'} data-testid="adjust-every" disabled={!read.elsewhere}
-                  title={read.elsewhere ? 'Change it everywhere it plays' : 'It plays nowhere else'} onClick={() => setEvery(true)}>{names.length > 1 ? 'Everywhere' : `Every ${label}`}</button>
+      <div className="adj-assignment" role="group" aria-label="Pattern assignment">
+        <div className="adj-head">
+          <i className="adj-chip" style={{ background: patternGradient(first.pattern, first) }} aria-hidden="true"/>
+          <span className="adj-name" data-testid={nameTestId} title={first.label}>{label}</span>
+          <span className="adj-place" data-testid="adjust-place" title={place}>{focused ? 'Everywhere it plays' : place}</span>
         </div>
-      )}
+        {!focused && (
+          <div className="adj-scope" role="group" aria-label="What a change applies to">
+            <button type="button" aria-pressed={scope === 'only'} data-testid="adjust-only" onClick={() => setEvery(false)}>{refs.length > 1 ? `Only these ${refs.length}` : 'Only here'}</button>
+            <button type="button" aria-pressed={scope === 'every'} data-testid="adjust-every" disabled={!read.elsewhere}
+                    title={read.elsewhere ? 'Change it everywhere it plays' : 'It plays nowhere else'} onClick={() => setEvery(true)}>{names.length > 1 ? 'Everywhere' : `Every ${label}`}</button>
+          </div>
+        )}
+      </div>
       {coveredNote}
       <LookSlider prefix="adj" label="Speed" testId="adjust-speed" value={lookSpeedToSliderValue(first.speed)} min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1}
                   shown={mixedSpeed ? 'Mixed' : !many && pace?.short ? pace.short : `${first.speed.toFixed(2)}×`} onChange={position => edit({ speed: sliderValueToLookSpeed(position) }, 'speed')}/>

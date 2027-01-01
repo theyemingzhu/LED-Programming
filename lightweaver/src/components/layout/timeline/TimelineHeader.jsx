@@ -46,21 +46,24 @@ export function TimelineHeader({
   const phase = perform?.phase || 'idle';
   const recording = phase === 'recording';
   const armed = phase === 'armed';
+  const showTransport = open || !compact || hasMoments || armed || recording || playing;
   const button = (props, children) => <button type="button" className="tl-btn" {...props}>{children}</button>;
   return (
     <div className="pnl-bar tl-bar" data-testid="timeline-bar" data-engaged={engaged ? '' : undefined} data-recording={recording ? '' : undefined}>
       {button({ 'aria-expanded': open, 'aria-controls': 'timeline-body', 'aria-label': open ? 'Close the Timeline' : 'Open the Timeline', title: open ? 'Close the Timeline' : 'Open the Timeline', 'data-testid': 'timeline-toggle', onClick: onToggle, className: `tl-btn tl-disclose${open ? ' is-open' : ''}` }, Icon.chevron)}
       <span className="pnl-title tl-title">Timeline</span>
-      <span className="tl-group">
-      {button({ 'aria-label': 'Previous Moment', title: 'Previous Moment', 'data-testid': 'timeline-prev', onClick: onPrev, disabled: !hasMoments }, icon('prevMoment'))}
-      {button({ 'aria-label': playing ? 'Pause' : 'Play', title: playing ? 'Pause (Space)' : 'Play (Space)', 'data-testid': 'timeline-play', 'aria-pressed': playing, className: 'tl-btn tl-play', onClick: onPlay, disabled: !hasMoments }, icon(playing ? 'pause' : 'playFill', 14))}
-      {button({ 'aria-label': 'Next Moment', title: 'Next Moment', 'data-testid': 'timeline-next', onClick: onNext, disabled: !hasMoments }, icon('nextMoment'))}
-      {onGlance && !compact && <button type="button" className={`tl-fade-chip tl-glance${glancing ? ' is-on' : ''}`} data-testid="timeline-glance" onClick={onGlance} disabled={recording} aria-pressed={glancing}
-                aria-label={glancing ? 'Stop here' : 'Play the whole show in 20 seconds'} title={glancing ? 'Stop here, on this Moment' : 'The whole show in 20 seconds. Stop where it feels wrong.'}>
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor">{glancing ? <rect x="4" y="4" width="8" height="8" rx="1"/> : <path d="M2.500 4v8l5-4zM8.500 4v8l5-4z"/>}</svg><span>20 s</span>
-      </button>}
-      </span>
-      <span className="tl-time" data-testid="timeline-time" aria-label="Playhead time"><b>{formatClock(displayMs)}</b><i> / {formatClock(totalMs)}</i></span>
+      {showTransport && <>
+        <span className="tl-group">
+        {button({ 'aria-label': 'Previous Moment', title: 'Previous Moment', 'data-testid': 'timeline-prev', onClick: onPrev, disabled: !hasMoments }, icon('prevMoment'))}
+        {button({ 'aria-label': playing ? 'Pause' : 'Play', title: playing ? 'Pause (Space)' : 'Play (Space)', 'data-testid': 'timeline-play', 'aria-pressed': playing, className: 'tl-btn tl-play', onClick: onPlay, disabled: !hasMoments }, icon(playing ? 'pause' : 'playFill', 14))}
+        {button({ 'aria-label': 'Next Moment', title: 'Next Moment', 'data-testid': 'timeline-next', onClick: onNext, disabled: !hasMoments }, icon('nextMoment'))}
+        {onGlance && !compact && <button type="button" className={`tl-fade-chip tl-glance${glancing ? ' is-on' : ''}`} data-testid="timeline-glance" onClick={onGlance} disabled={recording} aria-pressed={glancing}
+                  aria-label={glancing ? 'Stop here' : 'Play the whole show in 20 seconds'} title={glancing ? 'Stop here, on this Moment' : 'The whole show in 20 seconds. Stop where it feels wrong.'}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor">{glancing ? <rect x="4" y="4" width="8" height="8" rx="1"/> : <path d="M2.500 4v8l5-4zM8.500 4v8l5-4z"/>}</svg><span>20 s</span>
+        </button>}
+        </span>
+        <span className="tl-time" data-testid="timeline-time" aria-label="Playhead time"><b>{formatClock(displayMs)}</b><i> / {formatClock(totalMs)}</i></span>
+      </>}
       {perform && <span className="tl-group">
         {button({
           'aria-label': recording || armed ? 'Stop recording' : 'Record', title: recording ? 'Stop recording' : armed ? 'Armed: the first click starts the clock. Press to cancel.' : 'Record the comps you click',

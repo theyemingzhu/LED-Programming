@@ -13,6 +13,7 @@ import { OWNER_HELP_CONTACT } from '../../lib/ownerHelp.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './open-your-lights.css';
 import '../front/front-door.css';
+import './welcome-actions.css';
 
 const prefersStill = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
@@ -92,13 +93,13 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
         <div className="front-text">
           <h1 id="front-door-title" tabIndex={-1}>Light an artwork from within.</h1>
           <p>Draw the lights into a piece and choose how they move. A small card behind it plays them, with no computer and no internet.</p>
-          <div className="front-actions">
+          <div className="front-actions" role="group" aria-label="Get started">
             <button type="button" className="btn primary" data-testid="front-door-studio" disabled={opening} onClick={openStudio}>
               {opening ? 'Opening Studio…' : 'Open the Studio'}
             </button>
             <button type="button" className="btn" onClick={() => goTo(signIn)}>I have a piece</button>
+            <button type="button" className="front-more" onClick={() => goTo('[data-stage="draw"]')}>See how a piece is made</button>
           </div>
-          <button type="button" className="front-more" onClick={() => goTo('[data-stage="draw"]')}>See how a piece is made</button>
         </div>
       </section>
 

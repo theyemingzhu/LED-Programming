@@ -1,3 +1,4 @@
+import { isCardTransportConnected } from '../../lib/cardLink.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { stopCardLights } from '../../lib/cardLiveControl.js';
 import { recoverCardLightsVerified } from '../../lib/cardRecoverLights.js';
@@ -54,6 +55,7 @@ export function CardSetupOverlay({
   const [releaseState, setReleaseState] = useState('idle');
   const [releaseFailure, setReleaseFailure] = useState('');
   const [lightAction, setLightAction] = useState({ status: 'idle', message: '' });
+  const disconnected = !isCardTransportConnected(cardLink) && (!cardLink?.state || cardLink.state === 'disconnected');
   const lightActionBusy = lightAction.status === 'stopping' || lightAction.status === 'recovering';
   const lightActionDisabled = !cardHost || lightActionBusy || releaseState === 'releasing';
   const protectedWork = lifecycle.busy
@@ -299,13 +301,13 @@ export function CardSetupOverlay({
           <p>
             {protectedWork
               ? 'Keep the card connected.'
-              : 'Your card stays connected when you close this.'}
+              : disconnected ? 'No card connected.' : 'Your card stays connected when you close this.'}
           </p>
           <button
             type="button"
             className="btn btn-ghost"
             data-testid="card-setup-disconnect"
-            disabled={protectedWork || releaseState === 'releasing'}
+            disabled={disconnected || protectedWork || releaseState === 'releasing'}
             onClick={() => void disconnect()}
           >
             {releaseState === 'releasing' ? 'Disconnecting…' : 'Disconnect card'}

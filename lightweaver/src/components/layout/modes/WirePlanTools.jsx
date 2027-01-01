@@ -13,6 +13,7 @@ import { WireDiscovery } from '../wire/WireDiscovery.jsx';
 import { CardPinMap } from '../../card/CardPinMap.jsx';
 import { activeBoardGpios, assignWiringRunToPin, BOARD_CONTROL_FIELDS, planBoardGpioAssignment } from '../../../lib/gpioAssignments.js';
 import { designPixelTotal } from '../../../lib/designCapacity.js';
+import './strip-start.css';
 import { WIRING_DISCOVERY_LINK, WiringPinEvidence, WiringReplacementLinks, wiringPinEvidence } from '../../card/WiringPinEvidence.jsx';
 import { estimatePowerBudget } from '../../../lib/controllerProfiles.js';
 import { describePowerDraw, formatSupplyRange, recommendPowerRange } from '../../../lib/powerRecommendation.js';
@@ -263,6 +264,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
   return (
     <WireHoverDescription className="lw-wire-path is-embedded la-wire-panel" data-testid="layout-wire-tools">
       <section className="wire-discovered-list" aria-label="Wiring evidence">
+        <strong className="la-dimensions-title">Planned and confirmed</strong>
         <WiringPinEvidence
           evidence={pinEvidence}
           plannedEditor={wiring.outputs.length > 0 && (
@@ -297,6 +299,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
             </div>
           )}
         </WiringPinEvidence>
+        <InstallerWiringSheetButton />
       </section>
 
       {mutationError && <p className="lw-wiring-error" role="alert">{mutationError}</p>}
@@ -313,7 +316,6 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
       {remappedOutput && remappedOutputNow?.pin === remappedOutput.to && (
         <p className="wire-capacity-line" role="status">{remappedOutputNow.name} moved from {formatGpio(remappedOutput.from)} to {formatGpio(remappedOutput.to)} in the design.</p>
       )}
-      <InstallerWiringSheetButton />
 
       <details ref={advancedToolsRef} className="lww-tools-panel" data-testid="advanced-installation-tools" aria-label="Wiring & hardware">
         <summary className="panel-head">
@@ -329,7 +331,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
           {minimumFrameDataMs > 0 && <p className="wire-capacity-line">
             {compiledWiring.totalPixels.toLocaleString()} LEDs · {minimumFrameDataMs.toFixed(1)} ms minimum data time per frame
           </p>}
-          <CardPinMap testId="wire-pin-map" title="Planned output pins" cardId={liveCardId} outputCapabilities={outputCapacity} outputs={wiring.outputs} controls={standaloneController?.controls} availablePins={availableOutputPins} lit={wiring.outputs.map((output, index) => ({ pin: output.pin, tag: String(index + 1), name: `Port ${index + 1}` }))}/>
+          <CardPinMap testId="wire-pin-map" title="Board map" cardId={liveCardId} outputCapabilities={outputCapacity} outputs={wiring.outputs} controls={standaloneController?.controls} availablePins={availableOutputPins} lit={wiring.outputs.map((output, index) => ({ pin: output.pin, tag: String(index + 1), name: `Port ${index + 1}` }))}/>
           <WireDiscovery outputs={wiring.outputs} controls={standaloneController?.controls} cardHost={cardHost} cardId={liveCardId} outputCapabilities={outputCapacity} disabled={wiring.locked} onPinConfirmed={changeOutputPin}/>
           {compiledWiring.sendReady && <button className="btn lw-open-assembly" title="Show or hide the assembly map used to build the verified LED wiring." data-tooltip="Show or hide the assembly map used to build the verified LED wiring." onClick={() => setShowAssembly(value => !value)}>{showAssembly ? 'Hide assembly map' : 'Open assembly map'}</button>}
           {showAssembly && compiledWiring.sendReady && <WiringAssemblyMap wiring={wiring} compiled={compiledWiring} strips={strips} physicalScale={Number(pxPerMm) > 0 ? { pxPerMm: Number(pxPerMm) } : null} onClose={() => setShowAssembly(false)}/>}
