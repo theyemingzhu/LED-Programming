@@ -14,6 +14,7 @@ import {
   cardProjectFingerprint,
   cardProjectFingerprintVariants,
   matchesCardProjectEvidence,
+  resolveCardProject,
   reconcileCardProjectFingerprint,
 } from './cardProjectResolver.js';
 import { connectedCardCapabilities, connectedCardConfigLimitBytes, connectedCardEvidence, preflightCardStorage, studioFingerprintsForCard } from './cardCapabilityEvidence.js';
@@ -92,6 +93,24 @@ test('the fix: with the card\'s capabilities the fingerprint equals what the sav
   assert.equal(matchesCardProjectEvidence(project, {
     projectId: 'piece', projectFingerprint: written.projectFingerprint, capabilities: CAPABILITIES,
   }), true);
+});
+
+test('exact candidate matches skip the legacy build without skipping other copies or old writes', () => {
+  const project = twoArrangementProject();
+  const [modern, legacy] = cardProjectFingerprintVariants(project, CAPABILITIES);
+  assert.ok(modern && legacy && modern !== legacy);
+  let builds = 0;
+  const counted = { ...project, get name() { builds++; return project.name; } };
+  const resolve = projectFingerprint => resolveCardProject({
+    evidence: { projectId: project.id, projectRevision: 7, capabilities: CAPABILITIES, projectFingerprint },
+    browserProjects: [{ id: 'one', project: counted }, { id: 'two', project: counted }],
+  });
+  assert.equal(resolve(modern).status, 'ambiguous');
+  assert.equal(builds, 2, 'one build per exact candidate');
+  builds = 0;
+  assert.equal(resolve(legacy).status, 'ambiguous');
+  assert.equal(builds, 4, 'each candidate needs the older format too');
+  assert.equal(resolve('f'.repeat(32)).status, 'none');
 });
 
 test('a card written before capabilities were passed along still reads as holding the project', () => {
