@@ -1,7 +1,7 @@
 // The cards on the bottom bar: two cards on one Wi-Fi, one Studio. Which one is
 // being edited, switching, swapping, and what never happens without a press that
 // names it. Contract: docs/cards-bar.md.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createDefaultProject, migrateProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
@@ -1790,27 +1790,49 @@ test('two visits with the same edit number keep the last installed look online',
     const count = copies().length, before = writes().length;
     const reboots = () => sky.requests.filter(r => r.path === '/api/reboot').length;
     const seen = reboots();
-    const release = sky.holdNextReply('/api/reboot');
-    const held = process.env.LW_DURABLE_PAIR === 'delayed' && choice === 'plasma';
+    const boot = sky.state.bootId, previous = sky.state.projectFingerprint;
+    const fallback = choice === 'plasma';
+    // Cover both orders. On the first visit the explicit restart goes out
+    // before the first status with the new fingerprint. On the return the
+    // status wins, so the old command binding must not be used again.
+    const release = sky.holdNextReply(fallback ? '/api/config' : '/api/reboot');
+    let resumeStatus: (() => void) | undefined;
+    const duringConfig = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() === 'POST' && url.hostname === TREE_HOST && url.pathname === '/api/exact/v1/config') {
+        resumeStatus = sky.holdNextReply('/api/status');
+      }
+    };
+    if (!fallback) page.on('request', duringConfig);
+    const held = process.env.LW_DURABLE_PAIR === 'delayed' && fallback;
     if (held) library.holdNextUpdate();
-    // Opening the request is earlier than committing the copy. Expose
-    // that gap on the second visit while the previous layout still exists.
-    if (choice === 'plasma') sky.answerAfter('/api/projects/commit', 1_250);
+    // The previous layout is still visible while this commit is in flight.
+    if (fallback) sky.answerAfter('/api/projects/commit', 1_250);
     try {
       await page.getByTestId('pattern-tile-' + choice).click();
       await expect(chip).toHaveText('Save pending');
       if (held) await library.delayedUpdateStarted;
       else await expect.poll(() => online().pattern.activePatternId).toBe(choice);
-      await expect.poll(reboots, { intervals: [100], timeout: 15_000 }).toBe(seen + 1);
-      // A foreground check receives the saved revision while the old boot
-      // still answers and the restart acknowledgement hasn't arrived.
-      const reads = () => sky.requests.filter(r => r.path === '/api/status').length;
-      const atReboot = reads();
+      if (fallback) {
+        await expect.poll(() => sky.state.projectFingerprint, { intervals: [50], timeout: 15_000 }).not.toBe(previous);
+      } else {
+        await expect.poll(reboots, { intervals: [100], timeout: 15_000 }).toBe(seen + 1);
+        resumeStatus?.();
+      }
+      expect(writes()[before].exact).toEqual({ cardId: TREE_CARD, bootId: boot });
+      // Check what the foreground editor actually received, rather than
+      // counting a request that may still be waiting or already obsolete.
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      await expect.poll(reads, { intervals: [80], timeout: 2_400 }).toBeGreaterThan(atReboot);
-      await page.waitForTimeout(320);
+      await expect.poll(() => page.evaluate(async () => {
+        const { getCardLinkState } = await import('/src/lib/cardLink.js');
+        const { cardId, bootId, projectFingerprint } = getCardLinkState().readiness || {};
+        return { cardId, bootId, projectFingerprint };
+      }), { intervals: [80], timeout: 2_400 }).toEqual({ cardId: TREE_CARD, bootId: boot,
+        projectFingerprint: sky.state.projectFingerprint });
       await page.screenshot({ path: test.info().outputPath('saving-' + choice + '.png') });
       release();
+      await expect.poll(() => sky.state.bootId, { timeout: 15_000 }).not.toBe(boot);
+      expect(reboots()).toBe(seen + (fallback ? 0 : 1));
       await expect.poll(() => copies().length, { timeout: 35_000 }).toBe(count + 1);
       await expect(chip).toHaveText('On the card · Installed project');
       const backup = copies()[count];
@@ -1823,7 +1845,13 @@ test('two visits with the same edit number keep the last installed look online',
       expect(sky.state.installedStartupPatternId).toBe(choice);
       expect(playback(JSON.parse(sky.state.projectStore!.text).project)).toEqual(Array(7).fill(choice));
       expect(await refusal.evaluate(stop => stop())).toEqual([]);
-    } finally { release(); if (held) library.releaseUpdate(); }
+      expect(reboots()).toBe(seen + (fallback ? 0 : 1));
+    } finally {
+      page.off('request', duringConfig);
+      resumeStatus?.();
+      release();
+      if (held) library.releaseUpdate();
+    }
     await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
     await expect.poll(() => playback(online()), { timeout: 5_000 }).toEqual(Array(7).fill(choice));
     expect(configWrites(spirit)).toHaveLength(0);

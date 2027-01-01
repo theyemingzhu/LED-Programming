@@ -1,4 +1,5 @@
 import { ALL_PIECES } from '../../lib/placeSet.js';
+import { reportedOff } from '../../lib/placePlaying.js';
 import { WallBoard } from './WallBoard.jsx';
 import { useWallPicture } from './useWallPicture.js';
 
@@ -10,7 +11,7 @@ export default function WallStrip({ artworks, pieces, readProject, play, target,
   return (
     <div className="place-wall-strip" role="img" data-testid="place-wall-strip"
       aria-label={`${artworks.map((artwork, index) => `${index + 1} ${artwork.name}${savedPreview(artwork) ? ' (saved project preview)' : ''}`).join(', ')}, from left to right`}>
-      <WallBoard wall={wall} draw={draw} dark={wall.pieces.map((_, index) => pieceOf(index)?.blackout === true)}
+      <WallBoard wall={wall} draw={draw} dark={wall.pieces.map((_, index) => reportedOff(pieceOf(index)))}
         pieceProps={(piece, index) => ({
           'data-found': pieceOf(index)?.reachable ? 'yes' : 'no',
           'data-chosen': target === ALL_PIECES ? undefined : target === piece.id ? 'yes' : 'no',

@@ -11,7 +11,7 @@ import { openCardLinkWhenReady } from '../../lib/cardWaitPage.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { groupControlLine, groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { groupControlLine, groupLookReport, pieceLookLine, reportedOff } from '../../lib/placePlaying.js';
 import { ALL_PIECES, foundSentence, pieceSpot, placeMembers, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
@@ -136,7 +136,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const everyPiece = own.length ? 'the linked pieces' : 'every piece';
   const forWhom = all ? groupTarget(heard, linked.length, everyPiece) : chosen?.name;
   const partial = all && heard.length < linked.length;
-  const dark = heard.filter(piece => piece.blackout);
+  const dark = heard.filter(reportedOff);
   const { playing, line } = groupLookReport(heard);
   const report = line || (all && lastChoice);
   const off = all ? allOff : chosen?.blackout === true;
@@ -180,7 +180,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
             <div className="place-now">
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
                 {controlSummary.historical ? (playing ? `Last reported look · ${playing}` : 'Look again to check the pieces.')
-                  : off ? offLine
+                  : off && dark.length === heard.length ? offLine
                   : dark.length ? (dark.length === 1 ? `${dark[0].name} is off.` : `${dark.length} pieces are off.`)
                   : report ? report
                   : playing ? (choosesByTile(linked.length) && !partial ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)

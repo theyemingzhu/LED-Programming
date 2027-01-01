@@ -168,8 +168,8 @@ for (const surface of ['panel', 'wall'] as const) {
   });
 }
 
-test('All respects a second computer and never silently sends to an incomplete group', async ({ page }, info) => {
-  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+async function wallWithStagePC(page: Page) {
+  const { cards, place } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
   const guards = cards.map(card => card.state.controllerGuard = new ControllerGuard());
   const [left, right] = cards;
   const external = (action: 'claim' | 'release') => {
@@ -182,6 +182,28 @@ test('All respects a second computer and never silently sends to an incomplete g
       }, () => {});
     expect(answer.status).toBe(200);
   };
+  const stageLook = () => {
+    external('claim');
+    right.state.currentId = 'plasma';
+    right.state.currentIndex = LOOKS.findIndex(look => look.id === right.state.currentId);
+  };
+  // A prior discovery GET can finish during the click. Associate the
+  // evidence with a newly issued request after the remote change.
+  const readMandala = async () => {
+    const request = await page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return request.method() === 'GET' && url.pathname === '/api/status'
+        && [cardIdAt(1) + '.local', '192.168.1.31'].includes(url.hostname);
+    }, { timeout: 10_000 });
+    const response = await request.response();
+    expect(response?.ok()).toBe(true);
+    return response?.json();
+  };
+  return { cards, place, guards, left, right, external, stageLook, readMandala };
+}
+
+test('All respects a second computer and never silently sends to an incomplete group', async ({ page }, info) => {
+  const { cards, guards, left, right, external, stageLook, readMandala } = await wallWithStagePC(page);
   const panel = await openPanel(page);
   const title = panel.getByTestId('place-sentence');
   const summary = panel.getByTestId('place-control-summary');
@@ -229,8 +251,12 @@ test('All respects a second computer and never silently sends to an incomplete g
   await member.getByTestId('controller-row-release').click();
   const take = member.getByRole('button', { name: /Take control/ });
   await expect(take).toBeEnabled();
-  external('claim');
-  await take.click();
+  // The other computer also changes the look before our rejoin reads
+  // status. Discovery and the last successful All still said Aurora.
+  stageLook();
+  const [fresh] = await Promise.all([readMandala(), take.click()]);
+  expect(fresh).toMatchObject({ cardId: cardIdAt(1), bootId: right.state.bootId, currentLookId: 'plasma',
+    controller: { label: 'Stage PC' } });
   await expect(title).toContainText('Stage PC controls Mandala');
   await expect(member).toContainText('Stage PC');
   await expect(take).toHaveCount(0);
@@ -240,6 +266,73 @@ test('All respects a second computer and never silently sends to an incomplete g
   expect(cards.map(card => controls(card).filter(req => req.body.patternId).map(r => r.body.patternId)))
     .toEqual([['ocean', 'aurora'], ['aurora']]);
   await page.screenshot({ path: info.outputPath('handoff-peer.png') });
+  await expect(panel.getByTestId('place-playing')).toHaveText('Mandala · Look not confirmed');
+  const aurora = panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora', exact: true });
+  await expect(aurora).toHaveAttribute('aria-pressed', 'false');
+  const rightRow = panel.getByTestId('place-row').filter({ hasText: 'Mandala' });
+  await expect(rightRow).toContainText('Look not confirmed');
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(rightRow).toContainText('Plasma');
+  await expect(panel.getByTestId('place-row').filter({ hasText: 'Tree' })).toContainText('Aurora');
+  await expect(aurora).toHaveAttribute('aria-pressed', 'false');
+  expect(cards.map(card => controls(card).filter(req => req.body.patternId).map(r => r.body.patternId)))
+    .toEqual([['ocean', 'aurora'], ['aurora']]);
+});
+
+test('a blocked All press on the full wall retires the old shared look after a peer change', async ({ page }, info) => {
+  const { cards, place, guards, right, stageLook, readMandala } = await wallWithStagePC(page);
+  const wall = await openWall(page, place.id, 2);
+  const option = (name: string) => wall.getByTestId('wall-looks').getByRole('button', { name, exact: true });
+  const summary = wall.getByTestId('place-control-summary');
+  await expect(option('Ember')).toHaveAttribute('aria-pressed', 'true');
+  stageLook();
+  const [fresh] = await Promise.all([readMandala(), option('Ocean').click()]);
+  expect(fresh).toMatchObject({ cardId: cardIdAt(1), bootId: right.state.bootId, currentLookId: 'plasma',
+    controller: { label: 'Stage PC' } });
+  await expect(summary).toHaveText('2 discovered · 1 available · 0 accepted · 0 verified');
+  await expect(wall.getByTestId('wall-sentence')).toContainText('Stage PC controls Mandala');
+  expect(cards.map(controls)).toEqual([[], []]);
+  await page.screenshot({ path: info.outputPath('wall-peer-changed.png') });
+  await expect(option('Ember')).toHaveAttribute('aria-pressed', 'false');
+  await expect(option('Ocean')).toHaveAttribute('aria-pressed', 'false');
+  await expect(wall.getByTestId('wall-card').nth(1)).toContainText('Look not confirmed');
+  await expect(wall.getByTestId('wall-card').nth(0)).not.toContainText('Look not confirmed');
+  await wall.getByRole('button', { name: 'Look again' }).click();
+  await expect(wall.getByTestId('wall-card').nth(1)).not.toContainText('Look not confirmed');
+  await expect(option('Ember')).toHaveAttribute('aria-pressed', 'false');
+  expect(guards[1].status(right.state).label).toBe('Stage PC');
+  expect(cards.map(controls)).toEqual([[], []]);
+});
+
+for (const previous of ['off', 'studio'] as const) test('a peer change retires the old ' + previous + ' report without sending anything', async ({ page }, info) => {
+  const { cards, right, stageLook, readMandala } = await wallWithStagePC(page);
+  if (previous === 'off') right.state.currentId = 'blackout';
+  else {
+    const { response } = await right.handleBridge('status', {});
+    right.refuse('/api/status', { status: 200, times: Infinity, body: {
+      ...(response as object), streaming: true, studioStream: true, frameSource: 'studio',
+    } });
+  }
+  const panel = await openPanel(page);
+  const sentence = panel.getByTestId('place-playing');
+  const member = panel.getByTestId('place-row').filter({ hasText: 'Mandala' });
+  await expect(sentence).toContainText(previous === 'off' ? 'Mandala is off' : 'Mandala · Studio stream');
+  if (previous === 'studio') right.refuse('/api/status', { status: 200, times: 0 });
+  stageLook();
+  const [fresh] = await Promise.all([
+    readMandala(), panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean', exact: true }).click(),
+  ]);
+  expect(fresh).toMatchObject({ cardId: cardIdAt(1), bootId: right.state.bootId, currentLookId: 'plasma',
+    streaming: false, controller: { label: 'Stage PC' } });
+  await expect(panel.getByTestId('place-sentence')).toContainText('Stage PC controls Mandala');
+  await expect(panel.getByTestId('place-control-summary')).toHaveText('2 discovered · 1 available · 0 accepted · 0 verified');
+  expect(cards.map(controls)).toEqual([[], []]);
+  await page.screenshot({ path: info.outputPath('prior-' + previous + '.png') });
+  await expect(sentence).toHaveText('Mandala · Look not confirmed');
+  await expect(member).toContainText('Look not confirmed');
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(member).toContainText('Plasma');
+  expect(cards.map(controls)).toEqual([[], []]);
 });
 
 test('a covering Studio stream is separate from the installed look in both views until Look again', async ({ page }) => {

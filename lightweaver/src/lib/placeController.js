@@ -37,6 +37,30 @@ export function roomMismatch(piece, status) {
   return '';
 }
 
+// A refused press did not change playback, but another controller may
+// already have done so. Never adopt a new look from a refusal.
+function stillReportsLook(piece, status) {
+  const id = piece.currentLookId;
+  if (!id || status.streaming || status.blackout || status.safeMode || status.commandReady === false || status.outputReady === false
+    || ['artnet', 'e131', 'external'].includes(status.lwOutput?.sourceClass || status.outputSourceClass)) return false;
+  if (piece.reportsStreaming || piece.capabilities?.studioStreamPriority || piece.firmwareBuild >= 3500) {
+    return status.streaming === false && status.currentLookId === id && status.currentPatternId === id;
+  }
+  return (status.currentLookId || status.currentPatternId) === id && (!status.currentPatternId || status.currentPatternId === id);
+}
+
+// A status-only check can omit a fact previously read from /zones. A
+// different selection makes that earlier label uncertain, not its opposite.
+function refusedPlayback(piece, status) {
+  const changed = !!piece.currentLookId && [status.currentLookId, status.currentPatternId]
+    .some(id => typeof id === 'string' && id.trim() && id !== piece.currentLookId);
+  const uncertain = (value, previous) => typeof value === 'boolean' ? !value : changed || previous === true;
+  const streamUnconfirmed = !!piece.stream && uncertain(status.streaming, piece.streamUnconfirmed);
+  const blackoutUnconfirmed = !!piece.blackout && uncertain(status.blackout, piece.blackoutUnconfirmed);
+  if (!streamUnconfirmed && !blackoutUnconfirmed && stillReportsLook(piece, status)) return {};
+  return { lookConflict: true, streamUnconfirmed, blackoutUnconfirmed };
+}
+
 // A discovery may predate a takeover or a release. Prefer the current
 // controller for this exact installation without asking for control.
 export function placeMemberAvailable(piece, rows = controllerRows()) {
@@ -162,16 +186,17 @@ export async function reservePlaceControls(pieces, {
       }
       observeCardController(link);
       const owner = getCardController(piece.cardId);
+      const refused = (reason, details) => failed(piece, reason, { ...details, ...refusedPlayback(piece, status) });
       if (owner.busy || owner.state === 'checking' || currentCardSwitch()?.cardId === piece.cardId) {
-        return failed(piece, 'controller-busy', { label: owner.label });
+        return refused('controller-busy', { label: owner.label });
       }
       if (rejoin && !owner.localOnly && status.controller?.generation !== rejoin.wireGeneration) {
-        return failed(piece, owner.state === 'other' ? 'controller-held' : 'controller-changed',
+        return refused(owner.state === 'other' ? 'controller-held' : 'controller-changed',
           { label: owner.label, screen: owner.screen });
       }
       const canRejoin = rejoin && owner.rejoinable && owner.state === 'view' && !owner.label;
       if (!canControlCard(link) && owner.state !== 'free' && !canRejoin) {
-        return failed(piece, owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
+        return refused(owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
       }
       const blockedSource = checkSource?.(piece, status);
       if (blockedSource) return failed(piece, blockedSource);

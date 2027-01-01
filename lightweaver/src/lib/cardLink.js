@@ -501,8 +501,8 @@ function trackLayoutStartup(link, event, before) {
     observedAt: performance.now(), deadline, delayMs: deadline - status.uptimeMs, checked: false });
 }
 
-// A screen change briefly releases the stream. Wait for two ordinary,
-// non-overlapping clear reports on the same connection, without polling.
+// A screen change can span several quick status reads. Only a request
+// started a full poll interval after the first clear can confirm the stop.
 const statusOnly = new WeakMap();
 function trackPreviewForPickup(link, event, previous) {
   const status = link.readiness;
@@ -520,8 +520,8 @@ function trackPreviewForPickup(link, event, previous) {
     // A fresh report of our own editor also ends the wait.
     if (status.studioStream === true && status.streamWindow === studioWindowId()) return null;
     if (status.studioStream === false && !status.streamWindow && !status.streamScreen) {
-      if (previous.clear) return null;
-      previous = { ...previous, observedAt: performance.now(), clear: true };
+      if (!previous.clear) previous = { ...previous, observedAt: performance.now(), clear: true };
+      else if (!statusReadBefore(status, previous.observedAt + CARD_LINK_PING_INTERVAL_MS)) return null;
     }
   }
   statusOnly.set(status, previous);
