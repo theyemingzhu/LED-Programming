@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSy
 import { createPortal } from 'react-dom';
 import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
 import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
+import { currentCardSwitch } from '../../lib/cardSwitch.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
 import { checkingJoinedPieceId, subscribePieceSetup } from '../../lib/pieceSetup.js';
@@ -16,7 +17,7 @@ import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
 import { useLiveStreamFollowing, useLiveStreamOwner } from '../layout/hooks/useLiveFrameStream.js';
-import { useCardTabs } from '../../v3/CardTabsContext.jsx';
+import { CARD_LOOK_MS, useCardTabs } from '../../v3/CardTabsContext.jsx';
 import { useFoundCard } from '../../v3/useFoundCard.js';
 import { useLiveCardMenu } from '../../v3/useLiveCardMenu.js';
 import { CardStatusControl } from './CardStatusControl.jsx';
@@ -262,6 +263,7 @@ export function CardTabs({
       return;
     }
     reporting.current = null;
+    if (current && matches) opened.confirm();
     if (!current || !ready) finishCardAction(opened.actionId, 'cancelled', { code: 'superseded' });
     else finishCardAction(opened.actionId, matches ? 'ok' : 'draft', {
       ...opened.details, code: matches ? 'opened' : session.draft.relationship === 'differs' ? 'mismatch' : 'unverified',
@@ -284,14 +286,26 @@ export function CardTabs({
     close(false);
     setSwitchingId(tab.id);
     let failure = '';
+    let switched;
     try {
-      const result = await openPiece(tab.record, { preferInstalled: true });
+      const pending = openPiece(tab.record, { preferInstalled: true });
+      const opening = currentCardSwitch();
+      const result = await pending;
       const now = getCardLinkState();
       const reading = now.readiness;
       const target = switchTargetKey(now);
       if (result?.ok && reporting.current === actionId && now.card?.id === tab.id && target) {
         const { generation, editedRevision } = readProjectLifecycle();
-        setOpened({ actionId, target, marker: { generation, revision: editedRevision },
+        const marker = { generation, revision: editedRevision };
+        // Start the normal poll immediately. Only a verified editor commit
+        // may let its answer stand in for the still-pending first poll.
+        let confirmed = false;
+        if (!waitingId && opening?.cardId === tab.id && tab.poll && !tab.poll.missed && tab.poll.bootId === tab.answer?.bootId) {
+          switched = { opening, previous: link, target: tab.answer, current: () => confirmed
+            && isProjectLifecycleMarkerCurrent(marker) && target === switchTargetKey(getCardLinkState())
+            && Date.now() >= tab.poll.checkedAt && Date.now() - tab.poll.checkedAt < CARD_LOOK_MS };
+        }
+        setOpened({ actionId, target, marker, confirm: () => { confirmed = true; },
           details: { bootId: reading.bootId, projectId: reading.projectId, revision: reading.projectRevision, transport: now.transport } });
       } else if (result?.ok || result?.reason === 'cancelled') {
         finishCardAction(actionId, 'cancelled', { code: 'superseded' });
@@ -302,7 +316,7 @@ export function CardTabs({
       failure = error?.message || `${tab.piece} did not open. Nothing was changed.`;
     }
     setSwitchingId('');
-    void look();
+    void look(switched);
     // Its menu says what went wrong and what can be done about it.
     if (failure) { openCard(tab.id); setNotice(failure); }
   };
