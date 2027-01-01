@@ -244,6 +244,12 @@ async function delayRecentFile(page: Page) {
     await writer.write(JSON.stringify(project));
     await writer.close();
     await rememberProjectFile(file, { projectName: project.name, projectId: project.id, savedAt: Date.now() + 60_000 });
+  });
+  await holdRecentFileList(page);
+}
+
+async function holdRecentFileList(page: Page) {
+  await page.evaluate(() => {
     const original = IDBObjectStore.prototype.getAll;
     const pending: IDBRequest[] = [];
     let delayed = true;
@@ -320,16 +326,29 @@ test('the quick switcher checks a remembered file renamed after hover', async ({
   await delayRecentFile(page);
   const trigger = page.getByTestId('topbar-project-switcher');
   await trigger.hover();
+  await trigger.focus();
   await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
-  await page.evaluate(async () => {
-    const { rememberProjectFile, PROJECT_FILES_CHANGED_EVENT } = await import('/src/lib/projectFileHandles.js');
-    const file = await (await navigator.storage.getDirectory()).getFileHandle('newer.lw.json');
-    // As with a save in another tab, this window receives no change event.
-    window.addEventListener(PROJECT_FILES_CHANGED_EVENT, event => event.stopImmediatePropagation(), { capture: true, once: true });
-    await rememberProjectFile(file, { projectName: 'Updated elsewhere', projectId: 'newer-file', savedAt: Date.now() });
-  });
-  await trigger.click();
+  // A second connection writes the same record without notifying this tab.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('lw-project-files');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('files', 'readwrite');
+      const store = tx.objectStore('files');
+      const row = store.openCursor();
+      row.onsuccess = () => row.result?.update({ ...row.result.value, projectName: 'Updated elsewhere' });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      open.result.close();
+    };
+  }));
+  await holdRecentFileList(page);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'Recent projects' });
+  // Prove the warm result survived opening before releasing its recheck.
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
   await expect(menu.getByRole('menuitem', { name: /^Updated elsewhere/ })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toHaveCount(0);
 });
