@@ -128,6 +128,17 @@ authority and one live stream. The other tabs are read about every 30 seconds
 while the page is visible, and only when the browser already has permission to
 reach the Wi-Fi (`v3/CardTabsContext.jsx`). A read never asks for permission.
 
+On startup, Wi-Fi can return on one piece before the other. If a known card
+with a saved project gives no response at any of its addresses both before
+and just after the selected card reconnects, Studio checks that card once
+more after four seconds. The check updates the tab only. It cannot replay
+an earlier press, take control or save a project. The usual schedule continues.
+
+During the planned restart of a save, the active check stays on the verified
+address while the save holds it. Another piece at an old address cannot
+answer on its behalf. A different card at the selected address still stops
+the operation.
+
 **Linked pieces** (docs/place-set.md) stand in one frame with a link icon.
 **One row, always:** tabs that do not fit wait behind "5 more". On a phone the
 tabs are in the line under the top bar and the menu comes up from below.

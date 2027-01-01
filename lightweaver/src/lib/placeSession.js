@@ -291,8 +291,22 @@ export async function findPiece(artwork, options) {
 export async function readCardTab(artwork, { found, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
   const until = performance.now() + timeoutMs;
   const hosts = candidateHosts(artwork, { found });
-  const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs }, true)));
-  if (!answer || answer.failed) return unavailablePiece(artwork, answer);
+  // Only a fetch that never supplied a response counts. A refusal, an
+  // unreadable body or a different card can also leave no usable route.
+  let unanswered = 0;
+  const fetchStatus = async (url, init) => {
+    try { return await fetchImpl(url, init); }
+    catch (error) {
+      if (error?.name === 'TypeError' || (init.signal.aborted && error === init.signal.reason)) unanswered++;
+      throw error;
+    }
+  };
+  const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl: fetchStatus, timeoutMs }, true)));
+  if (!answer || answer.failed) {
+    const result = unavailablePiece(artwork, answer);
+    if (unanswered && unanswered === hosts.length) result.noStatusReply = true;
+    return result;
+  }
   const { piece, status } = answer;
   const remaining = until - performance.now();
   if (remaining <= 0 || !piece.projectId || !piece.bootId) return answer;

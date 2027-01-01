@@ -1259,6 +1259,7 @@ export function createCardLink({
   // Bumped on every visibility change. A ping that spans one is discarded
   // rather than counted: its timing proves nothing about the card.
   let visibilityEpoch = 0;
+  let directReturnEpoch = 0;
 
   function emit() {
     for (const listener of [...listeners]) {
@@ -1301,7 +1302,7 @@ export function createCardLink({
     }, delayMs);
   }
 
-  function scheduleDirectPing(delayMs = directPingIntervalMs, afterRefusal) {
+  function scheduleDirectPing(delayMs = directPingIntervalMs, afterRefusal, foregroundLink) {
     stopDirectKeepalive();
     if (destroyed) return;
     // An earlier poll or visibility change can replace this timer. Keep the
@@ -1314,6 +1315,11 @@ export function createCardLink({
     const epoch = visibilityEpoch;
     directPingTimer = setTimeout(() => {
       directPingTimer = null;
+      // A replacement link or a manual recheck can win before this timer runs.
+      if (foregroundLink && (state !== foregroundLink || epoch !== visibilityEpoch || isHidden())) {
+        if (directPingable()) scheduleDirectPing(directPingDelay());
+        return;
+      }
       if (startupCheck && !isHidden()) startup.checked = true;
       void runDirectPing(afterRefusal, epoch);
     }, Math.min(delayMs, remaining));
@@ -1432,6 +1438,7 @@ export function createCardLink({
       scheduleDirectPing();
       return;
     }
+    const checked = state;
     const pingHost = state.host;
     const epoch = visibilityEpoch;
     const generation = state.operationGeneration;
@@ -1496,7 +1503,13 @@ export function createCardLink({
     } finally {
       directPinging = false;
     }
-    if (directPingable()) scheduleDirectPing(directPingDelay());
+    // A visible return during this read invalidated its reply. Coalesce those
+    // visits into one ordinary poll only while the original link is current.
+    const returned = directReturnEpoch > epoch && directReturnEpoch === visibilityEpoch
+      && state === checked && state.state === 'connected-direct' && !state.handoffCorrelation
+      && !afterRefusal && !isHidden();
+    if (returned) scheduleDirectPing(0, undefined, checked);
+    else if (directPingable()) scheduleDirectPing(directPingDelay());
   }
 
   function dispatch(event) {
@@ -1663,7 +1676,8 @@ export function createCardLink({
     visibilityEpoch += 1;
     if (destroyed || isHidden()) return;
     if (!pinging) schedulePing(0);
-    if (!directPinging) scheduleDirectPing(0);
+    if (directPinging) directReturnEpoch = visibilityEpoch;
+    else scheduleDirectPing(0);
   }
   visibilityTarget?.addEventListener?.('visibilitychange', handleVisibilityChange);
 

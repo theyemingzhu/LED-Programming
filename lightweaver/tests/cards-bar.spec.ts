@@ -52,6 +52,7 @@ async function studio(page: Page, baseURL: string, {
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
   mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
+  localStudio = false,
   mandalaBackup = null as typeof mandala | null,
   patternsReady = null as Promise<void> | null,
 } = {}) {
@@ -153,7 +154,7 @@ async function studio(page: Page, baseURL: string, {
     localStorage.setItem('lw_layout_lights_down_v1', 'off');
   }, { id: TREE_CARD, address: TREE_HOST, document: tree, exact: realTiming });
   await allowLocalNetwork(page);
-  await page.goto(`${STUDIO_ORIGIN}/${hash}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${localStudio ? baseURL : STUDIO_ORIGIN}/${hash}`, { waitUntil: 'domcontentloaded' });
   if (!cleanWorker) await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 45_000 });
   return { cards, library };
 }
@@ -622,6 +623,69 @@ test('a live grant cannot preview a different same-ID draft on passive tab retur
   expect(card.state.projectFingerprint).toBe(before.installation.projectFingerprint);
   expect(cards.tree.frames).toHaveLength(0);
   expect(cards.tree.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('a late second card is found on startup before the ordinary poll without stealing the editor', async ({ page, baseURL }, info) => {
+  test.setTimeout(65_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, hash: '#screen=pattern' });
+  const active = tab(page, TREE_CARD);
+  const other = tab(page, MANDALA_CARD);
+  await expect(other).toHaveAttribute('data-dot', 'on', { timeout: 16_000 });
+  const both = [cards.tree, cards.mandala];
+  const baseline = both.map(card => ({ requests: card.requests.length, frames: card.frames.length }));
+  const passive = () => both.forEach((card, i) => {
+    expect(card.frames.length).toBe(baseline[i].frames);
+    expect(card.requests.slice(baseline[i].requests)
+      .filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+  });
+
+  // The same profile reopens while Wi-Fi is coming up. Gate replies on
+  // actual reads so the two misses are deterministic even on a slow host.
+  let activeReady = false, otherReady = false;
+  let activeMiss = false, otherMiss = false, activeReturned = false, secondMiss = false;
+  let freshReads = 0;
+  // The library's catch-all /api fixture would otherwise return its own
+  // HTTP 404 for a missing local name. Here no card answers that name.
+  await page.route(url => url.hostname === 'lightweaver-ee68.local' && url.pathname === '/api/status',
+    route => route.abort('connectionrefused'));
+  await page.route(url => [TREE_HOST, MANDALA_HOST].includes(url.hostname) && url.pathname === '/api/status', route => {
+    const host = new URL(route.request().url()).hostname;
+    if (host === TREE_HOST) {
+      if (activeReady) { activeReturned = true; return route.fallback(); }
+      activeMiss = true;
+    } else {
+      if (otherReady) { freshReads++; return route.fallback(); }
+      otherMiss = true;
+      if (activeReturned) secondMiss = true;
+    }
+    return route.abort('connectionrefused');
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect.poll(() => activeMiss && otherMiss, { timeout: 10_000 }).toBe(true);
+  // Leave the network unavailable through the first scheduled reads,
+  // including those from loading the account's list of cards.
+  await page.waitForTimeout(3_800);
+  activeReady = true;
+  await expect(active).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
+  await expect.poll(() => secondMiss, { timeout: 6_000 }).toBe(true);
+  await expect(other).toHaveAttribute('data-dot', 'off');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
+  // The inactive card becomes ready later, after any reads already
+  // triggered by returning to the first project have completed.
+  await page.waitForTimeout(1_700);
+  otherReady = true;
+  await expect(other).toHaveAttribute('data-dot', 'on', { timeout: 10_000 });
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
+  expect(await openId(page)).toBe(tree.id);
+  expect(freshReads).toBe(1);
+  passive();
+  await page.screenshot({ path: info.outputPath('late-card-ready.png') });
+  await press(page, MANDALA_CARD);
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon', { timeout: 15_000 });
+  await expect.poll(() => openId(page)).toBe(mandala.id);
+  await expect(menu(page)).not.toBeVisible();
+  passive();
+  await page.screenshot({ path: info.outputPath('late-card-open.png') });
 });
 
 test('a pending Wi-Fi join cannot take live controls from Sky after a reload', async ({ page, baseURL }) => {
@@ -1436,7 +1500,7 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-async function keeping(page: any, baseURL: string, linked = false, durablePair = false) {
+async function keeping(page: any, baseURL: string, linked = false, durablePair = false, { localStudio = false } = {}) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
   const mandalaDocument = durablePair ? piece('Mandala', 36, 'ring') : mandala;
   if (durablePair) {
@@ -1446,7 +1510,7 @@ async function keeping(page: any, baseURL: string, linked = false, durablePair =
       { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: layout.strips[0].id }] }] },
     ] }, layout.strips), 'g1', { swatchId: 'ripple' });
   }
-  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair });
+  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair, localStudio });
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const edited = async (id: string) => {
@@ -1748,6 +1812,132 @@ test('the practice HTTP stream keeps the most recent frame for its full lease', 
   expect(status().streaming).toBe(true);
   card.reboot();
   expect(status().streaming).toBe(false);
+});
+
+test('a foreground return during a pending direct check gets a fresh status without a command', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { cards } = await studio(page, baseURL!, { realTiming: true, hash: '#screen=pattern' });
+  const sky = cards.tree;
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 16_000 });
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
+  const previous = await page.evaluateHandle(async () => {
+    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    const link = getSharedCardLink();
+    const start = link.getState().readiness;
+    return () => {
+      const current = link.getState().readiness;
+      return [current !== start, current?.cardId, current?.bootId];
+    };
+  });
+  const hold = sky.holdNextReply('/api/status');
+  const from = sky.requests.length;
+  const reads = () => sky.requests.slice(from).filter(r => r.path === '/api/status').length;
+  const visit = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  try {
+    await visit();
+    await expect.poll(reads, { timeout: 2_400 }).toBe(1);
+    await visit();
+    expect(reads()).toBe(1);
+  } finally { hold(); }
+  await expect.poll(() => previous.evaluate(check => check()), { timeout: 2_400 })
+    .toEqual([true, TREE_CARD, sky.state.bootId]);
+  expect(reads()).toBe(2);
+  expect([...configWrites(sky), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(sky.frames.length + cards.mandala.frames.length).toBe(0);
+});
+
+test('a planned restart never labels a verified returning card as another card', async ({ page, baseURL }, info) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(95_000);
+  // Local HTTP also has a background discovery loop. A previous visit
+  // left another piece in its list of remembered addresses.
+  await page.addInitScript(hosts => localStorage.setItem('lw_chip_card_host_history', JSON.stringify(hosts)), [TREE_HOST, MANDALA_HOST]);
+  const { cards, firstSave, quiet } = await keeping(page, baseURL!, true, true, { localStudio: true });
+  const active = cards.tree, other = cards.mandala;
+  await firstSave(active);
+  active.setRestartSilence(14_200);
+  await quiet(4_000);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const chip = page.getByTestId('installed-project-chip');
+  await expect(chip).toHaveText('On the card · Installed project');
+  const previous = active.state.bootId;
+  const start = active.requests.length, inactive = other.requests.length;
+  // Record all changes to the visible tab. A green badge at the end
+  // cannot tell us whether Studio briefly warned about another card.
+  const history = await page.evaluateHandle(async id => {
+    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    const link = getSharedCardLink();
+    const states: string[] = [];
+    const links: string[] = [];
+    const record = () => {
+      const { state, reason } = link.getState();
+      const row = [state, reason].join('|');
+      if (links.at(-1) !== row) links.push(row);
+    };
+    const stop = link.subscribe(record);
+    const observe = () => {
+      const tab = document.querySelector('.ct-tab[data-card="' + id + '"]');
+      const value = [tab?.getAttribute('data-dot'), tab?.querySelector('[data-lifecycle-state]')?.getAttribute('data-lifecycle-state'), tab?.querySelector('.ct-main')?.getAttribute('aria-label')].join('|');
+      if (states.at(-1) !== value) states.push(value);
+    };
+    const watcher = new MutationObserver(observe);
+    watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'data-dot', 'data-lifecycle-state'] });
+    record(); observe();
+    return () => { watcher.disconnect(); stop(); return { states, links }; };
+  }, TREE_CARD);
+  const requests = (path: string) => active.requests.slice(start).filter(r => r.path === path);
+  const startedAt = Date.now();
+  const navigations: number[] = [];
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations.push(Date.now() - startedAt); });
+  // Requests rejected by the boot guard or lost in restart silence never
+  // reach the simulated store. Keep only the stage and HTTP result.
+  const projectReplies: Array<[number, string, number | 'no reply']> = [];
+  const recordReply = (request: Request, result: number | 'no reply') => {
+    const stage = /^\/api\/(?:exact\/v1\/)?projects\/([a-z-]+)$/.exec(new URL(request.url()).pathname)?.[1];
+    if (stage && request.method() !== 'OPTIONS') projectReplies.push([Date.now() - startedAt, stage, result]);
+  };
+  page.on('response', response => recordReply(response.request(), response.status()));
+  page.on('requestfailed', request => recordReply(request, 'no reply'));
+  let observed: { states: string[], links: string[] } | null = null;
+  try {
+    await page.getByTestId('pattern-tile-ocean').click();
+    await expect(chip).toHaveText('Save pending');
+    await expect.poll(() => requests('/api/config').length, { timeout: 16_000 }).toBe(1);
+    await expect.poll(() => requests('/api/projects/commit').length, { timeout: 38_000 }).toBe(1);
+    await expect(chip).toHaveText('On the card · Installed project');
+    // A commit request alone does not prove that the new layout could be read.
+    await expect.poll(() => page.evaluate(async () => {
+      const { readCardActionTrail } = await import('/src/lib/cardActionTrail.js');
+      const lastSave = readCardActionTrail().recent.filter(e => e.kind === 'save').at(-1);
+      return [lastSave?.step, lastSave?.layoutStage, lastSave?.layoutResult];
+    })).toEqual(['layout', 'readback', 'verified']);
+  } finally {
+    observed = await history.evaluate(stop => stop()).catch(() => null);
+    const saves = await page.evaluate(async () => {
+      const { readCardActionTrail } = await import('/src/lib/cardActionTrail.js');
+      return readCardActionTrail().recent.filter(e => e.kind === 'save')
+        .map(({ step, layoutStage, layoutResult }) => ({ step, layoutStage, layoutResult }));
+    }).catch(() => []);
+    const reads = active.requests.slice(start)
+      .filter(r => ['/api/status', '/api/config', '/api/reboot', '/api/firmware-info', '/api/owner/capability'].includes(r.path)
+        || r.path.startsWith('/api/projects/'))
+      .map(r => [r.at - startedAt, r.method, r.path]);
+    await writeFile(info.outputPath('return-timeline.json'), JSON.stringify({
+      ...observed, navigations, reads, saves, projectReplies, restarted: active.state.bootId !== previous,
+    }, null, 2));
+    if (!page.isClosed()) await page.screenshot({ path: info.outputPath('return-status.png'), timeout: 2_000 }).catch(() => {});
+  }
+  if (!observed) throw Error('The original editor did not survive the planned restart');
+  expect(active.state.bootId).not.toBe(previous);
+  expect(requests('/api/config')[0].exact).toEqual({ cardId: TREE_CARD, bootId: previous });
+  const copy = requests('/api/projects/commit')[0];
+  expect(copy.exact).toEqual({ cardId: TREE_CARD, bootId: active.state.bootId });
+  await expect.poll(() => active.state.projectStore?.head).toBe(copy.body.contentHash);
+  expect(active.state.installedStartupPatternId).toBe('ocean');
+  expect(other.requests.slice(inactive).filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(observed.states.some(state => state.startsWith('busy|'))).toBe(true);
+  expect(observed.states.filter(state => /wrong-card|Wrong card/.test(state))).toEqual([]);
+  expect(observed.links.filter(state => state.includes('wrong-card'))).toEqual([]);
 });
 
 // A project's edit counter starts over when it is opened again. On each

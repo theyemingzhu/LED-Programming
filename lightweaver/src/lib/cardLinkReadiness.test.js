@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { discoverCardStatus, reduceCardConnectionState } from './cardConnection.js';
 
 import {
+  CARD_LINK_DIRECT_PING_INTERVAL_MS,
   createCardLink,
   captureCardStatusRecheck,
   getCardLinkState,
@@ -47,6 +48,113 @@ function recoveringCard(t, options = {}) {
   link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: initial });
   const capture = () => captureCardStatusRecheck(link.getState(), { link });
   return { link, status, initial, capture };
+}
+
+async function pendingDirectPing(t, { afterRefusal, fresh = {} } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const old = Promise.withResolvers();
+  const reads = [];
+  const { link, status, capture } = recoveringCard(t, {
+    visibilityTarget: page, directPingIntervalMs: CARD_LINK_DIRECT_PING_INTERVAL_MS,
+    fetchImpl: async (url, init) => {
+      reads.push([url, init.method || 'GET']);
+      return reads.length === 1 ? old.promise : Response.json({ ...status, projectFingerprint: 'b'.repeat(16), ...fresh });
+    },
+  });
+  const { host, card } = link.getState();
+  link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: status });
+  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  const hide = hidden => { page.hidden = hidden; page.dispatchEvent(new Event('visibilitychange')); };
+  if (afterRefusal) assert.ok(link.checkForController(link.getState(), afterRefusal));
+  await tick(afterRefusal ? 1 : CARD_LINK_DIRECT_PING_INTERVAL_MS);
+  assert.equal(reads.length, 1);
+  const finish = async failed => {
+    if (failed) old.reject(new Error('interrupted'));
+    else old.resolve(Response.json({ ...status, projectFingerprint: 'c'.repeat(16) }));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return { link, status, reads, tick, hide, finish, capture };
+}
+
+for (const visit of ['foreground signal', 'multiple returns', 'lost old reply']) {
+  test('a direct ping gets one fresh foreground read after ' + visit, async t => {
+    const { link, status, reads, tick, hide, finish } = await pendingDirectPing(t);
+    const before = link.getState();
+    if (visit !== 'foreground signal') { hide(true); hide(false); hide(true); }
+    hide(false);
+    await tick(10);
+    assert.equal(reads.length, 1, 'do not overlap status requests');
+    await finish(visit === 'lost old reply');
+    assert.equal(link.getState().readiness, status, 'discard the old reply');
+    assert.equal(link.getState().missedPings, 0);
+    await tick(1);
+    assert.equal(link.getState().readiness.projectFingerprint, 'b'.repeat(16));
+    assert.equal(link.getState().operationGeneration, before.operationGeneration);
+    await tick(CARD_LINK_DIRECT_PING_INTERVAL_MS - 1);
+    assert.deepEqual(reads, Array(2).fill(['http://' + before.host + '/api/status', 'GET']));
+  });
+}
+
+for (const change of ['hidden', 'rechecked', 'restart', 'other host', 'selection', 'refusal', 'destroyed']) {
+  test('a pending foreground read cannot outlive its direct ping context: ' + change, async t => {
+    const { link, status, reads, tick, hide, finish, capture } = await pendingDirectPing(t, {
+      afterRefusal: change === 'refusal' ? () => true : undefined,
+    });
+    const { host, card } = link.getState();
+    hide(true);
+    hide(false);
+    if (change === 'hidden') hide(true);
+    if (change === 'rechecked') assert.ok(capture()({ ...status, uptimeMs: 39000 }));
+    if (change === 'restart') noteCardRestartPlanned({ link });
+    if (change === 'other host' || change === 'selection') link.dispatch({
+      type: 'direct-status', connected: true, host: change === 'other host' ? '192.168.18.99' : host,
+      card, expectedCard: change === 'selection' ? { ...card, pickerSelectionId: 'new' } : card, readiness: { ...status },
+    });
+    if (change === 'destroyed') link.destroy();
+    const current = link.getState();
+    await finish();
+    await tick(100);
+    assert.equal(reads.length, 1);
+    assert.equal(link.getState(), current);
+  });
+}
+
+for (const change of ['manual recheck', 'other host', 'other card', 'new selection']) {
+  test('a scheduled foreground read keeps the normal cadence after ' + change, async t => {
+    const cardId = change === 'other card' ? 'lw-001122334455' : CARD_ID;
+    const { link, status, reads, tick, hide, finish, capture } = await pendingDirectPing(t, { fresh: { cardId } });
+    hide(false);
+    await finish();
+    // The old request has finished, but the queued foreground timer has not run.
+    const host = change === 'other host' ? '192.168.18.99' : link.getState().host;
+    if (change === 'manual recheck') assert.ok(capture()({ ...status, uptimeMs: 39000 }));
+    else {
+      const card = { ...link.getState().card, id: cardId };
+      const expectedCard = change === 'new selection' ? { ...card, pickerSelectionId: 'next' } : card;
+      link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard, readiness: { ...status, cardId } });
+    }
+    const updated = link.getState();
+    await tick(0);
+    assert.equal(reads.length, 1, 'the new link must not inherit the old visit');
+    assert.equal(link.getState(), updated);
+    await tick(CARD_LINK_DIRECT_PING_INTERVAL_MS - 1);
+    assert.equal(reads.length, 1);
+    await tick(1);
+    assert.equal(reads.length, 2);
+    assert.deepEqual(reads[1], ['http://' + host + '/api/status', 'GET']);
+  });
+}
+
+for (const [change, reason] of [[{ cardId: 'lw-001122334455' }, 'wrong-card'], [{ bootId: 'boot-2' }, 'card-restarted']]) {
+  test('a fresh foreground reply still checks for ' + reason, async t => {
+    const { link, hide, finish, tick } = await pendingDirectPing(t, { fresh: change });
+    hide(false);
+    await finish();
+    await tick(1);
+    assert.equal(link.getState().reason, reason);
+    assert.equal(link.getState().readiness, null);
+  });
 }
 
 test('a pending legacy takeover brings forward one normal status read on the current link only', async t => {

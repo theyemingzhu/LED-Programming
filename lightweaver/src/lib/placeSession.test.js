@@ -137,6 +137,49 @@ test('a tab poll reads only status on alternate routes and looks from the one ma
   assert.ok(calls.every(c => !c.init.method || c.init.method === 'GET'));
 });
 
+test('a startup tab needs every route to miss before response, never an HTTP or identity failure', async () => {
+  const cardId = 'lw-283e4e8fee68';
+  const hosts = ['192.168.18.73', 'lightweaver-ee68.local'];
+  const interrupted = () => { throw new TypeError('fetch failed'); };
+  const poll = async second => {
+    const calls = [];
+    const result = await session.readCardTab({ cardId }, { found: { [cardId]: hosts }, fetchImpl: async (url, init) => {
+      const { hostname, pathname } = new URL(url);
+      calls.push([hostname, pathname, init.method || 'GET', init.credentials, init.redirect]);
+      return hostname === hosts[0] ? interrupted() : second();
+    } });
+    assert.deepEqual(calls, hosts.map(host => [host, '/api/status', 'GET', 'omit', 'error']));
+    return result.noStatusReply === true;
+  };
+  assert.equal(await poll(interrupted), true);
+  for (const reply of [
+    () => ({ ok: false, status: 403 }),
+    () => ({ ok: false, status: 503 }),
+    () => ({ ok: true, json: async () => { throw new TypeError('unreadable response body'); } }),
+    () => ({ ok: true, json: async () => ({}) }),
+    () => ({ ok: true, json: async () => ({ cardId: 'lw-40402bad4f7c' }) }),
+    () => ({ ok: true, json: async () => ({ cardId, wifi: { transition: 'handoff-ready' } }) }),
+    () => ({ ok: true, json: async () => ({ cardId, bootId: 'joined' }) }),
+    () => { throw new DOMException('denied', 'NotAllowedError'); },
+  ]) assert.equal(await poll(reply), false);
+});
+
+test('a tab that timed out on status alone can be checked later, a missing route cannot', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cardId = 'lw-283e4e8fee68';
+  let calls = 0;
+  const fetchImpl = (_, { signal }) => new Promise((_, reject) => {
+    calls++;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  const missing = await session.readCardTab({ cardId }, { fetchImpl });
+  assert.notEqual(missing.noStatusReply, true);
+  const waiting = session.readCardTab({ cardId }, { fetchImpl, found: { [cardId]: '192.168.18.73' } });
+  t.mock.timers.tick(session.PLACE_TIMEOUT_MS);
+  assert.equal((await waiting).noStatusReply, true);
+  assert.equal(calls, 1);
+});
+
 function reloadRoom(number) {
   const room = liveRoom(number);
   const card = room.cards[1];

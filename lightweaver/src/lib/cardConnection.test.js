@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
-import { initialCardLinkState, reduceCardLink } from './cardLink.js';
+import { initialCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, reduceCardLink } from './cardLink.js';
 
 test('preview ordering uses only the request time of this exact reading', () => {
   const slow = Object.freeze({ currentPatternId: 'fire' });
@@ -99,6 +99,47 @@ test('planned wiring restart keeps the original route through both new boot read
     { validatedBootId: '' }, { handoffCorrelation: 'active' }, { card: { id: 'other' } },
     { expectedCard: { ...card, pickerSelectionId: 'next' } },
   ]) assert.equal((await poll({ ...restart, ...override }, null)).host, card.address);
+});
+
+test('a scheduled save cannot report a different card on a fallback address during its planned restart', async () => {
+  const { host, card, live, status } = trialRestart();
+  const other = { ...status, cardId: 'lw-001122334455', bootId: 'other' };
+  let activeLink = live;
+  const link = { dispatch(event) { activeLink = reduceCardLink(activeLink, event); } };
+  const poll = (selected, alternate = other, current = activeLink) => cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: card, activeLink: current, persist: false,
+    fetchImpl: async url => {
+      const at = new URL(url).hostname;
+      const reply = at === host ? selected : at === card.address ? alternate : null;
+      if (!reply) throw new TypeError('no answer');
+      return Response.json(reply);
+    },
+  });
+  const checkHeld = async () => {
+    const missed = await poll(null);
+    assert.equal(missed.connected, false);
+    assert.notEqual(missed.reason, 'wrong-card', activeLink.reason);
+    assert.equal(missed.detectedStatus, undefined);
+    assert.equal(missed.host, host);
+    assert.equal((await poll(other, null)).reason, 'wrong-card', 'a different card at the selected address still stops the save');
+  };
+  noteCardCheckHold({ link });
+  await checkHeld();
+  noteCardRestartPlanned({ link });
+  await checkHeld();
+  link.dispatch({ type: 'direct-ping-ok', host, card, expectedCard: card, readiness: { ...status, commandReady: false, uptimeMs: 72 } });
+  assert.equal(activeLink.candidateBootId, status.bootId);
+  await checkHeld();
+  for (const change of [
+    { checkHoldUntil: Date.now() - 1 },
+    { plannedRestartUntil: Date.now() - 1 },
+    { expectedCard: { ...card, pickerSelectionId: 'replacement' } },
+    { card: { id: other.cardId } },
+  ]) {
+    assert.equal((await poll(null, status, { ...activeLink, ...change })).host, card.address);
+  }
+  noteCardCheckRelease({ link });
+  assert.equal((await poll(null, status)).host, card.address, 'ordinary discovery can find the same card at another address');
 });
 
 test('an alternate address found by a poll started before the trial cannot replace the current route', async () => {
