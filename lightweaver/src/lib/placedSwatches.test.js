@@ -2,11 +2,86 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLACED_LOOK_PALETTES, normalizePlacedLook } from './placedLook.js';
 import {
-  PLACED_SWATCHES, placedFitStrips, placedLookFromSwatch, placedLookGradient,
+  PLACED_SWATCHES, placedFitStrips, placedLookFromSwatch, placedLookGradient, prepareLoopStills,
 } from './placedSwatches.js';
 
 const strip = (id, x0, x1, y = 0) => ({ id, pixels: [{ x: x0, y }, { x: x1, y }] });
 const strips = [strip('a', 0, 100), strip('b', 200, 300, 50), strip('c', 400, 500, 90)];
+
+function prepareHost() {
+  const frames = new Set(), jobs = new Set();
+  const host = {
+    document: { visibilityState: 'visible' },
+    requestAnimationFrame: callback => { frames.add(callback); return callback; },
+    cancelAnimationFrame: callback => frames.delete(callback),
+    requestIdleCallback: (callback, options) => {
+      assert.equal(options, undefined);
+      jobs.add(callback);
+      return callback;
+    },
+    cancelIdleCallback: callback => jobs.delete(callback),
+  };
+  const take = queue => {
+    assert.equal(queue.size, 1);
+    const [callback] = queue;
+    queue.delete(callback);
+    return callback;
+  };
+  return { host, frames, jobs, paint: () => take(frames)(), turn: deadline => take(jobs)(deadline) };
+}
+
+test('only the mounted, visible Layout can prepare pictures after paint', () => {
+  const { host, frames, jobs, paint, turn } = prepareHost();
+  let shown = true;
+  const begin = () => prepareLoopStills(() => shown, host);
+  const cancel = begin();
+  assert.equal(jobs.size, 0);
+  const [lateFrame] = frames;
+  cancel();
+  lateFrame();
+  assert.equal(frames.size + jobs.size, 0);
+  const old = begin();
+  paint();
+  const [lateJob] = jobs;
+  const stop = begin();
+  assert.equal(jobs.size, 0);
+  old();
+  lateJob({ timeRemaining: () => 0 });
+  paint();
+  shown = false;
+  turn({ timeRemaining: () => 0 });
+  assert.equal(jobs.size, 0);
+  stop();
+  assert.equal(begin(), undefined);
+  shown = true;
+  begin();
+  paint();
+  host.document.visibilityState = 'hidden';
+  turn({ timeRemaining: () => 0 });
+  assert.equal(begin(), undefined);
+  assert.equal(frames.size + jobs.size, 0);
+});
+
+test('no idle support, no spare time or pending input never forces thumbnail work', () => {
+  const { host, frames, jobs, paint, turn } = prepareHost();
+  for (const key of ['requestIdleCallback', 'cancelIdleCallback', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+    assert.equal(prepareLoopStills(() => true, { ...host, [key]: undefined }), undefined);
+  }
+  assert.equal(frames.size, 0);
+  host.navigator = { scheduling: { isInputPending: () => true } };
+  prepareLoopStills(() => true, host);
+  paint();
+  turn({ didTimeout: true, timeRemaining: () => 40 });
+  turn({ timeRemaining: () => 1 });
+  turn({ timeRemaining: () => 40 });
+  assert.equal(jobs.size, 1);
+  for (let i = 0; i < 36 && jobs.size; i++) turn({ timeRemaining: () => 0 });
+  assert.equal(frames.size + jobs.size, 0);
+  host.requestIdleCallback = () => { throw Error('Unavailable in this context'); };
+  prepareLoopStills(() => true, host);
+  paint();
+  assert.equal(jobs.size, 0);
+});
 
 test('six swatches in the order sweep-ember, rings-ember, sweep-tide, rings-tide, sweep-moss, rings-moss', () => {
   assert.deepEqual(PLACED_SWATCHES.map(swatch => swatch.id),

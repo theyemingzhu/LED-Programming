@@ -30,7 +30,7 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets, keepTile } from '../../../lib/exploreSession.js';
 import { pinBuckets } from '../../../lib/editorGroupings.js';
-import { placedFitStrips, placedLookFromSwatch, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
+import { placedFitStrips, placedLookFromSwatch, prepareLoopStills, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
@@ -171,6 +171,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Twins only mirror a strip's drawing. They hold no LEDs and sit in no layer,
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  const viewport = state.vpRef;
+  const canPrepareLoops = !build?.open && !previewPlaying && strips.some(strip => !hidden?.[strip.id] && strip.pixels?.length);
+  useEffect(() => {
+    if (!canPrepareLoops) return;
+    return prepareLoopStills(() => {
+      const view = viewport?.current;
+      return view?.isConnected && !view.closest('[hidden], [inert]');
+    });
+  }, [canPrepareLoops, viewport]);
   const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
   const [groupings, update, savedGroupings] = useGroupings(projectId, strips, state);
   const grouping = activeGrouping(groupings);

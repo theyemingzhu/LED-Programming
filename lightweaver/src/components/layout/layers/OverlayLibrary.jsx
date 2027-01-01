@@ -79,7 +79,7 @@ export function PictureDrawer({ placed, suppressClickRef, onClose }) {
   const [words, setWords] = useState('');
   const [trying, setTrying] = useState('');
   const timer = useRef(0);
-  // Sample the built-in loops only when shown. Reopening reuses their cached stills.
+  // Opening before idle preparation finishes fills the remaining stills here.
   const loops = useMemo(loopTileSwatches, []);
   const { clips, takes, presets, clipState, onFiles, onTry, draggingId } = placed;
   const unrest = () => { window.clearTimeout(timer.current); setTrying(''); onTry(null); };

@@ -7,13 +7,30 @@ import { test, expect } from '@playwright/test';
 const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 const overlaysSaved = async (page: any) => (await saved(page))?.layout?.groupings?.groupings?.[0]?.overlays || [];
 
-test('loop stills wait for their drawer and survive closing it', async ({ page }) => {
+for (const prepared of [1, 12]) test(`loop stills are exact on first click and reopen (${prepared} prepared)`, async ({ page }) => {
   for (const host of ['lightweaver.local', '192.168.4.1']) {
     await page.route('http://' + host + '/api/status', r => r.request().method() === 'GET' ? r.abort('connectionrefused') : r.fallback());
   }
   await page.addInitScript(() => {
     const w = window as any;
     w.stills = 0;
+    // Release one idle turn at a time. Leave timed pattern printing alone.
+    const idle = window.requestIdleCallback.bind(window);
+    const cancel = window.cancelIdleCallback.bind(window);
+    const waiting = new Map<number, IdleRequestCallback>();
+    let ticket = 0;
+    window.requestIdleCallback = (callback, options) => {
+      if (options?.timeout != null) return idle(callback, options);
+      waiting.set(--ticket, callback);
+      return ticket;
+    };
+    window.cancelIdleCallback = id => { if (!waiting.delete(id)) cancel(id); };
+    w.loopJobs = () => waiting.size;
+    w.nextIdle = () => {
+      const [id, callback] = [...waiting][0];
+      waiting.delete(id);
+      callback({ didTimeout: false, timeRemaining: () => 20 });
+    };
     const image = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function (...args) {
       if (this.width === 40 && this.height === 26) w.stills++;
@@ -28,11 +45,20 @@ test('loop stills wait for their drawer and survive closing it', async ({ page }
   const drawer = page.getByTestId('overlay-library');
   await expect(drawer).toHaveCount(0);
   expect(await count()).toBe(0);
+  const jobs = () => page.evaluate(() => (window as any).loopJobs());
+  await expect.poll(jobs).toBe(1);
+  for (let i = 1; i <= prepared; i++) {
+    await page.evaluate(() => (window as any).nextIdle());
+    expect(await count()).toBe(i);
+    expect(await jobs()).toBe(i < 12 ? 1 : 0);
+  }
   const tiles = drawer.locator('[data-testid^="placed-swatch-loop-"]');
   const images = () => tiles.evaluateAll(buttons => buttons.map(b => (b as HTMLElement).style.backgroundImage));
   await page.getByTestId('dock-tab-overlays').click();
   await expect(tiles).toHaveCount(12);
   const first = await images();
+  if (await jobs()) await page.evaluate(() => (window as any).nextIdle());
+  expect(await jobs()).toBe(0);
   expect(await count()).toBe(12);
   await page.getByTestId('overlay-drawer-close').click();
   await expect(drawer).toHaveCount(0);

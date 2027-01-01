@@ -1,6 +1,6 @@
 // The placed look as swatches in the Layout Pattern panel: six small pictures,
 // a sweep and rings in each of the three palettes, each drawn from the look it
-// would turn on. Pure helpers only; the store lives in canvas/mirrorEcho.js.
+// would turn on. The live look stays in canvas/mirrorEcho.js.
 
 import { PLACED_LOOK_PALETTES, normalizePlacedLook, placedLookStops } from './placedLook.js';
 import { colourEffects } from './overlayEffects.js';
@@ -18,15 +18,68 @@ const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
 // Stills of loops and videos, drawn once each (a moment in, where most have opened up).
 const stills = new Map();
 const STILL_SECONDS = 6;
+const stillKey = (look, effects) => `${overlayPictureKey({ mode: look.mode, loop: look.loop, media: look.media })}|${JSON.stringify(effects || null)}`;
 function pictureStill(look, effects) {
   if (look.mode === 'live') return null; // a shared tab has no still of its own
-  const key = `${overlayPictureKey({ mode: look.mode, loop: look.loop, media: look.media })}|${JSON.stringify(effects || null)}`;
+  const key = stillKey(look, effects);
   if (!stills.has(key)) {
     if (stills.size > 200) stills.delete(stills.keys().next().value);
     const url = overlayPictureUrl(look, { t: STILL_SECONDS, effects });
     stills.set(key, url ? `url(${url}) center / 100% 100% no-repeat` : null);
   }
   return stills.get(key);
+}
+
+const loopContent = loop => ({ mode: 'loop', loop: loop.id, media: null });
+
+// Only the twelve fixed pictures are eligible. An early drawer open fills the
+// same cache synchronously, so the next idle turn has nothing left to draw.
+let stopPreparing;
+export function prepareLoopStills(visible, host = globalThis) {
+  const shown = () => host.document?.visibilityState === 'visible' && !host.document.hidden && visible();
+  if (typeof host.requestIdleCallback !== 'function' || typeof host.cancelIdleCallback !== 'function'
+    || typeof host.requestAnimationFrame !== 'function' || typeof host.cancelAnimationFrame !== 'function' || !shown()) return;
+  let index = 0;
+  const next = () => {
+    while (index < OVERLAY_LOOPS.length) {
+      const picture = normalizePlacedLook(loopContent(OVERLAY_LOOPS[index]));
+      if (!stills.has(stillKey(picture))) return picture;
+      index++;
+    }
+    return null;
+  };
+  if (!next()) return;
+  stopPreparing?.();
+  let frame, idle;
+  let turns = OVERLAY_LOOPS.length * 3; // Stop even on a perpetually busy page.
+  const stop = () => {
+    if (stopPreparing !== stop) return;
+    stopPreparing = null;
+    if (frame != null) host.cancelAnimationFrame(frame);
+    if (idle != null) host.cancelIdleCallback(idle);
+  };
+  const step = deadline => {
+    if (stopPreparing !== stop) return;
+    frame = idle = null;
+    if (!shown()) return stop();
+    const picture = next();
+    if (!picture) return stop();
+    try {
+      if (deadline && !deadline.didTimeout && deadline.timeRemaining() >= 6
+        && !host.navigator?.scheduling?.isInputPending?.({ includeContinuous: true })) {
+        if (!pictureStill(picture)) {
+          stills.delete(stillKey(picture)); // Let the visible drawer try again.
+          return stop();
+        }
+      }
+      if (!turns-- || !next()) return stop();
+      idle = host.requestIdleCallback(step);
+    } catch { stop(); } // Unavailable idle or canvas APIs must not block the drawer.
+  };
+  stopPreparing = stop;
+  // Yield the initial Layout frame before requesting any idle work.
+  frame = host.requestAnimationFrame(() => step());
+  return stop;
 }
 
 /**
@@ -122,7 +175,7 @@ const contentSwatch = (id, label, title, content, more = {}) => Object.freeze({
 
 /** The ready loops as tiles, in shelf order. */
 export const loopTileSwatches = () => OVERLAY_LOOPS.map(loop => contentSwatch(`loop-${loop.id}`, loop.name,
-  `${loop.name}. ${loop.note}. Click to play it over the artwork, or drag it onto a layer.`, { mode: 'loop', loop: loop.id, media: null }));
+  `${loop.name}. ${loop.note}. Click to play it over the artwork, or drag it onto a layer.`, loopContent(loop)));
 
 /** The owner's videos and GIFs (lib/overlayClips.js) as tiles. */
 export const clipTileSwatches = clips => clips.map(clip => contentSwatch(`clip-${clip.id}`, clipName(clip.media),
