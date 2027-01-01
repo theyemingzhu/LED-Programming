@@ -62,6 +62,37 @@ function startupSource(id) {
   return target && JSON.stringify([target, link.host, link.expectedCard?.pickerSelectionId]);
 }
 
+function directPiece(link) {
+  if (!switchTargetKey(link) || link.state !== 'connected-direct' || link.transport !== 'direct'
+    || link.missedPings || link.handoffCorrelation || link.readiness.ok === false
+    || link.readiness.safeMode || link.readiness.provisionalSetup || link.readiness.wiringProbation?.active
+    || (link.expectedCard?.id && link.expectedCard.id !== link.card.id)) return null;
+  return pieceFromReads({ cardId: link.card.id }, link.host, link.readiness);
+}
+
+function sameInstallation(before, after) {
+  return before?.reachable && before.exact && after?.reachable && after.exact
+    && before.cardId && before.host && before.bootId && before.buildId && before.projectId && before.projectFingerprint && before.projectHead
+    && Number.isSafeInteger(before.projectRevision) && before.projectRevision >= 0
+    && ['cardId', 'host', 'bootId', 'buildId', 'projectId', 'projectRevision', 'projectFingerprint', 'projectHead']
+      .every(field => before[field] === after[field]);
+}
+
+// A missed patterns reply still leaves a usable tab, but cannot replace
+// the scheduled check. Older cards omit identity fields on that reply.
+function completePoll(before, { piece, status, patterns }, station) {
+  return sameInstallation(before, piece) && station?.exactWrites && station.id === piece.cardId
+    && status.cardId === piece.cardId && status.bootId === piece.bootId
+    && (status.ok === undefined || status.ok === true) && (status.errorCode === undefined || status.errorCode === 0)
+    && status.knownGoodProject === true && status.commandReady === true && status.outputReady === true
+    && !status.safeMode && !status.provisionalSetup && !status.wiringProbation?.active && !status.hasCandidate
+    && (patterns?.ok === undefined || patterns.ok === true)
+    && patterns?.currentId === (status.currentLookId || status.currentPatternId) && !piece.lookConflict
+    && piece.looks.some(look => look.id === patterns.currentId)
+    && ['cardId', 'bootId', 'projectId', 'projectRevision', 'projectFingerprint', 'projectHead']
+      .every(field => patterns[field] === undefined || patterns[field] === piece[field]);
+}
+
 function useOtherCards(cards, liveId, searchRows, selectedId) {
   const turns = useMemo(createCardReadTurns, []);
   const [startup] = useState(() => createCardTabStartup(liveId ? '' : selectedId));
@@ -109,6 +140,16 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
     const source = missedTwice && liveRef.current && startupSource(liveRef.current);
     const late = [];
     const others = cardsRef.current.filter(({ card, hosts }) => card.id !== liveRef.current && hosts.length);
+    // The switch may have already scheduled the same poll when the link
+    // changed. A timer for startup, another selection or a later list
+    // change is independent, even if the same card is selected again.
+    const scheduled = firstLook.current;
+    const from = first?.opening && first.opening === scheduled?.opening && !scheduled.reset && scheduled.round === mine - 1
+      && !missedTwice && first.opening.cardId === liveRef.current && document.visibilityState === 'visible'
+      && sameInstallation(first.target, directPiece(getCardLinkState())) && directPiece(first.previous);
+    const selected = from && from.cardId !== liveRef.current && others.some(row => row.card.id === from.cardId)
+      && others.length === cardsRef.current.filter(row => row.card.id !== liveRef.current).length
+      && startupSource(liveRef.current);
     if (!others.length || document.visibilityState === 'hidden'
       || (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted')) {
       if (mine === round.current) setChecking(false);
@@ -122,7 +163,12 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
       if (!current() || document.visibilityState === 'hidden') return;
       if (retryKey && !canPushDirectlyToCard() && (await localNetworkAnswer() !== 'granted' || !current())) return;
       const checkedAt = Date.now();
-      const { piece, status, noStatusReply } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hosts } });
+      const last = latestAnswers.current[card.id];
+      const age = checkedAt - last?.poll?.checkedAt;
+      const prior = selected && (card.id === from.cardId ? from : age >= 0 && age < CARD_LOOK_MS && !last.cached
+        && last.poll.bootId === last.piece?.bootId && last.piece);
+      const result = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hosts } });
+      const { piece, status, noStatusReply } = result;
       if (!current()) return;
       if (!retryKey && first === true && missedTwice?.(card, hosts, noStatusReply)) {
         late.push({ card, hosts, key: startupTabKey(card, hosts) });
@@ -130,9 +176,16 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
       const station = piece.reachable && piece.exact && piece.bootId ? pickerCardFromStatus(piece.host, status) : null;
       const poll = { checkedAt, bootId: piece.bootId, station, missed: !piece.reachable };
       setAnswers(now => applyCardTabPoll(now, card, { ...tabAnswer(piece), poll }));
+      // A second address may still be answering behind the first result.
+      return prior && hosts.length === 1 && hosts[0] === piece.host && completePoll(prior, result, station);
     });
-    await Promise.all(others.map(row => check(row)));
+    const checked = await Promise.all(others.map(row => check(row)));
     if (mine !== round.current) return;
+    if (selected && scheduled === firstLook.current && document.visibilityState === 'visible' && first.current()
+      && selected === startupSource(liveRef.current) && sameInstallation(first.target, directPiece(getCardLinkState()))
+      && checked.every(Boolean)
+      && others.every(({ card, hosts }) => cardsRef.current.some(row => row.card === card
+        && JSON.stringify(row.hosts) === JSON.stringify(hosts)))) scheduled.cancel();
     setChecking(false);
     // This is an observation only. Finish the first check (and any waiting
     // press) normally and leave the regular half-minute interval in place.
@@ -149,7 +202,9 @@ function useOtherCards(cards, liveId, searchRows, selectedId) {
   useLayoutEffect(() => {
     setChecking(true);
     const first = scheduleFirstCardLook(look);
-    firstLook.current = first;
+    const opening = currentCardSwitch();
+    firstLook.current = { ...first, round: round.current, reset: opening && firstLook.current?.opening === opening,
+      opening: opening?.cardId === liveRef.current ? opening : null };
     let timer = setInterval(look, CARD_LOOK_MS);
     const onFront = () => {
       if (document.visibilityState !== 'visible') return;

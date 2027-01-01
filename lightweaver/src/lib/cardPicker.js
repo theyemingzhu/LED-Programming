@@ -788,7 +788,10 @@ export function captureReinstalledSelection(joined) {
   });
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, inspectedUsb, reinstall, liveSwitch, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, {
+  connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false,
+  signal, firstUse, inspectedUsb, reinstall, liveSwitch, readTabLabels = listProjectLibraryRecords, fetchImpl = globalThis.fetch,
+} = {}) {
   if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
   if (reinstall && !reinstall.current()) return { ok: false, reason: 'connection-superseded' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
@@ -901,7 +904,9 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     const reason = usbControlsProblem(controlsChoice.hello, probe.readiness);
     if (reason) return { ok: false, reason };
   }
-  const card = recordFromProbe(probe, listProjectLibraryRecords());
+  // Only the display title uses these rows. Read after the probe so a tab's
+  // session reader checks the current bytes, even when the library was warm.
+  const card = recordFromProbe(probe, readTabLabels());
   if (card?.id !== id) return { ok: false, reason: 'identity-missing' };
   if (!connect) return { ok: true, card };
   if (!card.exactWrites) return { ok: false, reason: 'exact-writes-unavailable', card };

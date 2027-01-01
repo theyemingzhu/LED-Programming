@@ -313,7 +313,7 @@ export async function readCardTab(artwork, { found, fetchImpl = globalThis.fetch
   if (remaining <= 0 || !piece.projectId || !piece.bootId) return answer;
   const patterns = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/patterns`, { redirect: 'error' }, remaining)
     .catch(() => null);
-  return { piece: pieceFromReads(artwork, piece.host, status, patterns), status };
+  return { piece: pieceFromReads(artwork, piece.host, status, patterns), status, patterns };
 }
 
 // The card's last crash records, or null. Asked only when its last crash was a

@@ -45,7 +45,7 @@ const OPEN_PROBLEM = 'The card is connected, but its piece did not open. Nothing
 const CHANGED_TARGET = { ok: false, message: 'The project on this card changed. Find the card again before replacing it.' };
 
 /** Moves Studio's one link to this card. Nothing opens and nothing is written. */
-export async function linkToCard(card, { signal, expectedProject, liveSwitch } = {}) {
+export async function linkToCard(card, { signal, expectedProject, liveSwitch, readTabLabels } = {}) {
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   const live = getCardLinkState();
   if (isCardLinkConnected(live) && live.card?.id === card.id) {
@@ -54,7 +54,9 @@ export async function linkToCard(card, { signal, expectedProject, liveSwitch } =
   }
   // keepProject: what to open is the person's choice here, so the automatic
   // pick-up of the card's piece stands back.
-  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true, signal, expectedProject, liveSwitch });
+  const result = await selectPickerCard(card, {
+    connect: true, explicitReconnect: true, keepProject: true, signal, expectedProject, liveSwitch, readTabLabels,
+  });
   if (signal?.aborted || result.reason === 'cancelled') return { ok: false, reason: 'cancelled' };
   if (result.reason === 'card-project-mismatch') return CHANGED_TARGET;
   if (!result.connected) return { ok: false, reason: result.reason, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
@@ -162,7 +164,7 @@ function liveTabGuard(before, card, tab) {
 // A picker selection is only half of a switch. Keep the old controls away
 // from the new link until the matching design has actually opened.
 export async function openOnCard(card, open, { signal, label = 'Opening the piece…', preserveFailureMessage = false,
-  allowBlank = false, readBlank = false, allowEmptySourceHead = false, expectedProject, tab } = {}) {
+  allowBlank = false, readBlank = false, allowEmptySourceHead = false, expectedProject, tab, readTabLabels } = {}) {
   const cancelled = { ok: false, reason: 'cancelled' };
   if (signal?.aborted) return cancelled;
   const finish = beginCardSwitch(card.id, label);
@@ -189,8 +191,8 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
     // A busy or invalid choice may return even before the probe. Keep the
     // switch locked until the outgoing stream has settled in that case too.
     const linked = reuseBlank ? { ok: true } : guard
-      ? await linkToCard(card, { signal, expectedProject: tab.answer, liveSwitch: { stopped, current: guard } }).finally(() => stopped)
-      : await linkToCard(card, { signal, expectedProject });
+      ? await linkToCard(card, { signal, expectedProject: tab.answer, liveSwitch: { stopped, current: guard }, readTabLabels }).finally(() => stopped)
+      : await linkToCard(card, { signal, expectedProject, readTabLabels });
     if (linked.reason === 'wifi-pending') return linked;
     const selected = getCardLinkState();
     // An empty card cannot play yet, but it can receive its first design.
@@ -374,6 +376,7 @@ export function useFoundCard() {
   const tabPickups = useMemo(() => ({ records: readTabRecords, prior: new Map() }), [readTabRecords]);
   const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
+    const pressedTab = preferInstalled && !foundProject ? tab : null;
     const previous = preferInstalled && getCardLinkState();
     const from = previous && lifecycle();
     const leaving = previous && !cloud?.activeRemoteProject
@@ -399,7 +402,8 @@ export function useFoundCard() {
         if (unedited) tabPickups.prior.set(previous.card.id, leaving);
       }
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
-    }, { expectedProject, tab: preferInstalled && !foundProject ? tab : null, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
+    }, { expectedProject, tab: pressedTab, readTabLabels: pressedTab ? tabPickups.records : undefined,
+      label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, openCardProject, starter, project, cloud?.activeRemoteProject, tabPickups]);
 
