@@ -6,12 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { resolve } from 'node:path';
+import { motionPlaces } from '../../../lightweaver/src/lib/soundMotion.js';
+import { createFlashGuard } from '../../../lightweaver/src/lib/flashGuard.js';
 
 const here = import.meta.dirname;
 const root = resolve(here, '..');
 const studio = resolve(root, '../../lightweaver/src/lib');
-const { motionPlaces } = await import(resolve(studio, 'soundMotion.js'));
-const { createFlashGuard } = await import(resolve(studio, 'flashGuard.js'));
 const golden = JSON.parse(readFileSync(resolve(studio, 'soundMotion.golden.json'), 'utf8'));
 
 const temp = mkdtempSync(resolve(os.tmpdir(), 'lw-sound-motion-'));

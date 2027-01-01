@@ -235,15 +235,29 @@ assert.match(web, /if \(cfg\.looks\[i\]\.zoneReact\[zoneIndex\] != 0\) z\["react
 assert.equal((zonesJson.match(/\["react"\]/g) ?? []).length, 1);
 
 // --- look swaps never leave a stale reaction index ---
-// Resolve is called at every point the zone arrangement or a look's zone
-// appearance can change: config load (base zones), and every look start,
-// right after the zone set swap in or out (base restored on return).
-const apply = main.slice(main.indexOf('void applyLookToRuntimeZones(const LookConfig& look) {'));
+// Check each function separately so one rollback cannot satisfy both tests.
+function runtimeBody(signature) {
+  const start = main.indexOf(signature);
+  const end = main.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start, `missing runtime definition for ${signature}`);
+  return main.slice(start, end);
+}
+const apply = runtimeBody('void applyLookToRuntimeZones(const LookConfig& look) {');
 assert.match(apply, /swapRuntimeZoneSet\(look\);\s*resolveActiveZoneMirrors\(runtimeConfig, &look\);\s*resolveActiveZoneReactions\(runtimeConfig, &look\);/,
   'resolve follows the swap on every look start');
-assert.match(main, /activeZoneSet = 0;\s*savedBaseZonesValid = false;[\s\S]*?resolveActiveZoneMirrors\(config, nullptr\);\s*resolveActiveZoneReactions\(config, nullptr\);/,
+const load = runtimeBody('void applyRuntimeConfig(const RuntimeConfig& config) {');
+assert.match(load, /activeZoneSet = 0;\s*savedBaseZonesValid = false;\s*resolveActiveZoneMirrors\(config, nullptr\);\s*resolveActiveZoneReactions\(config, nullptr\);/,
   'config load resolves the base zones');
-assert.equal((main.match(/resolveActiveZoneReactions\(/g) ?? []).length, 4, 'declaration, definition and the two calls');
+const clocked = runtimeBody('bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appliedAt) {');
+const live = runtimeBody('bool runtimeActivateLiveLook(RuntimeConfig& next) {');
+assert.match(clocked, /if \(!applied\) \{[^{}]*currentLookIndex = previousIndex;/, 'failed clocked playback restores the previous look');
+assert.match(live, /activePatternId != startupLookId\) \{\s*exchangeLiveLook\(next\);\s*currentLookIndex = previousIndex;/,
+  'failed live activation restores the previous look table and index');
+for (const [path, body] of [['clocked playback', clocked], ['live activation', live]]) {
+  assert.match(body, /currentLookIndex = previousIndex;[^{}]*lookTuningSession = previousSession;\s*resolveActiveZoneMirrors\(runtimeConfig, &looks\[currentLookIndex\]\);\s*resolveActiveZoneReactions\(runtimeConfig, &looks\[currentLookIndex\]\);\s*return false;/,
+    `${path} rollback resolves mirrors and reactions together for the restored look`);
+}
+assert.equal((main.match(/resolveActiveZoneReactions\(/g) ?? []).length, 6, 'declaration, definition, config load, look start and two rollbacks');
 assert.equal((main.match(/resolveActiveZoneMirrors\(/g) ?? []).length, (main.match(/resolveActiveZoneReactions\(/g) ?? []).length,
   'every mirror resolve has a reaction resolve beside it');
 const resolveFn = main.slice(main.indexOf('static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look) {'));
