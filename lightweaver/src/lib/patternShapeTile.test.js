@@ -130,6 +130,24 @@ test('an active tile can restore only its own intact static picture', async t =>
 
   // The same name can denote different visuals on an older card.
   const jellyfish = { patternId: 'jellyfish' };
+  // A status check can change the bank while the same unhovered tile stays
+  // mounted. A rerender alone must update the picture without a live toggle.
+  try {
+    noteConnectedCardPatternBank({ patternBank: 1 });
+    await render(false, jellyfish);
+    const prior = paints.length;
+    noteConnectedCardPatternBank({ patternBank: 2 });
+    await render(false, jellyfish);
+    assert.equal(paints.length, prior + 1, 'replace the fallback with native Jellyfish');
+    const observer = visible;
+    noteConnectedCardPatternBank({ patternBank: 3 });
+    await render(false, jellyfish);
+    assert.equal(visible, observer, 'an equivalent bank keeps the existing observers');
+    assert.equal(paints.length, prior + 1);
+    noteConnectedCardPatternBank({ patternBank: 1 });
+    await render(false, jellyfish);
+    assert.equal(paints.length, prior + 2, 'return to the older card’s fallback');
+  } finally { noteConnectedCardPatternBank(null); }
   await render(false, jellyfish);
   await animate(jellyfish);
   const beforeSwitch = paints.length;

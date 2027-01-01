@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { bankPreviewPatternId } from '../lib/cardPatternBank.js';
 import { fullMoment, paintTile, queueStill } from '../lib/carvedTile.js';
 import { resolvePreviewPatternId } from '../lib/patternPiecePreview.js';
 
@@ -41,6 +42,9 @@ export default function PatternShapeTile({ patternId, palette, piece, live = fal
   const picture = useRef(null);
   const [failed, setFailed] = useState(null);
   const colors = palette.join();
+  // New card evidence can change a visible tile's alias without a hover or
+  // layout change. Only track the bank-specific part of the source lookup.
+  const bankSource = waitForPicture ? bankPreviewPatternId(patternId) : null;
   const runs = failed?.patternId !== patternId || failed?.colors !== colors || failed?.piece !== piece;
   useEffect(() => {
     const canvas = ref.current;
@@ -130,6 +134,6 @@ export default function PatternShapeTile({ patternId, palette, piece, live = fal
         canvas.removeEventListener('contextrestored', restored);
       }
     };
-  }, [patternId, colors, piece, live, runs, waitForPicture]);
+  }, [patternId, colors, piece, live, runs, waitForPicture, bankSource]);
   return runs ? <canvas ref={ref} className="pmcard-shape" data-testid="pattern-tile-shape" aria-hidden="true" /> : fallback;
 }
