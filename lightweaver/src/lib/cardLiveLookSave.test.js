@@ -3,14 +3,15 @@ import test from 'node:test';
 import { getSharedCardLink } from './cardLink.js';
 import { activateCardTransport, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { cardStorageJson, pushConfigToCard } from './cardPushClient.js';
-import { canControlCard, requestCardControl, selectCardController } from './cardController.js';
+import { canControlCard, observeCardController, requestCardControl, selectCardController } from './cardController.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 const cardId = 'lw-aabbccddeeff', bootId = 'boot-one', host = '192.168.18.70';
 const projectId = 'ring', projectHead = 'c'.repeat(64);
 const previous = 'a'.repeat(64), next = 'b'.repeat(64);
 
-async function editor(t) {
+async function editor(t, id = cardId) {
+  const cardId = id;
   const win = globalThis.window;
   const store = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId, exactWritesRequired: true })]]);
   globalThis.window = { location: { protocol: 'https:' }, localStorage: {
@@ -42,11 +43,11 @@ async function editor(t) {
     ledType: led.type, led: { brightnessLimit: led.brightnessLimit }, maxMilliamps: led.maxMilliamps, pixels: led.pixels };
   const link = { card: { id: cardId }, expectedCard: { id: cardId }, state: 'connected-direct', host, transport: 'direct',
     operationGeneration: 3, disconnectGeneration: 0, validatedBootId: bootId, readiness: structuredClone(status) };
-  t.mock.method(getSharedCardLink(), 'getState', () => link);
   const calls = [];
   const receipt = { ok: true, requiresReboot: false, liveLookSaved: true, cardId, bootId, stateRevision: 12,
     projectId, projectRevision: 5, projectFingerprint: next, patternId: 'ocean' };
   const f = { pkg, status, info, link, calls, receipt, unrelated, reply: () => Response.json(receipt) };
+  t.mock.method(getSharedCardLink(), 'getState', () => { f.onLinkRead?.(); return link; });
   const fetchImpl = async (url, init) => {
     const path = new URL(url).pathname;
     calls.push({ path, init });
@@ -113,6 +114,108 @@ test('a negotiated normal install reboots once, with no repeat config', async t 
   f.reply = () => Response.json({ ok: true, requiresReboot: true, liveLookSaved: false, cardId, bootId });
   assert.equal((await f.send()).rebooting, true);
   assert.deepEqual(f.writes().map(row => row.path), ['/api/exact/v1/config', '/api/exact/v1/reboot']);
+});
+
+async function controlledEditor(t, cardId) {
+  const f = await editor(t, cardId);
+  const claimed = [];
+  const controller = { active: true, generation: 1, busy: false, expiresInMs: 15000 };
+  for (const report of [f.link.readiness, f.status, f.info]) {
+    report.capabilities.controllerLease = 1;
+    report.controller = report === f.link.readiness ? { ...controller, active: false, generation: 0, expiresInMs: 0 } : controller;
+  }
+  t.after(() => {
+    selectCardController(null);
+    resetCardWriteLeaseRegistryForTests();
+  });
+  selectCardController(f.link);
+  const fetchImpl = async (_, init) => {
+    claimed.push(JSON.parse(init.body).action);
+    return Response.json({ ok: true, cardId, bootId, controller });
+  };
+  assert.equal((await requestCardControl(f.link, { fetchImpl, screen: 'Patterns', editor: true })).ok, true);
+  await f.authority.issueOwnerCapability({ commissioningProof: 'existing editor', expectedProjectHead: projectHead });
+  f.calls.length = 0;
+  f.reply = () => Response.json({ ok: true, requiresReboot: true, liveLookSaved: false, cardId, bootId });
+  f.claimed = claimed;
+  return f;
+}
+
+test('a guarded normal install keeps its exact reboot after the controller pauses ordinary control', async t => {
+  const f = await controlledEditor(t, 'lw-aabbccddee01');
+  const result = await f.send();
+  assert.equal(result.rebooting, true);
+  assert.equal(result.rebootRequest, 'sent');
+  assert.deepEqual(f.claimed, ['claim']);
+  assert.deepEqual(f.writes().map(row => row.path), ['/api/exact/v1/config', '/api/exact/v1/reboot']);
+  const [config, restart] = f.writes();
+  for (const header of ['Controller', 'Controller-Generation', 'Card-Id', 'Boot-Id']) {
+    const name = 'X-Lightweaver-' + header;
+    assert.ok(config.init.headers.get(name));
+    assert.equal(restart.init.headers.get(name), config.init.headers.get(name));
+  }
+  assert.equal(canControlCard(f.link), false);
+  assert.equal(f.authority.ownerCapability, '');
+});
+
+async function grantBriefPermission(f) {
+  f.permission = () => Response.json({ ok: true, cardId: f.link.card.id, bootId, capability: 'brief', expiresInMs: 10 });
+  await f.authority.issueOwnerCapability({ commissioningProof: 'existing editor', expectedProjectHead: projectHead });
+  f.calls.length = 0;
+}
+
+test('a quiet save can finish its normal restart after renewing an expired owner permission', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const id = 'lw-aabbccddee02';
+  const f = await controlledEditor(t, id);
+  await grantBriefPermission(f);
+  t.mock.timers.tick(11);
+  assert.equal(f.authority.ownerCapability, '');
+  f.permission = () => Response.json({ ok: true, cardId: id, bootId, capability: 'renewed' });
+  const result = await f.send({ lookEdit: { projectId, isCurrent: () => true } });
+  assert.equal(result.rebootRequest, 'sent');
+  assert.deepEqual(f.claimed, ['claim']);
+  assert.deepEqual(f.writes().map(row => row.path), ['/api/exact/v1/owner/capability', '/api/exact/v1/config', '/api/exact/v1/reboot']);
+});
+
+for (const [index, change] of ['expired', 'other owner', 'project', 'head', 'card', 'boot', 'revoked', 'unsupported'].entries()) {
+  test('an accepted config cannot use a changed restart grant: ' + change, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+    const id = 'lw-aabbccddee1' + index;
+    const f = await controlledEditor(t, id);
+    if (change === 'expired') await grantBriefPermission(f);
+    // First link read after the real controller has accepted the config
+    // and paused all commands other than its own restart.
+    let changed = false;
+    f.onLinkRead = () => {
+      if (changed || canControlCard(f.link)) return;
+      changed = true;
+      if (change === 'expired') t.mock.timers.tick(11);
+      if (change === 'other owner') observeCardController({ ...f.link, readiness: { ...f.link.readiness,
+        controller: { active: true, generation: 2, busy: false, expiresInMs: 15000 } } });
+      if (change === 'project') f.link.readiness.projectRevision++;
+      if (change === 'head') f.link.readiness.projectHead = 'd'.repeat(64);
+      if (change === 'card') f.link.expectedCard = { id: 'lw-000000000000' };
+      if (change === 'boot') f.link.validatedBootId = 'next';
+      if (change === 'revoked') f.authority.revoke();
+      if (change === 'unsupported') delete f.link.readiness.capabilities.liveLookSave;
+    };
+    await assert.rejects(f.send(), { reason: 'live-look-unconfirmed' });
+    assert.equal(changed, true);
+    assert.deepEqual(f.claimed, ['claim']);
+    assert.deepEqual(f.writes().map(row => row.path), ['/api/exact/v1/config']);
+  });
+}
+
+test('an unrecognized or lost restart reply under a controller never repeats config or sends reboot', async t => {
+  const f = await controlledEditor(t, 'lw-aabbccddee03');
+  for (const reply of [() => Response.json({ ok: true, requiresReboot: true }), () => { throw new TypeError('lost'); }]) {
+    f.calls.length = 0;
+    f.reply = reply;
+    await assert.rejects(f.send(), { reason: 'live-look-unconfirmed' });
+    assert.deepEqual(f.writes().map(row => row.path), ['/api/exact/v1/config']);
+    assert.deepEqual(f.claimed, ['claim']);
+  }
 });
 
 test('missing or contradictory proof, a dropped header and a lost reply never replay or reboot', async t => {

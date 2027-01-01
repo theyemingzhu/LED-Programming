@@ -78,10 +78,10 @@ export function captureLiveLookSave(binding, config, getLink, getAuthority, { ca
   if (expired && (!authority.ownerCapabilityExpectedHead || !cardReportsNoTouch(prior)
     || !binding.controlBinding || binding.switching || typeof canApply !== 'function'
     || lookEdit?.projectId !== projectId || typeof lookEdit.isCurrent !== 'function')) return null;
-  const stillOwned = link => {
+  const stillOwned = (link, parked) => {
     const owner = getCardController(cardId);
     return !cardSwitchPending() && !globalThis.document?.hidden && !owner.busy && owner.generation === binding.controlGeneration
-      && binding.controlBinding === cardControlBinding(link) && canControlCard(link)
+      && binding.controlBinding === cardControlBinding(link) && (parked || canControlCard(link))
       && link.expectedCard?.id === cardId && (link.expectedCard.pickerSelectionId || '') === binding.pickerSelectionId;
   };
   const identified = report => ready(report) && report.cardId === cardId && report.bootId === bootId
@@ -91,17 +91,18 @@ export function captureLiveLookSave(binding, config, getLink, getAuthority, { ca
     && report.projectFingerprint === projectFingerprint && report.projectRevision === projectRevision
     && (status ? report.ok === true && report.projectHead === projectHead
       : report.projectHead === undefined || report.projectHead === projectHead);
-  const current = () => {
+  const current = (restart = false) => {
     const link = getLink();
+    const parked = restart && authority.holdsRestartPermission?.(capability);
     return authority === getAuthority() && !authority.revoked && !authority.readOnlyPermission
-      && authority.ownerCapability === capability && authority.ownerCapabilityExpectedHead === projectHead
+      && (authority.ownerCapability === capability || parked) && authority.ownerCapabilityExpectedHead === projectHead
       && authority.host === host && authority.cardId === cardId && authority.bootId === bootId
       && authority.operationGeneration === operationGeneration && link?.state === 'connected-direct'
       && link.card?.id === cardId && (!link.expectedCard || link.expectedCard.id === cardId)
       && link.validatedBootId === bootId && link.host === host
       && !link.requiresStableRevalidation && !link.missedPings && !link.handoffCorrelation
       && link.operationGeneration === operationGeneration && link.disconnectGeneration === disconnectGeneration
-      && matches(link.readiness, true) && (!expired || stillOwned(link));
+      && matches(link.readiness, true) && (!expired || stillOwned(link, parked));
   };
   const installed = (report, patternId) => report?.cardId === cardId && report.bootId === bootId
     && report.projectId === projectId && report.projectRevision === config.projectRevision

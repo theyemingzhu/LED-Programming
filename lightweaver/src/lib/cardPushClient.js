@@ -404,7 +404,7 @@ async function postConfigToHostOnce(host, runtimePackage, options = {}, live, ev
       throw error;
     }
     // Only the validated receipt above can authorize either outcome.
-    if (live && (!receipt || !live.current())) throw new Error('Unconfirmed config response.');
+    if (live && (!receipt || !live.current(live.reboot(receipt)))) throw new Error('Unconfirmed config response.');
     const json = live ? receipt : await r.json().catch(() => ({ ok: true }));
     if (live && json.liveLookSaved) return json;
     const shouldReboot = json?.state !== 'staged' && (options.reboot === true ||
