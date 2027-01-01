@@ -4907,12 +4907,12 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
-  doc["capabilities"]["clientSoundLevels"] = 1;
-  doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
-  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
   doc["capabilities"]["lookWithClock"] = 1;
   runtimeWriteLookWithClockIds(doc["lookWithClockIds"].to<JsonArray>());
   doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
+  doc["capabilities"]["clientSoundLevels"] = 1;
+  doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;

@@ -3613,11 +3613,11 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
+  doc["capabilities"]["lookWithClock"] = 1;
+  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
-  doc["capabilities"]["lookWithClock"] = 1;
-  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
