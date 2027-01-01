@@ -1,3 +1,4 @@
+import { useMediaMatch } from '../../lib/useMediaMatch.js';
 import { LwIcon } from '../icons/lwIcons.jsx';
 import { ProfileGlyph } from '../projects/ProfileGlyph.jsx';
 
@@ -10,18 +11,24 @@ const sectionMarks = {
 // Desktop lists all pages. A phone keeps the main destinations in view,
 // with a native picker for the rest of the pages available to this role.
 export function HomeNav({ page, onChange, showArchived, guest }) {
-  const profile = ['Profile', [['account', 'Account']]];
+  const narrow = useMediaMatch('(max-width: 820px)');
+  const recent = ['recent', 'Recent'];
+  const account = ['account', 'Account'];
+  const online = ['online', 'Online library'];
+  const profile = ['Profile', [account]];
   const destinations = [
     ['Storage', [
-      ['recent', 'Recent'],
-      ['online', 'Online library'],
+      recent, online,
       ['device', 'On this device'],
       ['files', 'Files on this computer'],
       ...(showArchived ? [['archived', 'Archived']] : []),
     ]],
     ['Installations', [['artworks', 'Artworks and places'], ['cards', 'Cards']]],
   ];
-  const groups = [...destinations, profile];
+  // The row's DOM order also determines tab order and which label can wrap.
+  const groups = narrow
+    ? [['Storage', guest ? [recent, online] : [recent, account, online]]]
+    : [...destinations, profile];
   // Keep Account first when a guest uses ArrowDown in the phone picker.
   const phoneGroups = guest ? [profile, ...destinations] : destinations;
   const secondary = id => id !== 'recent' && id !== 'online' && (guest || id !== 'account');
