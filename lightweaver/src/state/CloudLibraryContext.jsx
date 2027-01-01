@@ -1892,7 +1892,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setActiveRemote(remote, nextMarker);
     markProjectPersisted('cloud', nextMarker);
     setSyncStatus('saved');
-    return { ok: true, project: remote };
+    return { ok: true, project: remote, marker: nextMarker };
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, markProjectPersisted, replaceProject, setActiveRemote, setCurrentConflict]);
   associateOpenedProjectRef.current = associateOpenedProject;
 

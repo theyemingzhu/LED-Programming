@@ -2,7 +2,7 @@
 // piece on it, put another saved piece on it, or start a new piece for it.
 // Opening a piece and starting a new one never write to the card. Only putPiece
 // does, and only behind a press that names what is replaced with what.
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
@@ -267,7 +267,7 @@ export function usePickerConnection() {
 }
 
 export function useFoundCard() {
-  const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
+  const { serializeProject, projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
   const cloud = useOptionalCloudLibrary();
   const cardActions = useCardActions();
   const cards = useCardTabs();
@@ -383,19 +383,52 @@ export function useFoundCard() {
     }, { label: 'Checking the card and saving the open design…', preserveFailureMessage: true, allowBlank: true, expectedProject });
   }, [keepPieceOnCard, readProjectLifecycle, saveOpenWork]);
 
+  // Choose another commits the lifecycle before React renders the new editor.
+  // Keep the switch locked until the install route can see that exact document.
+  const rendered = useRef(null);
+  const waiting = useRef(null);
+  useLayoutEffect(() => {
+    rendered.current = { id: project.id, generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+    waiting.current?.();
+  }, [project.id, projectLifecycle]);
+  useLayoutEffect(() => () => {
+    rendered.current = null;
+    waiting.current?.();
+  }, []);
+
   const putPiece = useCallback((card, item, options) => prepare(card, options, async (check, canApply) => {
     if (item.source === 'open' && item.id !== project.id) return CHANGED_TARGET;
     if (item.source !== 'open') {
+      const target = getCardLinkState();
       const expected = item.raw?.embeddedProjectId;
       const verifyBeforeApply = remote => (!expected || remote?.document?.id === expected) && check.verifyTarget();
       const opened = await cardActions?.openPieceItem?.(item, { canApply, verifyBeforeApply });
       if (opened?.reason === 'card-project-mismatch') return CHANGED_TARGET;
       if (!opened?.ok) return { ...opened, ok: false, message: 'That piece did not open. Nothing was changed on the card.' };
-      if (!check.current()) return { ...CHANGED_TARGET, replacementCommitted: true };
+      const id = item.source === 'online' ? opened.project?.document?.id : opened.project?.id;
+      const { marker } = opened;
+      const route = window.location.hash;
+      const current = () => {
+        const live = getCardLinkState();
+        return rendered.current && isProjectLifecycleMarkerCurrent(marker) && check.current()
+          && window.location.hash === route && live.host === target.host && live.transport === target.transport
+          && live.operationGeneration === target.operationGeneration && live.disconnectGeneration === target.disconnectGeneration;
+      };
+      if (current() && rendered.current.generation < marker.generation) {
+        await new Promise(resolve => {
+          waiting.current = () => {
+            if (current() && rendered.current.generation < marker.generation) return;
+            waiting.current = null;
+            resolve();
+          };
+        });
+      }
+      if (!current() || !id || rendered.current.id !== id || rendered.current.generation !== marker.generation
+        || rendered.current.revision !== marker.revision) return { ...CHANGED_TARGET, replacementCommitted: true };
     }
     window.location.hash = LOAD_VERSION_ROUTE;
     return { ok: true };
-  }), [cardActions, prepare, project.id]);
+  }), [cardActions, prepare, project.id, isProjectLifecycleMarkerCurrent]);
 
   const newPiece = useCallback((card, options) => prepare(card, options, async (check, canApply) => {
     const started = await cardActions?.startNewPiece?.({ canApply });
