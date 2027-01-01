@@ -3241,6 +3241,8 @@ bool runtimeLiveLookAvailable() {
          preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
 }
 
+// The boot allocation has a floor for discovery. Only the active pixels
+// belong to the piece, and a clamped installation cannot use either path.
 static bool clockedLookReady() {
   const auto& repo = lightweaverProjectRepository();
   if (!runtimeLiveLookAvailable() || !lightweaverCardStudioMutationsEnabled() ||
@@ -3251,7 +3253,8 @@ static bool clockedLookReady() {
       !lwMediaIsLowerHex64(repo.head().current.c_str()) ||
       lightweaverHttpFrameStreamActive() || runtimeFrameSource() != LW_SRC_INTERNAL ||
       runtimeIsStreaming() || blackedOut || fadeScale != 1.0f || lwInternalHeapLow() ||
-      !leds || !frameBuffer || !totalPixels || totalPixels != allocatedPixels ||
+      !leds || !frameBuffer || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
       !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
       timelineOwned || runtimePlaylistConfigured() || activeZoneSet || savedBaseZonesValid ||
       currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
@@ -3365,7 +3368,8 @@ bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appl
 // This fast path can only replace built-in looks on the existing canvas.
 // No buffers, output drivers, media, playlist or recipe registry are rebuilt.
 bool runtimeCanActivateLiveLook(const RuntimeConfig& next) {
-  if (!runtimeLiveLookAvailable() || !leds || !totalPixels || totalPixels != allocatedPixels ||
+  if (!runtimeLiveLookAvailable() || !leds || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
       !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
       timelineOwned || runtimePlaylistConfigured() || next.playlist.enabled ||
       activeZoneSet || savedBaseZonesValid ||

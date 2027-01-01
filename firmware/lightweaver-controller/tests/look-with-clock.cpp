@@ -36,8 +36,8 @@ RuntimeConfig* runtimeConfigPtr = &runtimeConfig;
 LookConfig* looks;
 OutputConfig outputs[LW_MAX_OUTPUTS];
 uint8_t currentLookIndex, activeZoneSet, outputCount, lookCount, source;
-uint16_t totalPixels = 12, allocatedPixels = 12;
-uint8_t pixels[36] = {}, scratch[36] = {};
+uint16_t totalPixels = 12, allocatedPixels = 512;
+uint8_t pixels[553 * 3 + 1] = {}, scratch[553 * 3 + 1] = {};
 uint8_t *leds = pixels, *frameBuffer = scratch;
 uint32_t cardStateRevision = 41, now = 32001, lookTuningSession = 77;
 bool ready = true, writable = true, blackedOut, streamLease, bootProbation, sequenceOpen;
@@ -158,6 +158,26 @@ int main() {
   looks[2].mode = "combo";
   looks[2].hasZoneLooks = true;
   JsonDocument ids;
+  auto canvas = [](uint16_t active, uint16_t capacity) {
+    totalPixels = active;
+    allocatedPixels = capacity;
+    for (uint8_t i = 0; i < 2; ++i) {
+      outputs[i].pixels = i ? active - active / 2 : active / 2;
+      outputs[i].start = i ? active / 2 : 0;
+      runtimeConfig.outputs[i] = outputs[i];
+    }
+  };
+  for (auto active : {0U, 513U}) {
+    canvas(active, 512);
+    runtimeWriteLookWithClockIds(ids.to<JsonArray>());
+    assert(!ids.size());
+    reject();
+  }
+  canvas(12, 512);
+  // A clamped or stale active count must never stand in for the installed wiring.
+  --totalPixels;
+  reject();
+  ++totalPixels;
   runtimeWriteLookWithClockIds(ids.to<JsonArray>());
   assert(ids.size() == 2 && ids[0] == "aurora" && ids[1] == "hearth");
   // Pre-capability behavior: the standalone clock rejects a mixed command.
@@ -220,13 +240,19 @@ int main() {
   for (auto fault : {&lwTableSimulateScratchFailure, &wrongLook, &wrongZone, &failDraw}) {
     *fault = true; reject(); *fault = false;
   }
-  for (uint32_t clock : {0U, 12345U, UINT32_MAX}) {
+  for (uint16_t active : {12, 300, 512, 553}) {
+    canvas(active, active == 553 ? 553 : 512);
+    runtimeWriteLookWithClockIds(ids.to<JsonArray>());
+    assert(ids.size() == 2 && ids[1] == "hearth");
+    const uint32_t clock = active == 12 ? 0U : active == 553 ? UINT32_MAX : 12345U;
+    scratch[3 * active] = 0xA5;
     const auto previous = displays;
     auto doc = command(clock);
     handleLookWithClockControl(doc);
     const auto& out = server.reply;
     assert(server.status == 200 && out["ok"] == true && displays == previous + 1);
     assert(dayHolds == displays);
+    assert(scratch[3 * active] == 0xA5);
     assert(firstClock[0] == clock && firstClock[1] == clock);
     for (auto& slot : zoneAnimationClocks) assert(!slot.pendingSet);
     assert(out["clockMs"] == clock && out["appliedAtUptimeMs"] == now);
@@ -242,6 +268,15 @@ int main() {
     assert(runtimeConfig.zones[0].patternId == "fire" && runtimeConfig.zones[1].patternId == "fire");
     ++now;
   }
+  // A ring on one output still gets the whole-piece receipt.
+  canvas(12, 512);
+  outputCount = runtimeConfig.outputCount = runtimeConfig.zoneCount = 1;
+  outputs[0].pixels = runtimeConfig.outputs[0].pixels = 12;
+  auto ring = command();
+  handleLookWithClockControl(ring);
+  assert(server.status == 200 && server.reply["affectedOutputCount"] == 1);
+  assert(server.reply["affectedOutputs"].size() == 1 && server.reply["affectedOutputs"][0] == "left");
+  assert(firstClock[0] == 123 && dayHolds == displays);
   // Clock maintenance alone must not suspend the automatic day schedule.
   JsonDocument clockOnly;
   clockOnly["clockMs"] = 50U;

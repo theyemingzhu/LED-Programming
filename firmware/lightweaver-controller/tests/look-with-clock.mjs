@@ -27,6 +27,7 @@ try {
   writeFileSync(join(dir, 'Arduino.h'), '#pragma once\n#include <cstdint>\n#include <string>\nusing String = std::string;\ntemplate <typename T> constexpr T constrain(T v, T a, T b) { return v < a ? a : v > b ? b : v; }\n');
   const clock = extract(web, 'void handleSharedClockControl(JsonDocument& doc) {');
   writeFileSync(join(dir, 'look-with-clock.inc'), [
+    extract(main, 'uint16_t configTotalPixels(const RuntimeConfig& config) {'),
     extract(main, 'void runtimeSetSharedClock(uint32_t clockMs) {'), clock,
     extract(main, 'uint32_t runtimeAdvanceStateRevision() {'),
     extract(main, 'static void resetZonePatternElapsed() {'),

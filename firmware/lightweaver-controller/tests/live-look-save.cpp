@@ -147,13 +147,16 @@ static RuntimeConfig model(JsonDocument& doc) {
   return c;
 }
 
-void checkActivation(JsonDocument& oldDoc, JsonDocument& newDoc) {
+void checkActivation(JsonDocument& oldDoc, JsonDocument& newDoc,
+                     uint16_t capacity = 0, bool eligible = true) {
   runtimeConfig = model(oldDoc);
   RuntimeConfig next = model(newDoc);
   looks = runtimeConfig.looks.data();
   lookCount = runtimeConfig.lookCount;
   activePatternId = startupLookId = runtimeConfig.startupLookId;
-  totalPixels = allocatedPixels = configTotalPixels(runtimeConfig);
+  totalPixels = configTotalPixels(runtimeConfig);
+  // The boot allocator reserves at least 512 pixels, including on a ring.
+  allocatedPixels = capacity ? capacity : totalPixels < 512 ? 512 : totalPixels;
   outputCount = runtimeConfig.outputCount;
   ledType = runtimeConfig.ledType;
   ledColorOrder = runtimeConfig.ledColorOrder;
@@ -164,7 +167,16 @@ void checkActivation(JsonDocument& oldDoc, JsonDocument& newDoc) {
   const String oldId = activePatternId, oldPattern = runtimeConfig.zones[0].patternId;
   const String newId = next.startupLookId, newDigest = next.configDigest;
   const auto oldSession = lookTuningSession;
+  if (!eligible) {
+    assert(!runtimeCanActivateLiveLook(next) && !runtimeActivateLiveLook(next));
+    assert(looks == oldTable && activePatternId == oldId && lookTuningSession == oldSession);
+    return;
+  }
   assert(runtimeCanActivateLiveLook(next));
+  ++runtimeConfig.outputs[0].pixels;
+  assert(!runtimeCanActivateLiveLook(next));
+  --runtimeConfig.outputs[0].pixels;
+  ++next.outputs[0].pixels; assert(!runtimeCanActivateLiveLook(next)); --next.outputs[0].pixels;
   ++next.maxMilliamps; assert(!runtimeCanActivateLiveLook(next)); --next.maxMilliamps;
   next.playlist.enabled = true; assert(!runtimeCanActivateLiveLook(next)); next.playlist.enabled = false;
   lwTableSimulateLowInternalHeap = true;
@@ -231,7 +243,14 @@ static void checkIdentity() {
   assert(compatible([](JsonDocument& next) {
     JsonDocument oldDoc;
     assert(!deserializeJson(oldDoc, previous));
-    drawing::checkActivation(oldDoc, next);
+    for (unsigned active : {12U, 300U, 512U, 553U, 513U, 0U}) {
+      JsonDocument before = oldDoc, after = next;
+      for (auto* doc : {&before, &after}) {
+        (*doc)["led"]["outputs"][0]["pixels"] = active;
+        (*doc)["zones"][0]["ranges"][0]["count"] = active;
+      }
+      drawing::checkActivation(before, after, active == 553 ? 553 : 512, active != 513 && active != 0);
+    }
   }));
   assert(compatible([](JsonDocument&) {}));
   assert(compatible([](JsonDocument& d) {
