@@ -36,5 +36,7 @@ for (const file of ['main.cpp', 'LightweaverStorage.cpp']) {
   assert.match(text, /doc\["capabilities"\]\["physicalFrameOrder"\]\["version"\] = 1;/);
   assert.match(text, /doc\["capabilities"\]\["streamLeaseFrame"\]\["version"\] = 1;/);
   assert.match(text, /doc\["capabilities"\]\["streamLeaseFrame"\]\["maxRgbBase64Pixels"\] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;/);
+  assert.match(text, /doc\["capabilities"\]\["streamSolidFrame"\]\["version"\] = 1;/);
+  assert.match(text, /doc\["capabilities"\]\["streamSolidFrame"\]\["maxPixels"\] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;/);
 }
 console.log('stream-lease-frame tests passed');

@@ -179,6 +179,7 @@ void handleLeaseFrame(JsonObjectConst doc, LightweaverHttpStreamBinding& request
   response["bootId"] = requested.bootId;
   response["leaseId"] = leaseId;
   response["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  response["solidFrameVersion"] = 1;
   response["acceptedPixels"] = pixels;
   response["acceptedSequence"] = 1;
   response["nextSequence"] = 2;
@@ -223,6 +224,9 @@ void handleLease() {
   owner.operationGeneration = requested.operationGeneration;
   owner.expectedProjectHead = doc["expectedHead"] | "";
   const JsonObjectConst request = doc.as<JsonObjectConst>();
+  if (!request["solidRgb"].isUnbound() || !request["pixelCount"].isUnbound()) {
+    streamError(400, "a fill requires an existing physical stream"); return;
+  }
   if (!request["rgbBase64"].isUnbound() || !request["sequence"].isUnbound() ||
       !request["start"].isUnbound() || !request["lwPhysical"].isUnbound()) {
     handleLeaseFrame(request, requested, owner);
@@ -249,6 +253,7 @@ void handleLease() {
   g_streamLeaseActive = true;
   JsonDocument response; response["ok"] = true; response["leaseId"] = g_streamLeaseId;
   response["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  response["solidFrameVersion"] = 1;
   response["expiresInMs"] = LW_HTTP_STREAM_LEASE_TTL_MS; response["nextSequence"] = g_streamNextSequence;
   String body; serializeJson(response, body); g_streamServer->send(200, "application/json", body);
 }
@@ -270,6 +275,75 @@ bool parsePixel(const char* value, uint8_t* rgb) {
   return true;
 }
 
+// One exact physical picture only. Studio checked that every calibrated
+// triplet is identical. Expand into the same bounded RGB scratch as a normal
+// frame; no look, playback settings, frame timing or local animation changes.
+bool prepareSolidFrame(JsonObjectConst doc, uint32_t sequence, size_t& pixels, String& receipt) {
+  if (doc.size() != 13 || !doc["operationGeneration"].is<uint32_t>() ||
+      !doc["sequence"].is<uint32_t>() || sequence < 2 || sequence == UINT32_MAX ||
+      !doc["start"].is<uint32_t>() || doc["start"] != 0 ||
+      !doc["lwPhysical"].is<uint32_t>() || doc["lwPhysical"] != 1 ||
+      !doc["pixelCount"].is<uint32_t>()) {
+    streamError(400, "invalid solid frame envelope"); return false;
+  }
+  for (const char* key : {"cardId", "bootId", "ownerSessionId", "host", "capability",
+                          "expectedHead", "leaseId", "solidRgb"}) {
+    const JsonString text = doc[key].as<JsonString>();
+    if (!text.c_str() || text.size() != strlen(text.c_str())) {
+      streamError(400, "invalid solid frame text"); return false;
+    }
+  }
+  pixels = doc["pixelCount"].as<uint32_t>();
+  const char* hex = doc["solidRgb"].as<const char*>();
+  uint8_t color[3];
+  if (!pixels || pixels > LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS ||
+      pixels != runtimeFrameReadbackPixelTotal() || !parsePixel(hex, color) ||
+      strpbrk(hex, "abcdef")) {
+    streamError(400, "expected one RRGGBB value for the entire canvas"); return false;
+  }
+  if (!streamLabelValid(g_streamWindowId.c_str()) || !streamLabelValid(g_streamScreen.c_str()) ||
+      g_streamBinding.cardId != g_streamServer->header("X-Lightweaver-Card-Id") ||
+      g_streamBinding.bootId != g_streamServer->header("X-Lightweaver-Boot-Id") ||
+      runtimeFrameSource() != LW_SRC_HTTP_PHYSICAL || !runtimeCanContinueStudioFrame() ||
+      !lightweaverCardStudioMutationsEnabled() || lightweaverFirmwareBootProbationActive() ||
+      lightweaverFirmwareUpdateActive() || !lightweaverProjectRepository().available() ||
+      lightweaverProjectRepository().stagingActive() ||
+      lightweaverProjectRepository().currentHead() != doc["expectedHead"].as<const char*>()) {
+    streamError(409, "physical stream or target changed"); return false;
+  }
+  LightweaverOwnerBinding owner;
+  owner.cardId = g_streamBinding.cardId;
+  owner.bootId = g_streamBinding.bootId;
+  owner.ownerSessionId = g_streamBinding.ownerSessionId;
+  owner.operationGeneration = g_streamBinding.operationGeneration;
+  owner.host = g_streamBinding.host;
+  owner.allowedOrigin = g_streamBinding.origin;
+  owner.networkIdentity = g_streamBinding.networkIdentity;
+  owner.expectedProjectHead = doc["expectedHead"].as<const char*>();
+  JsonDocument response;
+  response["ok"] = true;
+  response["cardId"] = owner.cardId;
+  response["bootId"] = owner.bootId;
+  response["leaseId"] = g_streamLeaseId;
+  response["solidFrame"] = true;
+  response["acceptedSequence"] = sequence;
+  response["nextSequence"] = sequence + 1;
+  response["acceptedPixels"] = pixels;
+  response["expiresInMs"] = LW_HTTP_STREAM_LEASE_TTL_MS;
+  const size_t bytes = measureJson(response);
+  if (response.overflowed() || serializeJson(response, receipt) != bytes || receipt.length() != bytes) {
+    streamError(503, "solid frame reply unavailable"); return false;
+  }
+  const uint32_t now = millis();
+  if (static_cast<int32_t>(now - g_streamExpiresAtMs) > 0 ||
+      lightweaverOwnerCapability().validate(String(doc["capability"].as<const char*>()),
+                                             owner, now) != LightweaverOwnerValidation::Accepted) {
+    streamError(403, "owner capability rejected for solid frame"); return false;
+  }
+  for (size_t pixel = 0; pixel < pixels; ++pixel) memcpy(g_streamRgb + pixel * 3, color, 3);
+  return true;
+}
+
 void handleFrame() {
   sendStreamCors(); JsonDocument doc; if (!parseStreamBody(doc)) return;
   String validationError;
@@ -280,7 +354,11 @@ void handleFrame() {
   // space off the loop stack and write the canvas only after a full decode.
   auto& rgb = g_streamRgb;
   size_t index = 0;
-  if (!doc["rgbBase64"].isNull()) {
+  const bool solid = !doc["solidRgb"].isUnbound() || !doc["pixelCount"].isUnbound();
+  String receipt;
+  if (solid) {
+    if (!prepareSolidFrame(doc.as<JsonObjectConst>(), sequence, index, receipt)) return;
+  } else if (!doc["rgbBase64"].isNull()) {
     if (!doc["pixels"].isNull() || !doc["rgbBase64"].is<const char*>()) {
       streamError(400, "provide one RGB frame format"); return;
     }
@@ -316,6 +394,10 @@ void handleFrame() {
   g_streamNextSequence++;
   if (g_streamNextSequence == 0) { stopLightweaverHttpFrameStream(); streamError(409, "stream sequence exhausted"); return; }
   g_streamExpiresAtMs = millis() + LW_HTTP_STREAM_LEASE_TTL_MS;
+  if (solid) {
+    g_streamServer->send(200, "application/json", receipt);
+    return;
+  }
   JsonDocument response; response["ok"] = true; response["acceptedSequence"] = sequence;
   response["nextSequence"] = g_streamNextSequence; response["expiresInMs"] = LW_HTTP_STREAM_LEASE_TTL_MS;
   String body; serializeJson(response, body); g_streamServer->send(200, "application/json", body);

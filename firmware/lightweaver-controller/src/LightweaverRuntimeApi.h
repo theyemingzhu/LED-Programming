@@ -119,6 +119,7 @@ bool runtimeFirmwareUpdateReady();
 // Pattern/brightness/scene control. Ignores WiFi transport transitions: local
 // playback is safe while the radio is unsettled.
 bool runtimePlaybackReady();
+bool runtimeCanContinueStudioFrame();
 bool runtimeOutputReady();
 bool runtimeProjectOutputReady();
 bool runtimeOutputDriverReady();

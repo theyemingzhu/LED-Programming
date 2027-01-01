@@ -3466,6 +3466,17 @@ bool runtimeCommandReady() {
   return readinessFor(runtimeTransitionPending());
 }
 
+// For a continuing, already-authorized physical HTTP lease only. Its first
+// picture ran the full admission check. Recheck the live gates on every
+// fill without opening the configuration files on every video frame.
+bool runtimeCanContinueStudioFrame() {
+  return readinessFor(restartTransitionPending || configRestartFallbackState.armed ||
+                      runtimeSafeMode || safeDiscoveryMode || wifiTransitionPending ||
+                      wiringProbationActive || identifyActive) &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
+}
+
 bool runtimeMutationAdmitted(bool credentialOnly) {
   const bool busy = restartTransitionPending || lightweaverFirmwareUpdateActive();
   return provisioningMutationAdmitted(
@@ -3701,6 +3712,8 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
   doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
   doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  doc["capabilities"]["streamSolidFrame"]["version"] = 1;
+  doc["capabilities"]["streamSolidFrame"]["maxPixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["outputColor"]["contract"] = 1;
   doc["outputColor"]["colorOrder"] = ledColorOrder;
   doc["outputColor"]["gammaEnabled"] = outputColorPipeline.gammaEnabled();

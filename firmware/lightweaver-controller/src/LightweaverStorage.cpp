@@ -4894,6 +4894,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
   doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
   doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  doc["capabilities"]["streamSolidFrame"]["version"] = 1;
+  doc["capabilities"]["streamSolidFrame"]["maxPixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   // Bank 2 pattern names play as their own patterns (LightweaverPatternBank.h).

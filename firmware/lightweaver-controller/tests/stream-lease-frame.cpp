@@ -37,12 +37,14 @@ static uint8_t source;
 static bool ready, updating, probation, canWrite;
 static uint16_t total;
 static int writes, stops;
+static uint8_t expected[] = {1, 2, 3};
 String runtimeCardId() { return "card"; }
 String runtimeBootId() { return "boot"; }
 String runtimeNetworkIdentity() { return "station"; }
 uint32_t millis() { return now; }
 uint32_t esp_random() { return 123; }
 bool runtimeLiveLookAvailable() { return ready; }
+bool runtimeCanContinueStudioFrame() { return ready; }
 bool lightweaverFirmwareBootProbationActive() { return probation; }
 bool lightweaverFirmwareUpdateActive() { return updating; }
 bool lightweaverCardStudioMutationsEnabled() { return true; }
@@ -56,7 +58,7 @@ bool runtimeWriteHttpFrame(uint16_t start, const uint8_t* rgb, size_t count, boo
   if (!canWrite) return false;
   assert(!start && physical && count == total);
   for (size_t i = 0; i < count; ++i) {
-    assert(rgb[i * 3] == 1 && rgb[i * 3 + 1] == 2 && rgb[i * 3 + 2] == 3);
+    assert(memcmp(rgb + i * 3, expected, sizeof(expected)) == 0);
   }
   ++writes;
   source = LW_SRC_HTTP_PHYSICAL;
@@ -129,7 +131,117 @@ static void refused(Edit edit) {
   assert(g_streamNextSequence == 1 && g_streamLeaseId.empty() && !g_streamExpiresAtMs);
 }
 
+static JsonDocument solid(uint16_t count = 12) {
+  auto doc = lease(count);
+  send(doc);
+  assert(server.status == 200 && writes == 1);
+  doc.remove("windowId");
+  doc.remove("screen");
+  doc.remove("rgbBase64");
+  doc["leaseId"] = g_streamLeaseId;
+  doc["solidRgb"] = "010203";
+  doc["pixelCount"] = count;
+  doc["sequence"] = 2;
+  ++now;
+  return doc;
+}
+
+template <class Edit>
+static void solidRefused(Edit edit) {
+  auto doc = solid();
+  edit(doc);
+  const auto oldSource = source;
+  const auto oldSequence = g_streamNextSequence;
+  const auto expires = g_streamExpiresAtMs;
+  const auto id = g_streamLeaseId;
+  send(doc, true);
+  assert(server.status >= 400 && server.reply["ok"] == false);
+  assert(writes == 1 && !stops && source == oldSource && g_streamLeaseActive);
+  assert(g_streamNextSequence == oldSequence && g_streamLeaseId == id && g_streamExpiresAtMs == expires);
+}
+
+static void checkSolid() {
+  for (uint16_t count : {6, 12, 553, 640}) {
+    auto doc = solid(count);
+    const auto id = g_streamLeaseId;
+    send(doc, true);
+    assert(server.status == 200 && writes == 2 && !stops && server.reply["solidFrame"] == true);
+    assert(server.reply["ok"] == true && server.reply["acceptedPixels"] == count);
+    assert(server.reply["acceptedSequence"] == 2 && server.reply["nextSequence"] == 3);
+    assert(server.reply["expiresInMs"] == 6000 && g_streamExpiresAtMs == now + 6000);
+    assert(server.reply["leaseId"] == id && server.reply["cardId"] == "card" && server.reply["bootId"] == "boot");
+    send(doc, true);
+    assert(server.status == 409 && writes == 2 && g_streamNextSequence == 3 && !stops);
+    expected[0] = 255; expected[1] = 128; expected[2] = 0;
+    doc["solidRgb"] = "FF8000";
+    doc["sequence"] = 3;
+    send(doc, true);
+    assert(server.status == 200 && writes == 3 && g_streamNextSequence == 4);
+    expected[0] = 1; expected[1] = 2; expected[2] = 3;
+    doc.remove("pixelCount"); doc.remove("solidRgb");
+    doc["sequence"] = 4;
+    String bytes;
+    for (uint16_t i = 0; i < count; ++i) bytes += "AQID";
+    doc["rgbBase64"] = bytes;
+    send(doc, true);
+    assert(server.status == 200 && writes == 4 && g_streamNextSequence == 5 && server.reply["solidFrame"].isNull());
+  }
+  for (auto key : {"cardId", "bootId", "host", "ownerSessionId", "leaseId", "expectedHead",
+                   "capability", "operationGeneration", "sequence", "lwPhysical", "start",
+                   "pixelCount", "solidRgb"}) {
+    solidRefused([&](JsonDocument& d) { d.remove(key); });
+    solidRefused([&](JsonDocument& d) { d[key] = nullptr; });
+  }
+  for (auto key : {"cardId", "bootId", "host", "ownerSessionId", "leaseId", "expectedHead", "capability"})
+    solidRefused([&](JsonDocument& d) { d[key] = "other"; });
+  for (auto key : {"pixels", "rgbBase64", "seg", "brightness", "extra", "windowId", "screen"})
+    solidRefused([&](JsonDocument& d) { d[key] = ""; });
+  for (auto invalid : {"ff0000", "#112233", "0", "00000Z", "1234567", "FF00 0"})
+    solidRefused([&](JsonDocument& d) { d["solidRgb"] = invalid; });
+  solidRefused([](JsonDocument& d) { d["solidRgb"] = String("010203\0bad", 10); });
+  solidRefused([](JsonDocument& d) { d["pixelCount"] = 11; });
+  solidRefused([](JsonDocument& d) { d["pixelCount"] = "12"; });
+  solidRefused([](JsonDocument& d) { d["pixelCount"] = 641; total = 641; });
+  solidRefused([](JsonDocument& d) { d["lwPhysical"] = 0; });
+  solidRefused([](JsonDocument& d) { d["start"] = 1; });
+  solidRefused([](JsonDocument& d) { d["operationGeneration"] = 3; });
+  solidRefused([](JsonDocument& d) { d["sequence"] = g_streamNextSequence = UINT32_MAX; });
+  solidRefused([](JsonDocument&) { g_streamWindowId.clear(); });
+  solidRefused([](JsonDocument&) { g_streamScreen.clear(); });
+  solidRefused([](JsonDocument&) { repo.head = "other"; });
+  solidRefused([](JsonDocument&) { repo.staging = true; });
+  solidRefused([](JsonDocument&) { lightweaverOwnerCapability().revoke(); });
+  solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Card-Id"] = "other"; });
+  solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Boot-Id"] = "other"; });
+  solidRefused([](JsonDocument&) { ready = false; });
+  solidRefused([](JsonDocument&) { updating = true; });
+  solidRefused([](JsonDocument&) { probation = true; });
+  solidRefused([](JsonDocument&) { canWrite = false; });
+  for (const uint8_t other : {LW_SRC_ARTNET, LW_SRC_WLED_REALTIME, LW_SRC_STUDIO_PHYSICAL,
+                              LW_SRC_HTTP, LW_SRC_INTERNAL})
+    solidRefused([&](JsonDocument&) { source = other; });
+  // A renewed capability for the same owner can continue the existing
+  // lease. The earlier token cannot draw or advance its sequence.
+  auto renewed = solid(553);
+  const auto id = g_streamLeaseId;
+  const LightweaverOwnerBinding owner{"card", "boot", "origin", "card.local",
+                                     "station", "session", 2, "head"};
+  assert(lightweaverOwnerCapability().issue(owner, "renewed", now));
+  send(renewed, true);
+  assert(server.status == 403 && writes == 1 && !stops && g_streamNextSequence == 2);
+  renewed["capability"] = "renewed";
+  send(renewed, true);
+  assert(server.status == 200 && writes == 2 && g_streamNextSequence == 3 && g_streamLeaseId == id);
+  for (const char* key : {"solidRgb", "pixelCount"}) {
+    refused([&](JsonDocument& d) {
+      for (auto prior : {"start", "sequence", "lwPhysical", "rgbBase64"}) d.remove(prior);
+      d[key] = "000000";
+    });
+  }
+}
+
 int main() {
+  checkSolid();
   for (uint16_t count : {1, 12, 553, 640}) {
     auto doc = lease(count, count == 1 ? "" : "head");
     send(doc);
@@ -141,6 +253,7 @@ int main() {
     assert(server.reply["cardId"] == "card" && server.reply["bootId"] == "boot");
     assert(server.reply["expiresInMs"] == 6000 && server.reply["maxRgbBase64Pixels"] == 640);
     assert(server.reply["acceptedPixels"] == count);
+    assert(server.reply["solidFrameVersion"] == 1);
     const auto priorLease = g_streamLeaseId;
     const auto expires = g_streamExpiresAtMs;
     ++now;
@@ -201,4 +314,5 @@ int main() {
   send(legacy);
   assert(server.status == 200 && !writes && !stops && g_streamLeaseActive);
   assert(server.reply["nextSequence"] == 1 && server.reply["acceptedSequence"].isNull());
+  assert(server.reply["solidFrameVersion"] == 1);
 }
