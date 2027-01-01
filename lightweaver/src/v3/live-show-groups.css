@@ -18,6 +18,16 @@
   line-height: var(--leading-body);
   text-align: right;
 }
+/* In the room header the destination and status must share its single row.
+   Phones render these controls inside the taller transport instead. */
+.room-slot-primary .sh-destination {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 40ch;
+  white-space: nowrap;
+}
+.room-slot-primary .sh-destination span { flex: none; }
 .sh-destination strong {
   overflow: hidden;
   text-overflow: ellipsis;
