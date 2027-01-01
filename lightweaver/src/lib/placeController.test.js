@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayedPieceAfter } from '../components/projects/usePlaceSession.js';
+import { displayedPieceAfter, linkedLookClock } from '../components/projects/usePlaceSession.js';
 import { pieceFromReads, placeFeedback, reservePlace, sendSentence, sendToAll } from './placeSession.js';
 import { groupControlSummary, placeMemberAvailable } from './placeController.js';
 import { groupControlLine, groupLookReport, pieceLookLine, reportedOff } from './placePlaying.js';
@@ -266,6 +266,200 @@ test('a room that lost its card lease can explicitly claim the newly free genera
   assert.equal(editor.canControl(link), false);
   panel.abort();
   editor.close();
+});
+
+// Two distinct installations of one shared look, on independently verified grants.
+function clockRoom(id) {
+  const r = room(id);
+  for (const [i, { piece, status, host }] of r.records.entries()) {
+    Object.assign(status, {
+      app: 'Lightweaver', ok: true, buildId: 'a'.repeat(40), runtimePhase: 'ready', commandReady: true,
+      knownGoodProject: true, playbackReady: true, outputReady: true, streaming: false,
+      capabilities: { ...status.capabilities, sharedClock: 1, lookWithClock: 1 },
+      lookWithClockIds: ['fire-' + i], outputs: [{ id: 'out-' + i }], projectRevision: 2,
+      projectHead: String(i + 1).repeat(64), projectFingerprint: String(i + 3).repeat(64),
+    });
+    Object.assign(piece, pieceFromReads({ id: piece.artworkId, name: piece.name, cardId: piece.cardId },
+      host, structuredClone(status), { patterns: [{ id: 'fire-' + i, label: 'Fire' }] }));
+  }
+  const fetchImpl = async (url, init) => {
+    const result = await r.fetchImpl(url, init);
+    if (!url.endsWith('/control')) return result;
+    const row = r.records.find(record => new URL(url).host === record.host);
+    const { status } = row;
+    const { patternId, clockMs } = JSON.parse(init.body);
+    status.currentPatternId = status.currentLookId = patternId;
+    if (clockMs === undefined) return result;
+    const reply = { ...await result.json(), patternId, clockMs, appliedAtUptimeMs: 34, stateRevision: 2,
+      projectHead: status.projectHead, projectFingerprint: status.projectFingerprint, blackout: false, outputCalibrationActive: false,
+      affectedOutputScope: 'all-active-outputs', affectedOutputCount: 1, affectedOutputs: [status.outputs[0].id],
+      confirmedLook: { patternId, zone: '', syncZones: true } };
+    if (row.respond) return row.respond(reply);
+    return Response.json(reply);
+  };
+  const options = { guardControllers: true, fetchImpl, selectingLook: () => true };
+  const play = async (overrides = {}, mode = {}) => {
+    const linkedLook = linkedLookClock(r.pieces, action, mode);
+    const reservation = await reservePlace(r.pieces, { ...options, ...overrides, linkedLook });
+    return sendToAll(r.pieces, action, { ...options, ...overrides, reservation });
+  };
+  return { ...r, options, play, writes: () => r.calls.filter(c => c.event === 'write') };
+}
+
+test('a full linked press sends one immediate look and clock per card, with fresh status before and after', async () => {
+  const r = clockRoom(882);
+  for (const mode of [{}, { wall: true, play: 'one' }, { wall: true, play: 'same' }]) {
+    r.calls.length = 0;
+    const sent = await r.play({ now: () => 0 }, mode);
+    assert.deepEqual(sent.summary, { discovered: 2, available: 2, accepted: 2, verified: 2 });
+    assert.equal(sent.spreadMs, 0);
+    assert.deepEqual(r.calls.filter(call => call.event !== 'claim').map(call => call.event),
+      ['read', 'read', 'write', 'write', 'read', 'read']);
+    for (const [i, { piece, body, headers }] of r.writes().entries()) {
+      assert.deepEqual(body, { patternId: 'fire-' + i, syncZones: true,
+        clockMs: mode.play === 'one' && i ? 599400 : 600000,
+        projectFingerprint: piece.projectFingerprint, expectedHead: piece.projectHead });
+      assert.equal(headers.get('X-Lightweaver-Card-Id'), piece.cardId);
+      assert.equal(headers.get('X-Lightweaver-Boot-Id'), piece.bootId);
+      assert.ok(headers.get('X-Lightweaver-Controller-Generation'));
+    }
+    assert.equal(sent.combinedClock, true);
+  }
+});
+
+test('no new clock for a solo, missing member, subset, ripple, live-only, scene or non-look press', () => {
+  const { pieces } = clockRoom(883);
+  const [a, b] = pieces;
+  for (const mode of [{ ripple: true }, { subset: new Map() }]) assert.equal(linkedLookClock(pieces, action, mode), null);
+  for (const send of [{ kind: 'power' }, { kind: 'look-id', lookId: 'fire-0' }, { ...action, livePatternId: 'fire' }]) {
+    assert.equal(linkedLookClock(pieces, send), null);
+  }
+  assert.equal(linkedLookClock([a], action), null);
+  for (const change of [{ reachable: false }, { sharedClock: false }, { capabilities: {} }, { exact: false }, { looks: [] }]) {
+    assert.equal(linkedLookClock([a, { ...b, ...change }], action), null);
+  }
+});
+
+test('one missing fresh clock capability or look keeps both commands on the original path', async () => {
+  const r = clockRoom(884);
+  const last = r.records[1].status;
+  const original = structuredClone(last);
+  for (const patch of [{ lookWithClockIds: [] }, { lookWithClockIds: ['other'] }, { lookWithClockIds: ['fire-1', 'fire-1'] },
+    { outputs: [] }, { capabilities: { ...last.capabilities, lookWithClock: '1' } },
+    { capabilities: { ...last.capabilities, sharedClock: 0 } }]) {
+    Object.assign(last, original, patch, { controller: last.controller });
+    r.calls.length = 0;
+    const sent = await r.play();
+    assert.equal(sent.combinedClock, undefined);
+    assert.equal(sent.summary.verified, 2);
+    assert.deepEqual(r.writes().map(write => write.body), [
+      { patternId: 'fire-0', syncZones: true }, { patternId: 'fire-1', syncZones: true },
+    ]);
+  }
+});
+
+test('one member changing installation or membership cannot start a clock or reuse a previous reservation', async () => {
+  const r = clockRoom(885);
+  const last = r.records[1].status;
+  const original = structuredClone(last);
+  for (const patch of [{ projectHead: 'e'.repeat(64) }, { projectFingerprint: 'a'.repeat(64) },
+    { bootId: 'new-boot' }, { cardId: r.pieces[0].cardId }, { streaming: true }]) {
+    Object.assign(last, original, patch);
+    assert.equal((await r.play()).stopped, true);
+    assert.equal(r.writes().length, 0);
+  }
+  Object.assign(last, original);
+  const hold = () => reservePlace(r.pieces, { ...r.options, linkedLook: linkedLookClock(r.pieces, action) });
+  const send = (reservation, pieces = r.pieces) => sendToAll(pieces, action, { ...r.options, reservation });
+  const earlier = await hold();
+  await send(earlier, [...r.pieces].reverse());
+  assert.equal(r.writes().length, 0);
+  const smaller = await hold();
+  await send(smaller, [r.pieces[0]]);
+  assert.equal(r.writes().length, 0);
+  const changed = await hold();
+  r.pieces[1].projectHead = 'e'.repeat(64);
+  await send(changed);
+  assert.equal(r.writes().length, 0);
+  r.pieces[1].projectHead = original.projectHead;
+  const once = await hold();
+  await send(once);
+  await send(once);
+  assert.equal(r.writes().length, 2);
+});
+
+test('a late refusal, uncertain clock or changed readback never confirms the whole group or repeats a command', async () => {
+  const r = clockRoom(886);
+  const last = r.records[1];
+  for (const patch of [{ clockMs: 0 }, { clockMs: undefined }, { bootId: undefined }, { appliedAtUptimeMs: null },
+    { affectedOutputScope: 'selected-zones' }, { affectedOutputCount: 0 }, { affectedOutputs: ['other'] },
+    { projectHead: 'd'.repeat(64) }, { projectFingerprint: 'wrong' }, { outputCalibrationActive: true },
+    { stateRevision: 0 }, { confirmedLook: { patternId: 'fire-1', zone: 'a', syncZones: true } },
+    { blackout: true }, { patternId: 'wrong' }, { appliedPatternId: 'wrong' },
+    () => { throw new TypeError('Lost reply'); },
+    () => Response.json({ ok: false, reason: 'controller-held' }, { status: 409 }),
+    reply => { last.status.streaming = true; return Response.json(reply); },
+    reply => { last.status.playbackReady = false; return Response.json(reply); }]) {
+    last.status.streaming = false;
+    last.status.playbackReady = true;
+    r.calls.length = 0;
+    last.respond = typeof patch === 'function' ? patch : reply => Response.json({ ...reply, ...patch });
+    const sent = await r.play();
+    assert.deepEqual(sent.results.map(row => row.status), ['changed', 'failed'], JSON.stringify(patch));
+    assert.equal(sent.combinedClock, true);
+    assert.equal(sent.summary.verified, 1);
+    if (last.status.streaming) assert.equal(sent.results[1].reason, 'stream-active');
+    assert.equal(r.writes().length, 2);
+    assert.equal(r.calls.filter(row => row.event === 'read' && row.piece === r.pieces[0]).length, 2);
+  }
+});
+
+test('an exact clock press cannot downgrade during an editor handoff or bypass a changed assignment', async () => {
+  const r = clockRoom(887);
+  const last = r.pieces[1];
+  const sent = await r.play({ withLook: (piece, write) => {
+    if (piece === last) piece.exact = false;
+    return write();
+  } });
+  assert.deepEqual(sent.results.map(result => result.status), ['changed', 'failed']);
+  assert.equal(r.calls.filter(call => call.piece === last && call.event === 'read').length, 1);
+  last.exact = true;
+  r.calls.length = 0;
+  const assignment = new AbortController();
+  const reservation = await reservePlace(r.pieces, { ...r.options, assignment: assignment.signal,
+    linkedLook: linkedLookClock(r.pieces, action) });
+  assignment.abort();
+  const aborted = await sendToAll(r.pieces, action, { ...r.options, reservation });
+  assert.equal(aborted.summary.accepted, 0);
+  assert.equal(r.writes().length, 0);
+});
+
+test('one shared clock removes one round of replies without delaying the second piece or sharing old status', async () => {
+  const r = clockRoom(888);
+  await r.play(); // The same two grants remain in place for each measured press.
+  for (const fast of [true, false, true]) {
+    r.records[1].status.lookWithClockIds = fast ? ['fire-1'] : [];
+    const starts = [];
+    let elapsed = 0;
+    const options = { now: () => elapsed, fetchImpl: async (url, init) => {
+      const start = elapsed;
+      const write = url.endsWith('/control');
+      if (write) starts.push(start);
+      const response = await r.options.fetchImpl(url, init);
+      // A deterministic link model with concurrent 20 ms reads and 120 ms writes.
+      elapsed = Math.max(elapsed, start + (write ? 120 : 20));
+      return response;
+    } };
+    const sent = await r.play(options);
+    assert.equal(sent.summary.verified, 2);
+    assert.equal(sent.spreadMs, 0);
+    if (!sent.combinedClock) {
+      const clocks = await sendClock(r.pieces, clockPlan(r.pieces), { ...options, reservation: sent.reservation });
+      assert.ok(clocks.results.every(row => row.status === 'changed'));
+    }
+    assert.deepEqual(starts, fast ? [20, 20] : [20, 20, 160, 160]);
+    assert.equal(elapsed, fast ? 160 : 280);
+  }
 });
 
 test('the final All receipt waits until both shared-clock requests settle', async () => {

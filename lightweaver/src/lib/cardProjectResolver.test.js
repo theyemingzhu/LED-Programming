@@ -7,6 +7,7 @@ import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import { normalizePatchBoard } from './patchBoard.js';
 import { compileWiring } from './wiringCompiler.js';
 import {
+  cardProjectConfig,
   cardProjectFingerprint,
   cardProjectId,
   describeResolvedCardProject,
@@ -37,6 +38,29 @@ function evidenceFor(value, overrides = {}) {
     ...overrides,
   };
 }
+
+test('comparing a pattern edit compiles only the baseline used by the revisioned deployment', () => {
+  const current = project('piece');
+  let bankReads = 0;
+  const capabilities = { get patternBank() { bankReads++; return 4; } };
+  const baseline = prepareCardDeployment({
+    projectId: current.id, projectName: current.name,
+    strips: current.layout.strips, patchBoard: normalizePatchBoard(current.layout.patchBoard, current.layout.strips),
+    wiring: current.layout.wiring, standaloneController: current.devices.standaloneController, cardCapabilities: capabilities,
+  });
+  const oneBuild = bankReads;
+  assert.ok(oneBuild > 0);
+  const configured = cardProjectConfig(current, capabilities);
+  assert.equal(configured.projectRevision, 0);
+  assert.equal(configured.projectFingerprint, baseline.fingerprint);
+  bankReads = 0;
+  assert.equal(cardProjectFingerprint(current, capabilities), configured.projectFingerprint);
+  assert.equal(bankReads, oneBuild, 'comparison rebuilt the config with its revision and fingerprint');
+  current.name = 'Another name';
+  const changed = cardProjectFingerprint(current, capabilities);
+  assert.notEqual(changed, configured.projectFingerprint);
+  assert.equal(changed, cardProjectConfig(current, capabilities).projectFingerprint);
+});
 
 test('matches the exact current project using the fingerprint written by the real deployment path', () => {
   const current = createDefaultProject();

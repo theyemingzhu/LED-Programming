@@ -124,6 +124,31 @@ for (const role of ['owner', 'worker'] as const) test('unpublished assigned artw
   expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
 });
 
+test('All shows the pressed look as pending until both cards confirm it', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const view = await openPanel(page);
+  const looks = view.getByTestId('wall-looks');
+  const ocean = looks.getByRole('button', { name: 'Ocean', exact: true });
+  const summary = view.getByTestId('place-control-summary');
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  const release = cards[1].holdNextReply('/api/control');
+  try {
+    await ocean.click();
+    await expect.poll(sent).toEqual([['ocean'], ['ocean']]);
+    await expect(ocean).toHaveAttribute('aria-busy', 'true', { timeout: 1_000 });
+    await expect(looks.locator('[aria-busy="true"]')).toHaveCount(1);
+    await expect(ocean).toHaveAttribute('aria-pressed', 'false');
+    await expect(ocean).toBeDisabled();
+    await expect(summary).not.toContainText('2 accepted · 2 verified');
+  } finally {
+    release();
+  }
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await expect(looks.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(ocean).toHaveAttribute('aria-pressed', 'true');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+});
+
 test('returning to All after a successful solo change shows status until the next group command', async ({ page }) => {
   const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
   const view = await openPanel(page);
@@ -399,6 +424,37 @@ for (const lease of [false, true]) test('Rejoin a released group member without 
   await play('Aurora');
   await expect(summary).toContainText('2 accepted · 2 verified');
   expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
+});
+
+test('All starts both installed looks and their clocks in one exact command per card', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  cards.forEach((card, i) => {
+    card.state.controllerGuard = new ControllerGuard();
+    card.state.lookWithClockIds = ['ocean', 'plasma'];
+    card.state.projectFingerprint = (i ? 'b' : 'a').repeat(64);
+    card.state.projectStore = { projectId: card.state.projectId, head: (i ? 'd' : 'c').repeat(64), text: '{}' };
+  });
+  const panel = await openPanel(page);
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  const sentence = panel.getByTestId('place-sentence');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+  for (const [i, name] of ['Ocean', 'Plasma'].entries()) {
+    await panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+    await expect(panel.getByTestId('place-control-summary')).toHaveText('2 discovered · 2 available · 2 accepted · 2 verified');
+    await expect(sentence).toContainText('Changed on 2 of 2. Playing left to right.');
+    await expect(panel.getByTestId('place-playing')).toHaveText('Playing ' + name + ' on every piece');
+    for (const card of cards) {
+      const sent = controls(card);
+      expect(sent).toHaveLength(i + 1);
+      expect(sent[i].body).toEqual({ patternId: name.toLowerCase(), syncZones: true, clockMs: expect.any(Number),
+        projectFingerprint: card.state.projectFingerprint, expectedHead: card.state.projectStore?.head });
+      expect(sent[i].exact).toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
+      expect(card.state.currentId).toBe(name.toLowerCase());
+      expect(card.frames).toHaveLength(0);
+    }
+    const values = cards.map(card => (card.state as any).sharedClockMs);
+    expect(values[0] - values[1]).toBe(600);
+  }
 });
 
 test('Rejoin a group member after a second tab takes and releases it', async ({ page }, info) => {

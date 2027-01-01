@@ -462,7 +462,8 @@ test('a late microphone result cannot leave Quiet mode', async ({ page }) => {
   await page.getByRole('button', { name: 'Quiet' }).click();
   await page.evaluate(() => (window as any).__resolveMic());
 
-  await expect(page.getByText(/quiet · choose a sound source/i)).toBeVisible();
+  await expect(page.getByText('Quiet · dim glow, no audio input', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('show-section-sound').locator('.sec-h .m')).toHaveText('Quiet');
   await expect(page.getByTestId('show-pause')).toHaveCount(0);
   await expect.poll(async () => page.evaluate(() => (window as any).__stoppedMicTracks)).toBe(1);
 });

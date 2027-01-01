@@ -39,6 +39,76 @@ function memoryStorage() {
   };
 }
 
+test('recent projects share one immutable snapshot only for exact current bytes in this session', () => {
+  const storage = memoryStorage();
+  const other = memoryStorage();
+  const saved = createProjectLibraryRecord(createDefaultProject(), { id: 'ring', now: 30 });
+  const put = (target, record) => target.setItem(PROJECT_LIBRARY_STORAGE_KEY, JSON.stringify({ records: [record] }));
+  put(storage, saved);
+  put(other, saved);
+  let current = true;
+  const read = projectStorageApi.createRecentProjectReader(() => current);
+  const first = read({ storage });
+  assert.deepEqual(first, listProjectLibraryRecords({ storage }));
+  assert.equal(read({ storage }), first);
+  assert.throws(() => { first[0].project.layout.strips[0].id = 'renamed'; }, TypeError);
+  assert.throws(() => first.pop(), TypeError);
+  const writable = listProjectLibraryRecords({ storage });
+  writable[0].project.layout.strips[0].id = 'separate';
+  assert.notEqual(first[0].project.layout.strips[0].id, 'separate');
+  // A different browser store or a new session never inherits this snapshot.
+  assert.notEqual(read({ storage: other }), first);
+  assert.notEqual(read({ storage }), first, 'only the latest snapshot survives');
+  assert.notEqual(projectStorageApi.createRecentProjectReader()({ storage }), read({ storage }));
+  saved.project.layout.svgText = '<svg>changed without changing ID or timestamps</svg>';
+  put(storage, saved);
+  const changed = read({ storage });
+  assert.equal(changed[0].project.layout.svgText, saved.project.layout.svgText);
+  assert.equal(read({ storage }), changed);
+  current = false;
+  assert.deepEqual(read({ storage }), []);
+  current = true;
+  assert.notEqual(read({ storage }), changed);
+  storage.removeItem(PROJECT_LIBRARY_STORAGE_KEY);
+  assert.deepEqual(read({ storage }), []);
+});
+
+test('recent projects recheck both copies on damage, restoration, access loss and deletion', () => {
+  const storage = memoryStorage();
+  const read = projectStorageApi.createRecentProjectReader();
+  const encoded = id => JSON.stringify([createProjectLibraryRecord(createDefaultProject(), { id, now: 4 })]);
+  storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, encoded('first'));
+  storage.setItem(PROJECT_LIBRARY_BACKUP_STORAGE_KEY, encoded('backup'));
+  assert.equal(read({ storage })[0].id, 'first');
+  storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, '{broken');
+  assert.equal(read({ storage })[0].id, 'backup');
+  storage.setItem(PROJECT_LIBRARY_BACKUP_STORAGE_KEY, encoded('new backup'));
+  assert.equal(read({ storage })[0].id, 'new backup');
+  storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, encoded('restored'));
+  assert.equal(read({ storage })[0].id, 'restored');
+  storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, 'null');
+  assert.deepEqual(read({ storage }), [], 'legible empty primary still wins');
+  storage.removeItem(PROJECT_LIBRARY_STORAGE_KEY);
+  assert.equal(read({ storage })[0].id, 'new backup');
+  storage.getItem = () => { throw Error('denied'); };
+  assert.deepEqual(read({ storage }), []);
+});
+
+test('large or oversized recent lists do a normal read without cloning or pinning the library', t => {
+  const storage = memoryStorage();
+  const read = projectStorageApi.createRecentProjectReader();
+  const clone = t.mock.method(globalThis, 'structuredClone');
+  const row = createProjectLibraryRecord(createDefaultProject(), { id: 'first', now: 5 });
+  for (const rows of [Array.from({ length: 32 }, (_, i) => ({ ...row, id: 'item-' + i })),
+    [{ ...row, project: { ...row.project, layout: { ...row.project.layout, svgText: ' '.repeat(256 * 1024) } } }]]) {
+    storage.setItem(PROJECT_LIBRARY_STORAGE_KEY, JSON.stringify({ records: rows }));
+    const first = read({ storage });
+    assert.equal(first.length, rows.length);
+    assert.notEqual(read({ storage }), first);
+    assert.ok(!clone.mock.calls.some(({ arguments: [arg] }) => Array.isArray(arg) && arg[0]?.project));
+  }
+});
+
 test('card handoff retains the exact draft in its originating tab without changing a peer', () => {
   const original = memoryStorage();
   const peer = memoryStorage();

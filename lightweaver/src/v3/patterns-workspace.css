@@ -115,6 +115,16 @@
 }
 .pm.pm-workspace .pmcard[draggable="true"] { cursor: grab; }
 .pm.pm-workspace .pmcard[draggable="true"]:active { cursor: grabbing; }
+/* The press edge sits above the full-width artwork, inside the selection border. */
+.pm.pm-workspace .pmcard:active:not(:disabled) { position: relative; }
+.pm.pm-workspace .pmcard:active:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--text-hi) 55%, transparent);
+}
 .pm.pm-workspace .pm-section-item {
   flex: 1 1 auto;
   min-width: 0;

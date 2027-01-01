@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from './cardPickup.js';
 import * as picker from './cardPickup.js';
-import { departingTabPickup } from './cardTabRecovery.js';
+import { departingTabPickup, verifiedTabRecovery } from './cardTabRecovery.js';
 import { guardSwitchedEditor } from './installedLook.js';
 import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
@@ -15,6 +15,7 @@ import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
 import { deferPassiveLayoutRead, deferredLayoutNotice } from './cardLink.js';
 import { matchesPickerProject, wifiJoinPending } from './cardPicker.js';
+import { switchTargetKey } from './cardTabs.js';
 import { probeKnownStation, probeCardTransport, interruptedStatusRead } from './cardTransport.js';
 
 const readiness = { cardId: 'lw-one', bootId: 'b1', knownGoodProject: true, commandReady: true, projectId: 'art', projectFingerprint: 'ab12cd34ef56ab12' };
@@ -498,7 +499,7 @@ function guestSwitch({ shared = false, failure = '', readLayout, projectHead = '
   const EMPTY_CARD_BACKUP = Symbol('confirmed empty');
   const backup = { project: { ...createDefaultProject(), id: status.projectId, name: status.projectName,
     cardBinding: owner.cardBinding }, projectId: status.projectId, head: status.projectHead };
-  const deps = { ...picker, cardPartialOrigin, useProject: () => app, useCardActions: () => actions,
+  const deps = { ...picker, cardPartialOrigin, verifiedTabRecovery, useProject: () => app, useCardActions: () => actions,
     useRef: current => ({ current }), useCallback: fn => fn, getCardLinkState: () => link,
     ARTWORK_READONLY_KIND: 'readonly', EMPTY_CARD_BACKUP, studioFingerprintForCard: () => 'studio',
     readCardBackupResult: async () => readLayout ? readLayout(backup) : EMPTY_CARD_BACKUP,
@@ -630,12 +631,12 @@ test('a starter hidden while the library is resolving defers the card read and r
 
 // Find another card → Open. The first card has a saved layout from an
 // earlier look. It must never supply the second card's project evidence.
-function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } = {}) {
+function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true, stream } = {}) {
   const { link, open, calls, status } = guestSwitch({ readLayout: layout => layout });
   Object.assign(status, { app: 'Lightweaver', provisioningContractVersion: 1, runtimePhase: 'ready',
     buildId: 'b'.repeat(40), firmwareVersion: '1.9.1', outputReady: true, playbackReady: true });
   Object.assign(link, { operationGeneration: 2, disconnectGeneration: 0, validatedBootId: status.bootId, transport: 'direct' });
-  const previous = { state: 'connected-direct', card: { id: 'lw-111111111111' }, host: 'tree.local',
+  const previous = { state: 'connected-direct', transport: 'direct', card: { id: 'lw-111111111111' }, host: 'tree.local',
     validatedBootId: 'before', readiness: { ...status, cardId: 'lw-111111111111', bootId: 'before',
       projectId: 'tree', projectHead: 'older-layout', currentPatternId: 'fire' } };
   let live = previous, reads = 0;
@@ -646,16 +647,30 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } =
   };
   const deps = {
     useCallback: fn => fn, starter: false, openCardProject: open, cloud: null,
-    project: { id: 'tree' }, lifecycle: () => ({}), departingTabPickup, tabPickups: { current: new Map() },
+    project: { id: 'tree' }, lifecycle: () => ({}), departingTabPickup, tabPickups: { records: () => [], prior: new Map() },
     guardSwitchedEditor, readProjectLifecycle: () => ({ generation: 1 }),
     listProjectLibraryRecords: () => [],
-    cards: { tabs: polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
-    beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: async () => {},
+    cards: { tabs: stream ? [{ id: link.card.id, poll: { checkedAt: Date.now() - (stream.age || 0), bootId: status.bootId },
+      answer: { ...status, host: link.host, exact: true } }] : polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
+    beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: () => stream?.stop(),
+    getFrameEvidence: () => ({ ...previous.readiness, level: 'screen', screen: stream.screen || 'pattern' }),
+    getLightsDirector: () => ({ isFollowing: () => stream.following }),
+    canControlCard: () => stream.owned, cardControlGeneration: id => id === previous.card.id ? stream.generation : stream.destination, switchTargetKey,
+    performance: { now: () => stream.now }, CARD_LOOK_MS: 30000,
     readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),
     isCardLinkConnected: snapshot => snapshot.state === 'connected-direct',
-    selectPickerCard: async (card, { expectedProject }) => {
+    selectPickerCard: async (card, { expectedProject, liveSwitch }) => {
       if (card.id === previous.card.id) return { ok: false }; // unavailable on return
+      if (stream) {
+        stream.events.push('read');
+        if (stream.read) await stream.read();
+      }
+      if (liveSwitch) {
+        await liveSwitch.stopped;
+        if (!liveSwitch.current()) return { reason: 'connection-superseded' };
+      }
       if (!matchesPickerProject(status, expectedProject)) return { reason: 'card-project-mismatch' };
+      if (stream) stream.events.push('activate');
       live = link;
       return { connected: true };
     },
@@ -670,8 +685,60 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } =
   const found = new Function(...Object.keys(deps), code + 'return openPiece;')(...Object.values(deps));
   const row = { ...link.card, host: link.host, projectId: status.projectId, projectRevision: status.projectRevision,
     projectFingerprint: status.projectFingerprint, ...displayed };
-  return { calls, reads: () => reads, run: () => found(row, fromFind ? { foundProject: true } : { preferInstalled: true }) };
+  return { calls, reads: () => reads, previous, status, run: () => found(row, fromFind ? { foundProject: true } : { preferInstalled: true }) };
 }
+
+test('a warm card tab can read during live stop but cannot carry a stale handoff into the editor', async () => {
+  for (const scenario of ['live', 'idle', 'Find', 'expired', 'lost owner', 'retaken', 'destination owner', 'old boot', 'new boot', 'different route']) {
+    let release;
+    const events = [];
+    const stream = { following: scenario !== 'idle', now: 0, owned: true, generation: 3, events,
+      stop: () => new Promise(resolve => { events.push('stop'); release = resolve; }) };
+    const f = guestFoundPiece(async (_, signal, reply) => Response.json(reply), { fromFind: scenario === 'Find', stream });
+    const pending = f.run();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['idle', 'Find'].includes(scenario) ? ['stop'] : ['stop', 'read'], scenario);
+    assert.deepEqual(f.calls, []);
+    if (scenario === 'expired') stream.now = 4000;
+    if (scenario === 'lost owner') stream.owned = false;
+    if (scenario === 'retaken') stream.generation++;
+    if (scenario === 'destination owner') stream.destination = 3;
+    if (scenario === 'old boot') f.previous.readiness = { ...f.previous.readiness, bootId: 'restarted' };
+    if (scenario === 'new boot') f.status.bootId = 'restarted';
+    if (scenario === 'different route') f.previous.host = 'other.local';
+    release();
+    const switched = ['live', 'idle', 'Find'].includes(scenario);
+    const result = await pending;
+    assert.equal(result.ok, switched, scenario);
+    assert.deepEqual(events, switched ? ['stop', 'read', 'activate'] : ['stop', 'read'], scenario);
+    assert.equal(f.reads(), switched ? 1 : 0, 'only a current selection gets an independent final check');
+    if (!switched) assert.deepEqual(f.calls, []);
+  }
+});
+
+test('a 40 ms destination read fits inside a 120 ms live stop only on a recently checked tab', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  for (const age of [0, 30000]) {
+    const stream = { following: true, now: 0, owned: true, generation: 3, events: [], age, screen: 'layout',
+      stop: () => delay(120), read: () => delay(40) };
+    const f = guestFoundPiece(async (_, signal, reply) => Response.json(reply), { fromFind: false, stream });
+    const pending = f.run();
+    const tick = async ms => {
+      stream.now += ms;
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    await tick(40);
+    assert.deepEqual(stream.events, age ? [] : ['read']);
+    await tick(80);
+    assert.deepEqual(stream.events, age ? ['read'] : ['read', 'activate']);
+    if (age) await tick(40);
+    assert.deepEqual(stream.events, ['read', 'activate']);
+    assert.equal((await pending).ok, true);
+    assert.equal(f.reads(), 1, 'independent post-load verification still runs');
+  }
+});
 
 test('Open a found card checks the search result instead of the older tab answer', async () => {
   const answer = async (_, signal, status) => Response.json(status);

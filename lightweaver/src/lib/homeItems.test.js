@@ -4,6 +4,33 @@ import {
   buildHomeItems, filterHomeItems, recentHomeItems, relativeTime, sortHomeItems,
 } from './homeItems.js';
 import { projectSummary, projectSummaryLine, savedTwinCounts, withSavedTwinCounts } from './projectSummary.js';
+import { recentMenuItems } from '../components/home/recentMenuItems.js';
+
+test('the Recent menu keeps chosen rows by source and key, never by an old project snapshot', () => {
+  const items = sample();
+  const held = { keys: ['device:d1', 'online:o1'] };
+  const later = { ...items[3], key: 'file:d1', updatedAt: Date.now() + 1000 };
+  const changed = { ...items[2], raw: { ...items[2].raw, name: 'Changed' }, title: 'Changed' };
+  const latest = [later, changed, items[0], items[1]];
+  const rows = recentMenuItems(latest, held);
+  assert.deepEqual(rows.map(row => row.key), ['device:d1', 'online:o1', 'file:d1']);
+  assert.equal(rows[0].raw, changed.raw);
+  assert.equal(rows[0].title, 'Changed');
+  assert.equal(recentMenuItems(latest).at(0).key, 'file:d1');
+  assert.equal(recentMenuItems(latest.slice(1, 2), held), null);
+  assert.equal(recentMenuItems([...latest.slice(0, 2), { ...items[0], archived: true }], held), null);
+});
+
+test('new arrivals cannot displace a fifth choice or the two Recent menu actions', () => {
+  const entries = Array.from({ length: 8 }, (_, i) => ({ key: 'device:' + i, updatedAt: i }));
+  const keys = entries.slice(0, 5).map(item => item.key);
+  assert.deepEqual(recentMenuItems(entries, { keys }).map(item => item.key), keys);
+  assert.deepEqual(recentMenuItems(entries, { keys: keys.slice(0, 2), actions: true }).map(item => item.key), keys.slice(0, 2));
+  assert.deepEqual(recentMenuItems(entries, { keys: [], actions: true }), []);
+  assert.equal(recentMenuItems(entries, { keys: [keys[0]], automatic: true })[0].key, keys[0]);
+  assert.equal(recentMenuItems(entries, { keys: [keys[4]], automatic: true })[0].key, 'device:7');
+  assert.deepEqual(recentMenuItems(entries).map(item => item.key), ['device:7', 'device:6', 'device:5', 'device:4', 'device:3']);
+});
 
 const summary = leds => ({ v: 1, leds, gpios: [18], strips: 1, preview: null });
 const record = (id, name, updatedAt, svg = '') => ({

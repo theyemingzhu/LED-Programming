@@ -15,7 +15,7 @@ import { allowLanProbes } from './usbInspection.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import {
   canControlCard, canReadWithoutControl, cardControlBinding, cardControlGeneration, controllerCapable, controllerForCommand,
-  holdConfigCommand, knownController, withControllerHeaders,
+  controllerAwaitingReboot, holdConfigCommand, knownController, withControllerHeaders,
 } from './cardController.js';
 
 // Re-exported so callers that need to know WHETHER a persisted identity
@@ -331,7 +331,8 @@ export function createTransportAuthority({
     return state?.readiness ? state : { host: normalizedHost, card, readiness: status };
   };
   const fenced = () => knownController(immutableSnapshot.cardId) || controllerCapable(liveLink()) || !!status?.capabilities?.controllerLease;
-  const permissionCurrent = () => !revoked && capability && Date.now() < capabilityExpiresAt
+  const capabilityCurrent = () => !revoked && capability && Date.now() < capabilityExpiresAt;
+  const permissionCurrent = () => capabilityCurrent()
     && (!fenced() || (capabilityGeneration === cardControlGeneration(immutableSnapshot.cardId)
       && (canControlCard(liveLink()) || (readOnlyPermission && canReadWithoutControl(liveLink())))));
   const currentSnapshot = () => {
@@ -379,7 +380,12 @@ export function createTransportAuthority({
     const packedPreview = transport === CARD_TRANSPORTS.DIRECT && typeof newerFrame === 'function'
       && !Object.hasOwn(init, 'cache') && status?.cardId === immutableSnapshot.cardId && status?.bootId === immutableSnapshot.bootId
       && body?.cardId === immutableSnapshot.cardId && body?.bootId === immutableSnapshot.bootId
-      && body.start === 0 && body.lwPhysical === 1 && typeof body.rgbBase64 === 'string' && body.rgbBase64.length > 0;
+      && body.start === 0 && body.lwPhysical === 1
+      && (body.solidRgb === undefined
+        ? typeof body.rgbBase64 === 'string' && body.rgbBase64.length > 0
+        : typeof body.solidRgb === 'string' && /^[0-9A-F]{6}$/.test(body.solidRgb)
+          && Number.isSafeInteger(body.pixelCount) && body.pixelCount > 0 && body.pixelCount <= 640
+          && !Object.hasOwn(body, 'rgbBase64') && !Object.hasOwn(body, 'pixels') && !Object.hasOwn(body, 'seg'));
     if (body && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && typeof body !== 'string') {
       headers['Content-Type'] ||= 'application/json';
       body = JSON.stringify(body);
@@ -492,6 +498,12 @@ export function createTransportAuthority({
     ...immutableSnapshot,
     exactWritesRequired,
     get ownerCapability() { return permissionCurrent() ? capability : ''; },
+    // A restart receipt parks normal access before the sender gets the reply.
+    // Confirm only the original grant, without releasing it for other writes.
+    holdsRestartPermission(value) {
+      return Boolean(value === capability && !readOnlyPermission && capabilityCurrent()
+        && capabilityGeneration === cardControlGeneration(immutableSnapshot.cardId) && controllerAwaitingReboot(liveLink()));
+    },
     get readOnlyPermission() { return readOnlyPermission; },
     get ownerCapabilityRemainingMs() { return permissionCurrent() ? Math.max(0, capabilityExpiresAt - Date.now()) : 0; },
     get ownerCapabilityExpectedHead() { return capabilityExpectedHead; },

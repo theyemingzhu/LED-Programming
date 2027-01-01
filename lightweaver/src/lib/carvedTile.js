@@ -8,6 +8,43 @@ const MOMENTS = [1.7, 3.1, 5.3, 8.9, 14.3, 21, 30, 43, 57];
 const STILLS = 600;
 const best = new Map();
 
+// Give a new main picture up to 100 ms ahead of decorative animation.
+// Share the limit across hover changes; never delay a tile's first paint.
+export function createTileYield(readPress) {
+  let held, until;
+  return (now, painted) => {
+    const press = readPress();
+    if (!press?.awaitingFrame) { held = null; return false; }
+    if (held !== press) { held = press; until = now + 100; }
+    return painted && now < until;
+  };
+}
+
+const sameList = (a, b, same) => a.length === b.length && a.every((value, i) => same(value, b[i]));
+const samePoint = (a, b) => a.x === b?.x && a.y === b?.y;
+
+// Each project revision supplies a new preview strip, even when only the look
+// changed. Snapshot only the drawing inputs; a sparse slot can be filled later.
+export function createTilePieceSelector() {
+  let last;
+  let piece;
+  return strip => {
+    const pts = Array.isArray(strip?.pts) ? strip.pts : [];
+    const offIndexes = Array.from(strip?.offIndexes || []);
+    const twins = Array.isArray(strip?.twins) ? strip.twins.filter(Boolean) : [];
+    if (last && sameList(last.pts, pts, samePoint)
+      && sameList(last.offIndexes, offIndexes, Object.is)
+      && sameList(last.twins, twins, (a, b) => a.of === b.of && samePoint(a, b))) return piece;
+    last = {
+      pts: Array.from(pts, point => ({ x: point?.x, y: point?.y })),
+      offIndexes,
+      twins: twins.map(({ x, y, of }) => ({ x, y, of })),
+    };
+    piece = tilePiece(pts, { offIndexes, twins });
+    return piece;
+  };
+}
+
 /** The piece as the tiles need it, from its lights in wiring order. Null without places. */
 export function tilePiece(pts, { offIndexes = [], twins = [] } = {}) {
   const off = new Set(offIndexes);

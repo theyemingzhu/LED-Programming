@@ -3,13 +3,13 @@ import { normalizePatchBoard } from './patchBoard.js';
 
 // capabilities: what the card reports, so a project whose playlist spans
 // several arrangements is rebuilt the way it was sent (with zone sets).
-export function cardProjectConfig(project, capabilities = undefined) {
+function projectDeployment(project, capabilities, projectRevision) {
   try {
     const strips = project?.layout?.strips || [];
     return prepareCardDeployment({
       projectId: project?.id,
       projectName: project?.name,
-      projectRevision: 0,
+      projectRevision,
       strips,
       // The live install surface always normalizes the patch board before it
       // builds the runtime package. Matching must hash that same canonical
@@ -24,14 +24,20 @@ export function cardProjectConfig(project, capabilities = undefined) {
       groupings: project?.layout?.groupings || null,
       standaloneController: project?.devices?.standaloneController || {},
       ...(capabilities ? { cardCapabilities: capabilities } : {}),
-    }).config;
+    });
   } catch {
     return null;
   }
 }
 
+export function cardProjectConfig(project, capabilities = undefined) {
+  return projectDeployment(project, capabilities, 0)?.config ?? null;
+}
+
 export function cardProjectFingerprint(project, capabilities = undefined) {
-  return cardProjectConfig(project, capabilities)?.projectFingerprint || '';
+  // The revisioned package embeds the fingerprint of this exact baseline.
+  // A comparison needs only the first build, before adding that envelope.
+  return projectDeployment(project, capabilities)?.fingerprint || '';
 }
 
 // Every fingerprint a card could legitimately hold for this project: the one

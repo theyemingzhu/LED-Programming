@@ -1,10 +1,26 @@
-import { physicalStrips, shownTwins, twinRuns } from './stripTwins.js';
+import { physicalStrips, shownTwins, twinRuns, withTwinSegments } from './stripTwins.js';
 
 // About 30 pictures a second. Kept under two 60 Hz screen frames (33.3 ms), because their
 // spacing wobbles by a millisecond and a missed one makes the motion stutter.
 export const PREVIEW_FRAME_MS = 29;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function visiblePreviewStrips(strips, hidden) {
+  if (!hidden) return strips;
+  const visible = strips.filter(strip => !hidden[strip.id]);
+  return visible.length === strips.length ? strips : visible;
+}
+
+// Touching a mirrored strip answers for its source. Keep the drawing
+// positions unchanged so the same list can also size the preview.
+export function previewTouchSegments(segments, twins) {
+  if (!twins.length) return segments;
+  return withTwinSegments(segments, twins).map(segment => {
+    const twin = segments.includes(segment) ? null : twins.find(strip => segment.id.startsWith(`${strip.id}:`));
+    return twin ? { ...segment, pixels: segment.pixels.map(pixel => ({ ...pixel, stripId: twin.twinOf })) } : segment;
+  });
+}
 
 // `twins` are the places of the twin lights ({ x, y, of }): `of` is the light in
 // `pts` each one copies. They are only drawn, so nothing else here counts them.

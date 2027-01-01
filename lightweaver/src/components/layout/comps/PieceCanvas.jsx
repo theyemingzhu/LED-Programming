@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { parsedVb } from '../../../lib/layoutGeometry.js';
 
 // A small drawing of the piece: its backing (a circle when the piece is round,
@@ -34,17 +34,9 @@ const css = (node, name) => getComputedStyle(node).getPropertyValue(name).trim()
 
 export function PieceCanvas({ strips, frame, viewBox, round = false, ring = false, tight = false, className = '', testId, label }) {
   const ref = useRef(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return undefined;
-    const measure = () => setSize({ w: Math.round(node.clientWidth), h: Math.round(node.clientHeight) });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
+  const measured = useRef(null);
+  const latest = useRef(null);
+  const draw = useCallback(size => {
     const node = ref.current;
     if (!node || !(size.w > 0 && size.h > 0)) return;
     const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -86,6 +78,36 @@ export function PieceCanvas({ strips, frame, viewBox, round = false, ring = fals
         g.beginPath(); g.arc(x, y, dot, 0, Math.PI * 2); g.fill();
       });
     }
-  }, [strips, frame, viewBox, round, ring, tight, size]);
+  }, [strips, frame, viewBox, round, ring, tight]);
+  useLayoutEffect(() => { latest.current = draw; }, [draw]);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    // The observer supplies the first layout before paint. Drawing here avoids
+    // a forced page layout on mount and a second render for every thumbnail.
+    const observer = new ResizeObserver(([entry]) => {
+      if (ref.current !== node) return;
+      const { width, height } = entry.contentRect;
+      const border = entry.borderBoxSize?.[0];
+      // Preserve client dimensions for custom padding and borders.
+      const plain = border && border.inlineSize === width && border.blockSize === height;
+      const paint = latest.current;
+      measured.current = {
+        w: plain ? Math.round(width) : node.clientWidth,
+        h: plain ? Math.round(height) : node.clientHeight,
+        paintedBy: paint,
+      };
+      paint(measured.current);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const size = measured.current;
+    if (size && size.paintedBy !== draw) {
+      size.paintedBy = draw;
+      draw(size);
+    }
+  }, [draw]);
   return <canvas ref={ref} className={`cg-piece ${className}`} data-testid={testId} role="img" aria-label={label} style={{ width: '100%', height: '100%', display: 'block' }}/>;
 }

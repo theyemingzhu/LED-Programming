@@ -45,7 +45,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const set = usePlaceSet(place.id, artworks);
   const all = set.target === ALL_PIECES;
   const {
-    pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, controllerActions, runAvailable,
+    pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, controllerActions, runAvailable, pendingLook,
     find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack, lastChoice,
   } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session }),
     { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
@@ -203,7 +203,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
             <>
               <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
               <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
-                label={all ? undefined : `Looks of ${forWhom}`} onPick={send} />
+                label={all ? undefined : `Looks of ${forWhom}`} pendingLook={pendingLook} onPick={send} />
               <label className="wall-brightness">
                 <span>Brightness</span>
                 <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} disabled={sending}

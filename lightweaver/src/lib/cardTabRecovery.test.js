@@ -6,7 +6,7 @@ import { guardedResolutionRun, reconstructInstalledCardState } from './cardProje
 import { cardPartialOrigin } from './projectCopyLabel.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { createDefaultProject, migrateProject } from './projectModel.js';
-import { createProjectLibraryRecord } from './projectStorage.js';
+import { createProjectLibraryRecord, createRecentProjectReader, PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import { studioFingerprintForCard } from './cardCapabilityEvidence.js';
@@ -101,8 +101,13 @@ async function returnTrip(trial, { leaving = () => {}, away = () => {}, preferIn
     guardSwitchedEditor: (target, read) => lights.guardSwitchedEditor(target, read,
       id => id === status.cardId && control ? control : { state: 'free' }),
     useProject: () => ({ serializeProject: () => editor, readProjectLifecycle: () => lifecycle, projectLifecycle: lifecycle }),
-    useOptionalCloudLibrary: () => null, useCardActions: () => ({}), useCardTabs: () => null,
-    useMemo: fn => fn(), useRef: current => refs[cursor++] ??= { current }, useCallback: fn => fn, useEffect() {},
+    useOptionalCloudLibrary: () => trial.cloud || null, useCardActions: () => ({}), useCardTabs: () => null,
+    useMemo: (fn, deps) => {
+      const i = cursor++;
+      if (!refs[i] || deps.some((value, index) => value !== refs[i].deps[index])) refs[i] = { deps, value: fn() };
+      return refs[i].value;
+    },
+    useRef: current => refs[cursor++] ??= { current }, useCallback: fn => fn, useEffect() {},
     sortHomeItems: () => [], buildHomeItems: () => [], OPEN_PROBLEM: 'open failed',
     openOnCard: (card, run) => {
       live = card === another ? other : link;
@@ -144,6 +149,34 @@ function threeTrees(options) {
   records.unshift(createProjectLibraryRecord(draft));
   return trial;
 }
+
+test('a tab return rechecks the preloaded library through replacement and never lends the editor its immutable copy', async () => {
+  for (const change of ['none', 'account', 'removed', 'artwork', 'logout during save']) {
+    let current = true;
+    const trial = threeTrees({ change: () => { if (change === 'logout during save') current = false; } });
+    const storage = { getItem: key => key === PROJECT_LIBRARY_STORAGE_KEY ? JSON.stringify(trial.records) : null };
+    const read = createRecentProjectReader(() => current);
+    let reads = 0;
+    trial.cloud = { readRecentBrowserProjects: () => { reads++; return read({ storage }); } };
+    const original = read({ storage }).find(row => row.id === trial.records[1].id).project;
+    let fallback = false;
+    trial.actions.openLibraryProject = () => { fallback = true; return { ok: true }; };
+    const result = await returnTrip(trial, { away: () => {
+      if (change === 'account') trial.cloud = { readRecentBrowserProjects: () => read({ storage }) };
+      if (change === 'removed') trial.records.splice(1, 1);
+      if (change === 'artwork') trial.records[1].project.layout.svgText = '<svg/>';
+    } });
+    assert.ok(reads > 0, 'the tab must use the preloaded reader');
+    assert.equal(fallback, ['account', 'removed', 'artwork'].includes(change), change);
+    assert.equal(result.ok, change !== 'logout during save', change);
+    assert.equal(Boolean(trial.app.receipt), change === 'none', change);
+    if (change === 'none') {
+      assert.ok(reads >= 5, 'check the current bytes at each asynchronous boundary');
+      assert.notEqual(trial.app.opened.layout.strips, original.layout.strips);
+      assert.deepEqual(trial.app.opened.layout.strips, original.layout.strips);
+    }
+  }
+});
 
 test('a changed saved source cannot send the replacement draft on a previous editor grant', async t => {
   const trial = threeTrees();

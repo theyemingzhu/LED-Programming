@@ -30,6 +30,16 @@
         "kind": "branch",
         "branch": "codex/card-control-handoff"
       }
+    },
+    {
+      "id": "responsive-look-saves",
+      "what": "Show the first picture sooner, play a shared look with its clock, send solid colors compactly and save eligible looks without restarting.",
+      "why": "Requires the approved USB spare test for controller handoff, interrupted saves, accurate colors and rollback before a signed card update.",
+      "added": "2027-01-01",
+      "source": {
+        "kind": "branch",
+        "branch": "codex/fast-look-card"
+      }
     }
   ]
 }

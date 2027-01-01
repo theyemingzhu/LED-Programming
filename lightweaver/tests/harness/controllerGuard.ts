@@ -73,6 +73,11 @@ export class ControllerGuard {
     if (mutation) {
       const held = headers['x-lightweaver-controller'];
       const generation = headers['x-lightweaver-controller-generation'];
+      const accelerated = (path === '/api/stream/lease' && 'rgbBase64' in data)
+        || (path === '/api/stream/frame' && 'solidRgb' in data)
+        || (path === '/api/control' && 'patternId' in data && 'clockMs' in data)
+        || (path === '/api/config' && headers['x-lightweaver-live-look'] != null);
+      if (accelerated && (held == null || generation == null || this.job(board))) return refused('controller-held');
       if (held != null || generation != null) {
         if (headers['x-lightweaver-card-id'] !== board.cardId || headers['x-lightweaver-boot-id'] !== board.bootId)
           return refused('binding-changed');
@@ -88,7 +93,7 @@ export class ControllerGuard {
     }
 
     if (data.cardId !== board.cardId || data.bootId !== board.bootId
-        || data.expectedProjectHead !== (board.projectStore?.head || board.projectFingerprint || '')) {
+        || data.expectedProjectHead !== (board.projectStore?.head || (board.independentLayoutHead ? '' : board.projectFingerprint) || '')) {
       const result = refused('binding-changed');
       if (action === 'release' && data.cardId === board.cardId && data.bootId && data.bootId !== board.bootId) {
         this.retiredReleases.push({ cardId: board.cardId, oldBoot: String(data.bootId), newBoot: board.bootId, visit: this.visits.at(-1)! });
