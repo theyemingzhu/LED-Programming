@@ -478,9 +478,43 @@ export function boundControlRequest(piece, body) {
   return { url: request.url, init: { ...request.init, targetAddressSpace: 'local' } };
 }
 
+const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const uint32 = value => Number.isSafeInteger(value) && value >= 0 && value <= MAX_CLOCK_MS;
+const sameOutputs = (ids, actual) => Array.isArray(actual) && ids.length === actual.length
+  && ids.every((id, index) => id === actual[index]);
+const clockReady = status => status?.app === 'Lightweaver' && status.ok === true && status.knownGoodProject === true
+  && status.commandReady === true && status.outputReady === true && status.playbackReady === true
+  && status.capabilities?.lookWithClock === 1 && status.capabilities.sharedClock === 1
+  && !status.safeMode && !status.provisionalSetup && status.streaming === false && !status.playlist?.playing;
+
+// The reservation already checked card, boot, project binding and controller.
+// Only this press's fresh status can say which installed IDs can take a
+// clock in their first frame. A mixed group keeps the two original rounds.
+function clockedLook(piece, status, { action, plan }) {
+  const body = controlBody(piece, action);
+  const entry = plan.find(item => item.artworkId === piece.artworkId);
+  const ids = status.lookWithClockIds;
+  const outputs = Array.isArray(status.outputs) && status.outputs.map(output => output?.id);
+  if (action.kind !== 'look' || action.livePatternId || !body?.patternId || !uint32(entry?.clockMs)
+    || !piece.sharedClock || !piece.exact || piece.capabilities?.lookWithClock !== 1
+    || piece.looks.filter(look => nameKey(look.name) === nameKey(action.name) || look.id === body.patternId).length !== 1
+    || !clockReady(status)
+    || !piece.projectId || !hash(piece.projectFingerprint) || !hash(piece.projectHead)
+    || !Array.isArray(ids) || !ids.includes(body.patternId) || new Set(ids).size !== ids.length
+    || !outputs?.length || outputs.some(id => typeof id !== 'string' || !id) || new Set(outputs).size !== outputs.length) return null;
+  const command = { ...body, clockMs: entry.clockMs, projectFingerprint: piece.projectFingerprint, expectedHead: piece.projectHead };
+  // Build the immutable target and body here. A controller proof is always
+  // supplied and rechecked separately, immediately before dispatch.
+  const { host, artworkId, cardId } = piece;
+  return { outputs, body: command, request: boundControlRequest(piece, command),
+    current: () => piece.cardId === cardId && piece.host === host && piece.artworkId === artworkId
+      && piece.exact && piece.sharedClock && piece.capabilities?.lookWithClock === 1
+      && controlBody(piece, action)?.patternId === command.patternId };
+}
+
 // A write may have landed even if the reply was cut off. Never retry it here,
 // guess that it worked, or let a reply from another card confirm this one.
-export async function checkControlReply(response, piece, body, liveChoice) {
+export async function checkControlReply(response, piece, body, liveChoice, clock) {
   const reject = reason => { throw Object.assign(new Error(reason), { reason }); };
   let ack;
   try { ack = await response.json(); } catch { reject('unconfirmed'); }
@@ -499,6 +533,14 @@ export async function checkControlReply(response, piece, body, liveChoice) {
       || ack.confirmedLook.zone !== '' || ack.confirmedLook.syncZones !== true)) reject('unconfirmed');
     const ids = [ack.patternId, ack.appliedPatternId, ack.confirmedLook?.patternId];
     if (ids.some(id => id !== undefined && id !== body.patternId) || ack.blackout === true) reject('unconfirmed');
+    if (clock && (response.status !== 200 || response.redirected || refusal || ack.bootId !== piece.bootId
+      || ack.outputCalibrationActive !== false
+      || ack.patternId !== body.patternId || ack.clockMs !== body.clockMs || !uint32(ack.appliedAtUptimeMs)
+      || !uint32(ack.stateRevision) || !ack.stateRevision || ack.blackout !== false
+      || ack.projectFingerprint !== body.projectFingerprint || ack.projectHead !== body.expectedHead
+      || ack.affectedOutputScope !== 'all-active-outputs' || ack.affectedOutputCount !== clock.outputs.length
+      || !sameOutputs(clock.outputs, ack.affectedOutputs) || ack.confirmedLook?.patternId !== body.patternId
+      || ack.confirmedLook.zone !== '' || ack.confirmedLook.syncZones !== true)) reject('unconfirmed');
   }
   for (const key of ['clockMs', 'blackout']) {
     if (body[key] !== undefined && ack[key] !== undefined && ack[key] !== body[key]) reject('unconfirmed');
@@ -510,10 +552,10 @@ export async function checkControlReply(response, piece, body, liveChoice) {
 const readForControl = (fetchImpl, piece, timeoutMs) => readJson(fetchImpl,
   cardHostToUrl(piece.host) + '/api/status', { redirect: 'error', priority: 'high' }, timeoutMs);
 
-async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sent, onLateReceipt }) {
+async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sent, onLateReceipt, clock }) {
   let request;
-  if (piece.exact) {
-    request = boundControlRequest(piece, body);
+  if (clock || piece.exact) {
+    request = clock?.request || boundControlRequest(piece, body);
   } else {
     // A card that cannot check for itself: read who it is right now, and send
     // only if it is still the same card on the same boot.
@@ -534,11 +576,12 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   let end;
   try {
     const proof = reservation.verify(piece);
+    if (clock && (!proof || !clock.current())) throw Object.assign(new Error('The selection changed.'), { reason: 'selection-changed' });
     const init = withControllerHeaders(request.init, proof);
-    end = proof?.holdCommand?.({ groupClock: body.clockMs !== undefined });
+    end = proof?.holdCommand?.({ groupClock: body.clockMs !== undefined && !body.patternId });
     sent();
     const response = await fetchImpl(request.url, { ...init, priority: 'high', signal: controller.signal });
-    const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
+    const ack = await checkControlReply(response, piece, body, reservation.liveChoice, clock);
     if (!onLateReceipt || !reservation.lateReceiptAllowed?.(piece, body, ack)) reservation.verify(piece);
     return { ack, proof };
   } catch (error) {
@@ -552,6 +595,9 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
 
 export async function reservePlace(pieces, options = {}) {
   const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS, liveChoice } = options;
+  const proposal = options.linkedLook;
+  const clocks = proposal && pieces.length > 1 && proposal.plan.length === pieces.length && !liveChoice
+    && options.guardControllers && !options.allowPartial && !options.excluded && !options.rejoin ? new Map() : null;
   const reservation = await reservePlaceControls(pieces, {
     ...options,
     ...(liveChoice && {
@@ -570,6 +616,10 @@ export async function reservePlace(pieces, options = {}) {
       }
       // A missing field cannot establish that a previously reported stream ended.
       if ((liveChoice || piece.reportsStreaming) && status.streaming !== false) return 'unconfirmed';
+      if (clocks && !options.editorFollowing?.(piece.cardId)) {
+        const target = clockedLook(piece, status, proposal);
+        if (target) clocks.set(piece, target);
+      }
     },
     read: async piece => {
       const status = await readForControl(fetchImpl, piece, timeoutMs);
@@ -579,6 +629,17 @@ export async function reservePlace(pieces, options = {}) {
       return status;
     },
   });
+  if (clocks?.size === pieces.length && !reservation.stopped && !reservation.failures.size) {
+    const members = pieces.slice();
+    let unused = true;
+    reservation.takeClocks = (list, action) => {
+      const same = unused && action === proposal.action && list.length === members.length;
+      unused = false;
+      try {
+        return same && list.every((piece, i) => piece === members[i] && clocks.get(piece).current() && reservation.verify(piece)) && clocks;
+      } catch { return false; }
+    };
+  }
   return liveChoice ? { ...reservation, liveChoice } : reservation;
 }
 
@@ -601,15 +662,18 @@ export async function sendToAll(pieces, action, {
     selectingLook: piece => Boolean(controlBody(piece, action)?.patternId),
   });
   const sentAt = [];
+  const clocks = reservation.takeClocks?.(pieces, action);
   const accepted = new Set();
   const verified = new Set();
   const dispatch = () => Promise.allSettled(pieces.map(async piece => {
     const refusal = reservation.failures.get(piece.artworkId);
     if (refusal) return refusal;
     if (reservation.stopped) return { status: 'ready' };
+    if (clocks === false) return { status: 'failed', reason: 'selection-changed' };
     if (action?.livePatternId && reservation.liveChoice !== action) return { status: 'skipped' };
-    reservation.verify(piece);
-    const body = controlBody(piece, action);
+    if (!clocks) reservation.verify(piece);
+    const clock = clocks?.get(piece);
+    const body = clock?.body || controlBody(piece, action);
     if (!body) return { status: 'skipped' };
     const mark = (step, code) => {
       if (!actionId) return;
@@ -632,30 +696,34 @@ export async function sendToAll(pieces, action, {
     // Firmware 3500 reports the installed look's own ID in both fields,
     // even when its zones use distinct patterns. Older replies may lack
     // the stream contract entirely and retain their original checks.
-    const checkOutput = Boolean(piece.exact && body.patternId && (action?.livePatternId
+    const checkOutput = Boolean(piece.exact && body.patternId && (clock || action?.livePatternId
       || piece.reportsStreaming || piece.capabilities?.studioStreamPriority || piece.firmwareBuild >= 3500));
     const checkPlayback = async () => {
       try {
         const fresh = await readForControl(fetchImpl, piece, timeoutMs);
         const proof = receipt?.proof || reservation.verify(piece);
         if (action?.livePatternId && !sameLiveProject(piece, fresh, action)) return 'unknown';
-        return roomReadback(piece, body, fresh, proof, checkOutput);
+        const readback = roomReadback(piece, body, fresh, proof, checkOutput);
+        if (clock && readback === 'matches' && (!clockReady(fresh) || !clock.current()
+          || !Array.isArray(fresh.outputs) || !sameOutputs(clock.outputs, fresh.outputs.map(output => output?.id)))) return 'unknown';
+        return readback;
       } catch { return 'unknown'; }
     };
     const write = async () => {
       try {
-        receipt = await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
+        receipt = await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt, clock,
           sent: () => { sent = true; sentAt.push(now()); mark('sent'); } });
       } catch (error) {
         if (!sent || !reservation.live() || !['unconfirmed', 'timeout', undefined].includes(error.reason)) throw error;
         const readback = await checkPlayback();
         uncertain = { status: 'failed', reason: readback === 'stream-active' ? readback : error.reason || 'failed', readback };
-        mark(readback === 'matches' ? 'verified' : 'checking',
+        mark(!clock && readback === 'matches' ? 'verified' : 'checking',
           readback === 'matches' ? 'readback-match' : readback === 'different' ? 'readback-conflict' : 'unconfirmed');
         // Returning to the editor must not restart a preview over a new stream.
         if (readback === 'stream-active') throw Object.assign(new Error(readback), { reason: 'installed-look-uncertain' });
         if (readback !== 'matches') throw error;
         if (body.patternId) uncertain.reportedLookId = body.patternId;
+        if (clock) uncertain.reason = 'clock-unconfirmed';
       }
     };
     try {
@@ -674,7 +742,7 @@ export async function sendToAll(pieces, action, {
     if (uncertain) {
       // The editor must stay paused if the card now plays the intended
       // pattern, even though this is not an acknowledged command.
-      verified.add(piece.cardId);
+      if (!clock) verified.add(piece.cardId);
       return uncertain;
     }
     accepted.add(piece.cardId);
@@ -702,7 +770,7 @@ export async function sendToAll(pieces, action, {
   const summary = { discovered: reservation.discovered,
     available: held ? pieces.filter(piece => !reservation.failures.has(piece.artworkId)).length : reservation.available,
     accepted: accepted.size, verified: verified.size };
-  return { results, spreadMs, summary, stopped: reservation.stopped, reservation };
+  return { results, spreadMs, summary, stopped: reservation.stopped, reservation, ...(clocks && { combinedClock: true }) };
 }
 
 // Send to a single piece, with the same binding and clamp.
@@ -745,6 +813,7 @@ export function controlFailureSentence(result) {
   if (reason === 'binding-changed') return `The card or project for ${name} changed. Look again.`;
   if (reason === 'controller-changed' || reason === 'selection-changed') return `Control of ${name} changed. Look again.`;
   if (reason === 'duplicate-card') return `${name} shares a card with another piece. Check the links.`;
+  if (reason === 'clock-unconfirmed') return `${name} reports the look, but its timing was not confirmed.`;
   if (result.readback === 'matches') return `${name} now reports the requested change, but its reply was lost.`;
   if (reason === 'wifi-pending') return `${name} is still joining Wi-Fi.`;
   if (reason === 'unconfirmed') return `${name} did not confirm the change.`;

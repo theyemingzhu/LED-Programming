@@ -223,6 +223,86 @@ test('the quick switcher lists recent projects, opens one, and reaches Home and 
   await expect(page).toHaveURL(/home=recent/);
 });
 
+// Delay only the delivery of the remembered-file list. The projects, file
+// handle and browser click are real. No second click can follow a moving row.
+async function delayRecentFile(page: Page) {
+  await page.evaluate(async () => {
+    const { rememberProjectFile } = await import('/src/lib/projectFileHandles.js');
+    const { createDefaultProject } = await import('/src/lib/projectModel.js');
+    const file = await (await navigator.storage.getDirectory()).getFileHandle('newer.lw.json', { create: true });
+    const project = { ...createDefaultProject(), id: 'newer-file', name: 'Newer file' };
+    const writer = await file.createWritable();
+    await writer.write(JSON.stringify(project));
+    await writer.close();
+    await rememberProjectFile(file, { projectName: project.name, projectId: project.id, savedAt: Date.now() + 60_000 });
+    const original = IDBObjectStore.prototype.getAll;
+    const pending: IDBRequest[] = [];
+    IDBObjectStore.prototype.getAll = function (...args) {
+      const request = original.apply(this, args);
+      if (this.transaction.db.name === 'lw-project-files' && this.name === 'files') {
+        request.addEventListener('success', event => {
+          event.stopImmediatePropagation();
+          pending.push(request);
+        }, { once: true });
+      }
+      return request;
+    };
+    (window as any).finishRecentFiles = () => {
+      if (!pending.length) return false;
+      IDBObjectStore.prototype.getAll = original;
+      for (const request of pending) request.dispatchEvent(new Event('success'));
+      return true;
+    };
+  });
+}
+
+test('a late Recent file cannot take the project under the pointer', async ({ page }) => {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await seedBrowserProjects(page, ['One', 'Two']);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  const first = menu.getByRole('menuitem', { name: /^One/ });
+  await expect(first).toBeFocused();
+  const box = (await first.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await expect(menu.getByRole('menuitem', { name: /^Newer file/ })).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(page.locator('.crumb .proj')).toHaveText('One');
+  await trigger.click();
+  await expect(menu.getByRole('menuitem').first()).toContainText('Newer file');
+});
+
+test('a late Recent file preserves the arrow-key target and both menu actions', async ({ page }) => {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five']);
+  await delayRecentFile(page);
+  const trigger = page.getByTestId('topbar-project-switcher');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  const rows = menu.getByRole('menuitem');
+  await expect(rows.first()).toBeFocused();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(4)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => (window as any).finishRecentFiles())).toBe(true);
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(rows.nth(4)).toHaveText(/Five/);
+  await expect(rows.nth(4)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'All projects…' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Open file…' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows.first()).toContainText('Newer file');
+  await expect(rows).toHaveCount(7);
+});
+
 test('on a phone the quick switcher is a chevron beside the project name, and its menu fits the screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });

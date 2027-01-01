@@ -379,7 +379,12 @@ export function createTransportAuthority({
     const packedPreview = transport === CARD_TRANSPORTS.DIRECT && typeof newerFrame === 'function'
       && !Object.hasOwn(init, 'cache') && status?.cardId === immutableSnapshot.cardId && status?.bootId === immutableSnapshot.bootId
       && body?.cardId === immutableSnapshot.cardId && body?.bootId === immutableSnapshot.bootId
-      && body.start === 0 && body.lwPhysical === 1 && typeof body.rgbBase64 === 'string' && body.rgbBase64.length > 0;
+      && body.start === 0 && body.lwPhysical === 1
+      && (body.solidRgb === undefined
+        ? typeof body.rgbBase64 === 'string' && body.rgbBase64.length > 0
+        : typeof body.solidRgb === 'string' && /^[0-9A-F]{6}$/.test(body.solidRgb)
+          && Number.isSafeInteger(body.pixelCount) && body.pixelCount > 0 && body.pixelCount <= 640
+          && !Object.hasOwn(body, 'rgbBase64') && !Object.hasOwn(body, 'pixels') && !Object.hasOwn(body, 'seg'));
     if (body && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && typeof body !== 'string') {
       headers['Content-Type'] ||= 'application/json';
       body = JSON.stringify(body);

@@ -3683,7 +3683,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           zone: selectedTarget?.kind === 'section' ? selectedTarget.zoneId || selectedTarget.id : '',
           syncZones: selectedTarget?.kind !== 'section',
         });
-        if (!response.rebooting) {
+        // A live save already started the verified look. Replaying the editor
+        // selection here can replace a combined startup look with one section.
+        if (!response.rebooting && response.liveLookSaved !== true) {
           const zone = selectedTarget?.kind === 'section' ? selectedTarget.zoneId || selectedTarget.id : '';
           if (currentPatternCardAccess() === 'ready' && stillOurs()) {
             await pushLivePreviewToCard(

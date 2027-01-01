@@ -55,7 +55,16 @@ export function buildPatternPreviewSegments(options) {
 
 function sameValues(left, right) {
   if (!left || !right || Array.isArray(left) !== Array.isArray(right)) return false;
-  if (Array.isArray(left) && left.length !== right.length) return false;
+  if (Array.isArray(left)) {
+    // Playback slots and palettes are copied by index. Compare the actual
+    // entries without allocating two lists of property names for each strip.
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      const value = left[i];
+      if ((typeof value !== 'number' && typeof value !== 'string') || !Object.is(value, right[i])) return false;
+    }
+    return true;
+  }
   const keys = Object.keys(left);
   return keys.length === Object.keys(right).length && keys.every(key =>
     Object.hasOwn(right, key) && Object.is(left[key], right[key])
@@ -84,7 +93,8 @@ function projectSegments({
   paletteForPattern = () => PALETTE_DEFAULT,
 } = {}, previous = []) {
   const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry }) : null);
-  const stripsById = new Map(strips.map(strip => [strip.id, strip]));
+  const stripsById = strips.some(strip => strip.pathPlaybackFlipped === true)
+    ? new Map(strips.map(strip => [strip.id, strip])) : null;
   const pixelsByTargetId = new Map();
   const playbackOrderByTarget = new Map();
   // A side compiles to ONE continuous zone of several ranges, one per strip in
@@ -96,11 +106,13 @@ function projectSegments({
   // A continuous zone is one pattern run: its index and count span the zone.
   const continuousZoneIds = new Set();
   if (compiled?.ok) {
-    // The SVG already uses the flipped drawing coordinates.
-    const playbackIndices = previewPlaybackDirection ? playbackSourceIndices(compiled, { includePathFlip: false }) : null;
+    // Path flips are already in the SVG. Only a reversed physical run
+    // needs a playback permutation, even when the two flips cancel.
+    const playbackIndices = previewPlaybackDirection && compiled.runs?.some(run => run.reversed)
+      ? playbackSourceIndices(compiled, { includePathFlip: false }) : null;
     for (const zone of compiled.zones || []) {
       const pixels = [];
-      const indices = [];
+      const indices = playbackIndices && !zone.continuous ? [] : null;
       if (zone.continuous) continuousZoneIds.add(zone.id);
       for (const range of zone.ranges || []) {
         const start = Math.max(0, Math.trunc(Number(range.start) || 0));
@@ -109,12 +121,12 @@ function projectSegments({
           const pixel = compiled.pixels[start + index];
           if (pixel && !pixel.inactive) {
             pixels.push(pixel);
-            indices.push(start + index);
+            if (indices) indices.push(start + index);
           }
         }
       }
       if (pixels.length) pixelsByTargetId.set(zone.id, pixels);
-      if (playbackIndices && !zone.continuous && indices.some(index => playbackIndices[index] !== index)) {
+      if (indices && indices.some(index => playbackIndices[index] !== index)) {
         const offsets = new Map(indices.map((index, offset) => [index, offset]));
         playbackOrderByTarget.set(zone.id, indices.map((index, offset) => offsets.get(playbackIndices[index]) ?? offset));
       }
@@ -135,17 +147,16 @@ function projectSegments({
       const point = old[index];
       if (!point || point.index !== index || point.stripId !== pixel.stripId || point.sourceLed !== pixel.sourceLed
           || !Object.is(point.x, finite(pixel.x, 0)) || !Object.is(point.y, finite(pixel.y, 0))) return false;
-      const flip = flippedPatternCoordinates(stripsById.get(pixel.stripId), pixel.sourceLed, point);
+      const flip = stripsById && flippedPatternCoordinates(stripsById.get(pixel.stripId), pixel.sourceLed, point);
       return Object.is(point.patternX, flip?.patternX) && Object.is(point.patternY, flip?.patternY);
     })) return old;
     return pixels.map((pixel, index) => {
-      const strip = stripsById.get(pixel.stripId);
       const x = finite(pixel.x, 0);
       const y = finite(pixel.y, 0);
-      return {
-        x, y, index, sourceLed: pixel.sourceLed, stripId: pixel.stripId,
-        ...flippedPatternCoordinates(strip, pixel.sourceLed, { x, y }),
-      };
+      const point = { x, y, index, sourceLed: pixel.sourceLed, stripId: pixel.stripId };
+      const flip = stripsById && flippedPatternCoordinates(stripsById.get(pixel.stripId), pixel.sourceLed, point);
+      if (flip) Object.assign(point, flip);
+      return point;
     });
   }
   let index = 0;

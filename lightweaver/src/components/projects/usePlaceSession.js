@@ -72,6 +72,16 @@ export function displayedPieceAfter(piece, result, action) {
   return action && result?.status === 'changed' ? applied(piece, action) : piece;
 }
 
+// Only a whole, simultaneous press that already calls for a shared clock.
+// This is a proposal. Each card must still approve its own ID on this press.
+export function linkedLookClock(list, action, { wall, play, ripple, subset } = {}) {
+  if (ripple || subset || action.kind !== 'look' || action.livePatternId || list.length < 2
+    || !list.every(piece => piece.reachable && piece.exact && piece.sharedClock
+      && piece.capabilities?.lookWithClock === 1 && controlBody(piece, action)?.patternId)) return null;
+  const mode = wall ? play : 'same';
+  return { action, mode, plan: wallClockPlan(list, mode) };
+}
+
 export function usePlaceSession({
   place, artworks, cards = [], connected = null, fetchImpl, scenes = null,
   secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions,
@@ -391,12 +401,13 @@ export function usePlaceSession({
     setOutcome(null);
     const list = together(piecesRef.current);
     const actionId = beginGroupLook(action);
+    const linkedLook = linkedLookClock(list, action, { wall, play: wallPlayRef.current, ripple: ripplingRef.current, subset });
     const permissions = await prepare(list, piece => Boolean(controlBody(piece, action)),
       action.livePatternId ? null : available => sendAll(action, { wall, subset: available }), subset, actionId,
-      { liveChoice: action.livePatternId ? action : null, selectingLook: piece => Boolean(controlBody(piece, action)?.patternId) });
+      { linkedLook, liveChoice: action.livePatternId ? action : null, selectingLook: piece => Boolean(controlBody(piece, action)?.patternId) });
     if (!permissions) return;
     // Brightness is dragged, and Off should not travel, so both go out at once.
-    const { results, spreadMs, summary } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
+    const { results, spreadMs, summary, combinedClock } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
       ? await sendRipple(list, () => action, { startArtworkId: startRef.current, ...permissions })
       : await sendToAll(list, action, permissions);
     if (actionId) finishGroupLook(actionId, results, list, permissions.current());
@@ -406,7 +417,10 @@ export function usePlaceSession({
       available: permissions.reservation.available, accepted: changed.length,
       verified: changed.filter(item => action.kind === 'look' && list.find(p => p.artworkId === item.artworkId)?.exact).length } });
     apply(results, action);
-    const step = action.kind === 'look' && changed.length > 1 ? await inStep({ wall, changed: results, permissions }) : '';
+    // Never replay a missing clock receipt. A partial result can confirm
+    // individual looks but cannot establish the timing of the whole wall.
+    const step = combinedClock ? (changed.length === list.length ? wallSentence(results, linkedLook.mode) : '')
+      : action.kind === 'look' && changed.length > 1 ? await inStep({ wall, changed: results, permissions }) : '';
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     setSentence([sendSentence(results), step].filter(Boolean).join(' '), Math.round(spreadMs), false, permissions.reservation.controls);
     setSending(false);

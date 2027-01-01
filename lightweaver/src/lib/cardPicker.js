@@ -788,7 +788,7 @@ export function captureReinstalledSelection(joined) {
   });
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, inspectedUsb, reinstall, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, inspectedUsb, reinstall, liveSwitch, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
   if (reinstall && !reinstall.current()) return { ok: false, reason: 'connection-superseded' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
@@ -837,6 +837,10 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     : connect && expectedBootId
     ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission }, stationCurrent)
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
+  if (liveSwitch) {
+    await liveSwitch.stopped;
+    if (!liveSwitch.current()) return { ok: false, reason: 'connection-superseded' };
+  }
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };

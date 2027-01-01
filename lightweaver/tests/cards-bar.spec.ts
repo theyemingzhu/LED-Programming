@@ -10,6 +10,7 @@ import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjec
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { ControllerGuard } from './harness/controllerGuard';
 import { openCarryGroup } from './harness/carryGroup';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
@@ -51,7 +52,7 @@ async function studio(page: Page, baseURL: string, {
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
-  mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false,
+  mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false, guarded = false,
   localStudio = false,
   mandalaBackup = null as typeof mandala | null,
   patternsReady = null as Promise<void> | null,
@@ -82,6 +83,7 @@ async function studio(page: Page, baseURL: string, {
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   }).card;
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, sameSuffix ? 'lw-00000000ee68' : MANDALA_CARD) };
+  if (guarded) for (const card of Object.values(cards)) card.state.controllerGuard = new ControllerGuard();
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
   if (sharedProject) Object.assign(cards.tree.state, { projectFingerprint: cardProjectFingerprint(sharedProject), projectRevision: 5 });
@@ -1500,7 +1502,7 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-async function keeping(page: any, baseURL: string, linked = false, durablePair = false, { localStudio = false } = {}) {
+async function keeping(page: any, baseURL: string, linked = false, durablePair = false, { localStudio = false, realTiming = false, guarded = false } = {}) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
   const mandalaDocument = durablePair ? piece('Mandala', 36, 'ring') : mandala;
   if (durablePair) {
@@ -1510,7 +1512,7 @@ async function keeping(page: any, baseURL: string, linked = false, durablePair =
       { id: 'g1', name: 'By GPIO', layers: [{ id: 'p16', name: 'GPIO 16', children: [{ stripId: layout.strips[0].id }] }] },
     ] }, layout.strips), 'g1', { swatchId: 'ripple' });
   }
-  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair, localStudio });
+  const { cards, library } = await studio(page, baseURL!, { linked, installedTogether: linked, durablePair, mandalaDocument, trackWiring: durablePair, localStudio, realTiming, guarded });
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const edited = async (id: string) => {
@@ -2051,6 +2053,189 @@ test('two visits with the same edit number keep the last installed look online',
   await expect(page.getByTestId('section-pattern-all')).toHaveText('Plasma');
   expect(configWrites(sky)).toHaveLength(after);
   expect(configWrites(spirit)).toHaveLength(0);
+});
+
+test('the first exact preview arrives with the lease and the next picture continues from two', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(100_000);
+  const { cards, firstSave, change } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.tree;
+  card.state.streamLeaseFrame = true;
+  await firstSave(card);
+  const boot = card.state.bootId;
+  const baseline = [cards.mandala.frames.length, cards.mandala.httpLeaseLog.length, configWrites(cards.mandala).length];
+  const offset = card.requests.length;
+  const count = card.frames.length;
+  await change('ocean');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(count + 1);
+  const requests = card.requests.slice(offset);
+  const leases = requests.filter(r => r.method === 'POST' && r.path === '/api/stream/lease');
+  expect(leases).toHaveLength(1);
+  const first = card.httpLeaseLog.at(-1)!;
+  expect(first).toMatchObject({ sequence: 1, start: 0, lwPhysical: 1, cardId: TREE_CARD, bootId: boot, screen: 'layout' });
+  const packet = Buffer.from(String(first.rgbBase64), 'base64');
+  expect(packet.length).toBe(card.state.pixels * 3);
+  expect(packet.toString('hex')).toBe(card.frames[count].join(''));
+  expect(requests.find(r => r.method === 'POST' && r.path === '/api/stream/frame')?.body?.sequence).toBe(2);
+  expect(requests.filter(r => r.method === 'GET' && r.path === '/api/firmware-info')).toHaveLength(0);
+  expect(requests.filter(r => r.method === 'POST' && PROJECT_WRITES.includes(r.path))).toHaveLength(0);
+  expect(card.state.bootId).toBe(boot);
+  expect([cards.mandala.frames.length, cards.mandala.httpLeaseLog.length, configWrites(cards.mandala).length]).toEqual(baseline);
+});
+
+test('a guarded editor sends a solid fill between packed pictures on the same exact lease', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  test.setTimeout(120_000);
+  const { cards, firstSave, edited, change } = await keeping(page, baseURL!, true, true, { guarded: true });
+  const card = cards.mandala;
+  card.state.streamLeaseFrame = true;
+  card.state.streamSolidFrame = true;
+  await edited(MANDALA_CARD);
+  await firstSave(card);
+  expect(card.state.pixels).toBe(12);
+  const bootId = card.state.bootId;
+  const baseline = card.frames.length, start = card.requests.length, other = cards.tree.frames.length;
+  const exactStream = (request: Request, path: string) => request.method() === 'POST'
+    && request.url() === `http://${MANDALA_HOST}/api/exact/v1/stream/${path}`;
+  const opening = page.waitForResponse(r => exactStream(r.request(), 'lease'));
+  await change('ocean');
+  const lease = await (await opening).json();
+  expect(lease).toMatchObject({ ok: true, cardId: MANDALA_CARD, bootId, solidFrameVersion: 1,
+    acceptedPixels: 12, acceptedSequence: 1, nextSequence: 2 });
+
+  // One GPIO, one strip and a single solid layer produce identical calibrated
+  // bytes at every address. The first press still carries a complete image.
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await builder.getByTestId('builder-layer-remove-2').click();
+  await builder.getByTestId('builder-layer-remove-1').click();
+  const kind = builder.getByTestId('builder-kind-0');
+  const fill = page.waitForResponse(r => exactStream(r.request(), 'frame') && !!r.request().postDataJSON().solidRgb);
+  await kind.selectOption('solid');
+  const response = await fill;
+  const packet = response.request().postDataJSON();
+  expect(packet).toMatchObject({ cardId: MANDALA_CARD, bootId, leaseId: lease.leaseId,
+    start: 0, lwPhysical: 1, pixelCount: 12, solidRgb: expect.stringMatching(/^[0-9A-F]{6}$/) });
+  expect(packet.rgbBase64).toBeUndefined();
+  expect(packet.sequence).toBeGreaterThan(1);
+  expect(await response.json()).toMatchObject({ ok: true, solidFrame: true, cardId: MANDALA_CARD, bootId,
+    leaseId: lease.leaseId, acceptedPixels: 12, acceptedSequence: packet.sequence, nextSequence: packet.sequence + 1 });
+  expect(card.frames[baseline + packet.sequence - 1]).toEqual(Array(12).fill(packet.solidRgb.toLowerCase()));
+
+  const packed = page.waitForResponse(r => exactStream(r.request(), 'frame') && !!r.request().postDataJSON().rgbBase64);
+  await kind.selectOption('wave');
+  const next = await packed;
+  const body = next.request().postDataJSON();
+  expect(next.ok()).toBe(true);
+  expect(body.leaseId).toBe(lease.leaseId);
+  expect(body.sequence).toBeGreaterThan(packet.sequence);
+  expect(Buffer.from(body.rgbBase64, 'base64').toString('hex')).toBe(card.frames[baseline + body.sequence - 1].join(''));
+  const writes = card.requests.slice(start).filter(r => r.method === 'POST');
+  expect(writes.filter(r => r.path === '/api/stream/lease')).toHaveLength(1);
+  expect(writes.filter(r => PROJECT_WRITES.includes(r.path))).toHaveLength(0);
+  expect(cards.tree.frames).toHaveLength(other);
+});
+
+for (const section of [false, true]) test(section
+  ? 'a section keeps its combined look and a project rename takes one normal restart'
+  : 'a confirmed look edit saves twice on one boot with an exact fresh editable copy each time', async ({ page, baseURL }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const real = !section && process.env.LW_LIVE_LOOK_TIMING === 'real';
+  test.setTimeout(real ? 430_000 : 130_000);
+  const { cards, firstSave, quiet } = await keeping(page, baseURL!, true, true, { realTiming: real, guarded: true });
+  const card = cards.tree;
+  card.state.liveLookSave = true;
+  await firstSave(card);
+  card.setRestartSilence(real ? 14_000 : 1_400);
+  const boot = card.state.bootId;
+  const originalLed = structuredClone(card.state.installedLed);
+  const idle = () => [cards.mandala.state.bootId, cards.mandala.state.projectStore?.head,
+    cards.mandala.frames.length, configWrites(cards.mandala).length];
+  const expected = idle();
+  expect(originalLed?.outputs).toBeTruthy();
+  if (real) await page.evaluate(() => { delete (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__; });
+  else await quiet(2500);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const badge = page.getByTestId('installed-project-chip');
+  await expect(badge).toHaveText('On the card · Installed project', { timeout: 18_000 });
+  const target = section ? page.getByTestId(/^section-target-(?!all$)/).first() : page.getByTestId('section-target-all');
+  if (section) await target.click();
+  for (const pattern of ['ocean', 'plasma']) {
+    const rename = section && pattern === 'plasma';
+    const head = card.state.projectStore!.head;
+    const previous = card.state.projectFingerprint;
+    const offset = card.requests.length;
+    const frames = card.frames.length;
+    const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/exact/v1/config', { timeout: real ? 155_000 : 25_000 });
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    if (rename) {
+      expect(card.state.projectName).toBe(tree.name);
+      await page.getByTestId('project-name-edit').click();
+      const input = page.getByTestId('project-name-input');
+      await input.fill('Tree at dusk');
+      await input.press('Enter');
+      await expect(page.getByTestId('project-name-edit')).toHaveText('Tree at dusk');
+    }
+    await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill(pattern);
+    const selected = Date.now();
+    await page.getByTestId('pattern-tile-' + pattern).click();
+    await expect(badge).toHaveText('Save pending');
+    const receipt = await response;
+    const configAt = Date.now();
+    const body = receipt.request().postDataJSON();
+    expect(receipt.request().headers()).toMatchObject({
+      'x-lightweaver-expected-head': head, 'x-lightweaver-live-look': previous,
+      'x-lightweaver-card-id': TREE_CARD, 'x-lightweaver-boot-id': boot,
+    });
+    expect(await receipt.json()).toMatchObject(rename ? {
+      ok: true, requiresReboot: true, liveLookSaved: false, bootId: boot, cardId: TREE_CARD,
+    } : {
+      ok: true, requiresReboot: false, liveLookSaved: true, bootId: boot, cardId: TREE_CARD,
+      projectId: tree.id, projectRevision: body.projectRevision, projectFingerprint: body.projectFingerprint,
+      patternId: body.startupPatternId,
+    });
+    if (section) {
+      const startup = body.looks.find((look: any) => look.id === body.startupPatternId);
+      expect(startup.mode).toBe('combo');
+      expect(startup.zones).toHaveLength(tree.layout.strips.length);
+      expect(startup.zones.filter((zone: any) => zone.patternId === pattern)).toHaveLength(1);
+    }
+    await expect(badge).toHaveText('On the card · Installed project', { timeout: rename ? 50_000 : 20_000 });
+    await expect.poll(() => page.evaluate(() => {
+      const log = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}').recent || [];
+      const last = log.filter((e: any) => e.kind === 'save' && e.step === 'start').at(-1);
+      return last?.code === 'quiet-save' && log.some((e: any) => e.kind === 'save' && e.click === last.click &&
+        e.step === 'layout' && e.layoutResult === 'verified' && e.layoutStage === 'readback');
+    }), { timeout: 15_000 }).toBe(true);
+    const requests = card.requests.slice(offset);
+    const mutations = requests.filter(r => r.method === 'POST' && [...PROJECT_WRITES, '/api/reboot'].includes(r.path));
+    expect(mutations.map(r => r.path)).toEqual(rename
+      ? ['/api/config', '/api/reboot', '/api/projects/commit'] : ['/api/config', '/api/projects/commit']);
+    const afterConfig = requests.slice(requests.indexOf(mutations[0]) + 1);
+    expect(afterConfig.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(0);
+    if (rename) {
+      expect(mutations[1].exact).toEqual({ bootId: boot, cardId: TREE_CARD });
+      expect(card.state.bootId).not.toBe(boot);
+      expect(card.state.projectName).toBe('Tree at dusk');
+      expect(JSON.parse(card.state.projectStore!.text).project.name).toBe('Tree at dusk');
+    } else expect(card.state.bootId).toBe(boot);
+    const copy = mutations.at(-1)!;
+    expect(copy.exact).toEqual({ bootId: card.state.bootId, cardId: TREE_CARD });
+    expect(copy.body).toMatchObject({ projectId: tree.id, contentHash: card.state.projectStore!.head });
+    expect(card.state.projectStore!.head).not.toBe(head);
+    expect(card.state.projectFingerprint).not.toBe(previous);
+    expect(card.state.projectFingerprint).toBe(body.projectFingerprint);
+    expect(card.state.installedLed).toEqual(originalLed);
+    expect(card.state.currentId).toBe(body.startupPatternId);
+    expect(JSON.stringify(body)).toContain(pattern);
+    expect(card.frames.length > frames || requests.some(r => r.path === '/api/control' && r.body?.patternId === pattern)).toBe(true);
+    expect(idle()).toEqual(expected);
+    if (real) {
+      console.log('Look saved', pattern, { configReceiptMs: configAt - selected, confirmedByMs: Date.now() - selected });
+      expect(configAt - selected).toBeGreaterThanOrEqual(120_000);
+    }
+  }
 });
 
 if (process.env.LW_DURABLE_PAIR) test('two independent cards keep five quiet saves and reopen for All', async ({ page, baseURL }, info) => {

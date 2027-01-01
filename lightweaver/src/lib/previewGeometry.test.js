@@ -66,6 +66,49 @@ test('a repeated look still resolves the current bank, palette and mirrored side
   assert.equal(bind([other, target])[0].id, other.id);
 });
 
+test('straight runs visit each physical slot once and a later GPIO edit still moves and reverses the right pixels', () => {
+  const options = tree();
+  const { compiledWiring: wiring, strips, targets } = options;
+  const colors = ['#123456', '#abcdef'];
+  options.paletteForPattern = () => colors;
+  const bind = preparePatternPreviewSegments(options);
+  let visits = 0;
+  const slots = wiring.pixels;
+  wiring.pixels = new Proxy(slots, { get(list, key) {
+    if (typeof key === 'string' && /^\d+$/.test(key)) visits++;
+    return list[key];
+  } });
+  wiring.runs = [{ start: 47, count: 46, gpio: 15, reversed: false }];
+  const first = bind(targets);
+  visits = 0;
+  targets[6].look.speed = 1.75;
+  const edited = bind(targets);
+  assert.equal(visits, 553);
+  assert.equal(edited[6].speed, 1.75);
+  assert.equal(edited.filter((row, i) => row !== first[i]).length, 1);
+
+  // A moved output can occupy a different span of the same pixel buffer.
+  slots.splice(47, 92, ...strips[2].pixels, ...strips[1].pixels);
+  Object.assign(wiring.runs[0], { gpio: 18, reversed: true, playbackReversed: false });
+  strips[2].pathPlaybackFlipped = true;
+  colors[0] = '#ffffff';
+  const moved = bind(targets);
+  assert.equal(moved[1].pixels[0].stripId, strips[2].id);
+  assert.equal(moved[1].pixels[0].patternY, 135);
+  assert.equal(moved[1].playbackOrder[0], 45);
+  assert.equal(moved[1].palette[0], '#ffffff');
+  assert.equal(edited[1].palette[0], '#123456');
+  assert.deepEqual(moved, buildPatternPreviewSegments(options));
+  wiring.runs[0].reversed = false;
+  strips[2].pathPlaybackFlipped = false;
+  slots[48].inactive = true;
+  const restored = bind(targets);
+  assert.equal(restored[1].pixels.length, 45);
+  assert.equal(restored[1].playbackOrder, undefined);
+  assert.equal(restored[1].pixels[0].patternY, undefined);
+  assert.deepEqual(restored, buildPatternPreviewSegments(options));
+});
+
 test('prepared geometry avoids repeated deep copies while every clock tick still makes a fresh isolated sample', async t => {
   const segments = buildPatternPreviewSegments(tree(2));
   const strips = normalizeProjectRenderStrips(segments);

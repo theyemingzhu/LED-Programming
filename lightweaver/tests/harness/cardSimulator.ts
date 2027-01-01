@@ -229,6 +229,12 @@ export type CardSimulator = {
     installedZones: Record<string, unknown>[] | null;
     installedLooks: Record<string, unknown>[] | null;
     installedStartupPatternId: string | null;
+    /** Opt in only for same-installation tests. Old cards still restart on every save. */
+    liveLookSave?: boolean;
+    streamLeaseFrame?: boolean;
+    streamSolidFrame?: boolean;
+    lookWithClockIds?: string[];
+    installedLed?: Record<string, any>;
     /** True from activate until confirm/rollback/expiry — the probation window. */
     wiringTestActive: boolean;
     wiringProbationRemainingMs: number;
@@ -597,6 +603,11 @@ function statusBody(state: CardSimulator['state']) {
     productionJobId: '',
     productionJobDigest: '',
     capabilities: {
+      ...(state.liveLookSave && { liveLookSave: 1 }),
+      ...(state.streamLeaseFrame && {
+        streamLeaseFrame: { version: 1, maxRgbBase64Pixels: 640 }, physicalFrameOrder: { version: 1 },
+        ...(state.streamSolidFrame && { streamSolidFrame: { version: 1, maxPixels: 640 } }),
+      }),
       ...(state.controllerGuard && { controllerLease: 1 }),
       kaleidoscopeReflectionPoints: 1,
       // Opt-in (state.symmetrySides), like firmwareUpdateReady below: the real
@@ -620,6 +631,7 @@ function statusBody(state: CardSimulator['state']) {
       ...((state as { supportsWarmFade?: boolean }).supportsWarmFade ? { warmFade: 1 } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
+      ...(state.sharedClock && state.lookWithClockIds && { lookWithClock: 1 }),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.studioStreamPriority): firmware 1.5.0 stream rules. A lease may name
       // windowId and screen, and status says who holds the lights.
@@ -721,6 +733,13 @@ function statusBody(state: CardSimulator['state']) {
       calibration: { red: 1, green: 1, blue: 1 },
       // Opt-in (state.brightnessLimit): the ceiling the card reports for brightness, 0 to 1.
       ...((state as { brightnessLimit?: number }).brightnessLimit !== undefined ? { brightnessLimit: (state as { brightnessLimit?: number }).brightnessLimit } : {}),
+      ...(state.liveLookSave && state.installedLed ? {
+        colorOrder: state.installedLed.colorOrder || 'GRB',
+        outputGammaEnabled: state.installedLed.outputGammaEnabled === true,
+        outputGammaValue: state.installedLed.outputGammaValue ?? 2.2,
+        calibration: state.installedLed.calibration ?? { red: 1, green: 1, blue: 1 },
+        brightnessLimit: state.installedLed.brightnessLimit,
+      } : {}),
       maxMilliamps: reportedMaxMilliamps(state),
       estimatedFullWhiteMilliamps: state.pixels * 60,
       limitedFullWhiteMilliamps: Math.min(state.pixels * 60, reportedMaxMilliamps(state)),
@@ -761,6 +780,7 @@ function statusBody(state: CardSimulator['state']) {
       artnetListenerReady: true, lastBindingAttemptMs: 0, configured: true,
     },
     streaming: false,
+    ...(state.sharedClock && state.lookWithClockIds && { lookWithClockIds: state.lookWithClockIds }),
     frameSource: 'internal',
     maxMilliamps: reportedMaxMilliamps(state),
     maxMilliampsSource: (state as { maxMilliampsSource?: string }).maxMilliampsSource || 'default',
@@ -978,6 +998,11 @@ export function createCardSimulator(
     installedZones: null as Record<string, unknown>[] | null,
     installedLooks: null as Record<string, unknown>[] | null,
     installedStartupPatternId: null as string | null,
+    liveLookSave: false,
+    streamLeaseFrame: false,
+    streamSolidFrame: false,
+    lookWithClockIds: undefined as string[] | undefined,
+    installedLed: undefined as Record<string, any> | undefined,
     // Per-zone brightness/speed/colour/breathe/drift, keyed by zone id — see
     // `zoneControlsFor`. Starts empty; a zone reads its defaults the first
     // time it is asked for, and `/api/control` mutates real entries here so
@@ -1063,7 +1088,9 @@ export function createCardSimulator(
   // LightweaverHttpFrameStream.h renews this lease on each accepted frame.
   // A page reload does not release it. A card restart does.
   const httpLeaseMs = 6000;
-  let httpLease: { id: string; windowId: string; screen: string; boot: string; until: number } | null = null;
+  let httpLease: { id: string; windowId: string; screen: string; boot: string; until: number;
+    solid?: { session: string; generation: number; host: string; origin: string; physical: boolean };
+  } | null = null;
   let httpLeaseCount = 0;
   let nextPackedSequence = 1;
   let httpStreaming = false;
@@ -1361,6 +1388,7 @@ export function createCardSimulator(
     const nextPixels = Number(led.pixels ?? state.pixels);
     const outputs = configOutputs(led.outputs);
     const nextPin = Number(outputs[0]?.pin ?? state.pin);
+    if (state.liveLookSave) state.installedLed = structuredClone(led);
     const wasBlank = !hasProject(state) && !(state.pixels > 0);
     const piece = (payload.piece || {}) as Record<string, unknown>;
     state.pixels = nextPixels;
@@ -1557,7 +1585,8 @@ export function createCardSimulator(
   }
 
   // Direct requests and the bridge relay share this card state.
-  function respond(method: string, path: string, body: unknown): { body: unknown; status: number } {
+  let lastGrant: { session: string; generation: string; boot: string; head: string; expires: number } | undefined;
+  function respond(method: string, path: string, body: unknown, headers: Record<string, string> = {}, host = ''): { body: unknown; status: number } {
     expireHttpStream();
     const ok = (value: unknown) => ({ body: value, status: 200 });
     const payload = (body || {}) as Record<string, unknown>;
@@ -1571,6 +1600,10 @@ export function createCardSimulator(
       case '/api/owner/capability':
         // Firmware 1.2.6+ grants this with no touch; an older card wants a press first.
         if (!state.ownerNoTouch) return { body: { ok: false, error: 'touch a card control to pair' }, status: 403 };
+        if (state.liveLookSave || state.streamLeaseFrame) lastGrant = {
+          session: String(payload.ownerSessionId || ''), generation: String(payload.operationGeneration || ''),
+          boot: state.bootId, head: String(payload.expectedProjectHead || ''), expires: Date.now() + 60_000,
+        };
         return ok({ ok: true, capability: 'practice-owner-capability', cardId: state.cardId, bootId: state.bootId, expiresInMs: 60000, projectHead: payload.expectedProjectHead || '' });
       // Recorded media upload (LightweaverMedia.cpp): a batch reserves the
       // files, each is sent in 2048-byte chunks, committed, then read back.
@@ -1616,9 +1649,21 @@ export function createCardSimulator(
         if (envelope.contentHash !== staged.contentHash || sha256Canonical(envelope) !== payload.transferHash) {
           return { body: { ok: false, error: 'project hash mismatch' }, status: 409 };
         }
+        const advanced = (state.liveLookSave || state.streamLeaseFrame) && lastGrant && lastGrant.head === staged.expectedHead
+          && lastGrant.boot === state.bootId && lastGrant.expires > Date.now()
+          && headers['x-lightweaver-card-id'] === state.cardId && headers['x-lightweaver-boot-id'] === state.bootId
+          && headers['x-lightweaver-owner-session'] === lastGrant.session
+          && headers['x-lightweaver-operation-generation'] === lastGrant.generation
+          && headers['x-lightweaver-capability'] === 'practice-owner-capability'
+          && headers['x-lightweaver-expected-head'] === lastGrant.head
+          && payload.cardId === state.cardId && payload.bootId === state.bootId
+          && payload.capability === headers['x-lightweaver-capability']
+          && payload.ownerSessionId === lastGrant.session && String(payload.operationGeneration) === lastGrant.generation
+          && payload.expectedHead === lastGrant.head;
+        if (lastGrant && advanced) lastGrant.head = envelope.contentHash;
         state.projectStore = { projectId: staged.projectId, head: envelope.contentHash, text };
         state.stateRevision += 1;
-        return ok({ ok: true, head: envelope.contentHash, capabilityHeadAdvanced: true });
+        return ok({ ok: true, head: envelope.contentHash, capabilityHeadAdvanced: !(state.liveLookSave || state.streamLeaseFrame) || !!advanced });
       }
       case '/api/projects/delete':
         if (!state.projectStore || state.projectStore.projectId !== String(payload.projectId)) return { body: { ok: false, error: 'project not found' }, status: 404 };
@@ -1629,17 +1674,80 @@ export function createCardSimulator(
       // stream is left alone. windowId and screen are kept only on a card with studioStreamPriority.
       case '/api/stream/lease': {
         const priority = Boolean((state as { studioStreamPriority?: boolean }).studioStreamPriority);
+        const opening = 'rgbBase64' in payload;
+        const solid = state.streamLeaseFrame && state.streamSolidFrame;
+        if ('solidRgb' in payload || 'pixelCount' in payload) {
+          return { body: { ok: false, error: 'a first picture must use packed RGB' }, status: 400 };
+        }
+        const colors = opening && typeof payload.rgbBase64 === 'string' ? Buffer.from(payload.rgbBase64, 'base64') : null;
+        if (opening) {
+          // An idle lease and a full picture must be admitted together, before either takes effect.
+          if (!state.streamLeaseFrame || !priority || httpLease || previewIsLive()
+            || (solid && (!state.controllerGuard || Object.keys(payload).length !== 13 || payload.host !== host
+              || !Number.isSafeInteger(payload.operationGeneration) || Number(payload.operationGeneration) < 1
+              || Number(payload.operationGeneration) > 0xffffffff))
+            || !colors?.length || colors.length !== state.pixels * 3 || state.pixels > 640
+            || colors.toString('base64') !== payload.rgbBase64 || payload.start !== 0 || payload.lwPhysical !== 1
+            || payload.sequence !== 1 || 'pixels' in payload || 'leaseId' in payload
+            || !payload.windowId || !['pattern', 'layout'].includes(String(payload.screen))
+            || payload.cardId !== state.cardId || payload.bootId !== state.bootId
+            || headers['x-lightweaver-card-id'] !== state.cardId || headers['x-lightweaver-boot-id'] !== state.bootId
+            || !lastGrant?.session || lastGrant.boot !== state.bootId || lastGrant.expires <= Date.now()
+            || payload.ownerSessionId !== lastGrant.session || String(payload.operationGeneration) !== lastGrant.generation
+            || payload.expectedHead !== lastGrant.head || lastGrant.head !== (state.projectStore?.head || '')
+            || payload.capability !== 'practice-owner-capability') {
+            return { body: { ok: false, error: 'first picture refused' }, status: 409 };
+          }
+        }
         const lease = { id: `lease-${++httpLeaseCount}`, windowId: priority ? String(payload.windowId || '') : '', screen: priority ? String(payload.screen || '') : '' };
         if (httpLease && httpLease.windowId !== lease.windowId) httpStreaming = false;
-        httpLease = { ...lease, boot: state.bootId, until: Date.now() + httpLeaseMs };
+        httpLease = { ...lease, boot: state.bootId, until: Date.now() + httpLeaseMs,
+          ...(solid && { solid: { session: String(payload.ownerSessionId || ''), generation: Number(payload.operationGeneration),
+            host, origin: headers.origin || '', physical: opening } }) };
+        const support = solid ? { solidFrameVersion: 1 } : {};
         httpLeaseLog.push({ ...payload, capability: undefined });
+        if (colors) {
+          frames.push(colors.toString('hex').match(/.{6}/g)!);
+          lastFrameHost = CARD_HOSTS[0];
+          httpStreaming = true;
+          nextPackedSequence = 2;
+          return ok({ ok: true, leaseId: lease.id, cardId: state.cardId, bootId: state.bootId,
+            expiresInMs: httpLeaseMs, nextSequence: 2, acceptedSequence: 1, acceptedPixels: state.pixels,
+            maxRgbBase64Pixels: 640, ...support });
+        }
         nextPackedSequence = 1;
-        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1,
-          ...(options.packedHttpFrames ? { maxRgbBase64Pixels: 640 } : {}) });
+        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1, ...support,
+          ...((options.packedHttpFrames || state.streamLeaseFrame) ? { maxRgbBase64Pixels: 640 } : {}) });
       }
       case '/api/stream/frame': {
         if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return refusedLease();
-        if (options.packedHttpFrames) {
+        // LightweaverHttpFrameStream.cpp prepareSolidFrame. A malformed or
+        // stale fill must neither draw nor consume the next sequence.
+        if ('solidRgb' in payload || 'pixelCount' in payload) {
+          const binding = httpLease.solid;
+          if (!state.controllerGuard || !binding?.physical || !httpStreaming || !httpLease.windowId || !httpLease.screen
+            || payload.leaseId !== httpLease.id || payload.cardId !== state.cardId || payload.bootId !== state.bootId
+            || payload.host !== host || host !== binding.host || (headers.origin || '') !== binding.origin
+            || payload.ownerSessionId !== binding.session || payload.operationGeneration !== binding.generation
+            || payload.expectedHead !== (state.projectStore?.head || '') || state.commandReady === false) return refusedLease();
+          if (payload.sequence !== nextPackedSequence) return { body: { ok: false, error: 'sequence is not nextSequence' }, status: 409 };
+          if (Object.keys(payload).length !== 13 || nextPackedSequence < 2 || nextPackedSequence >= 0xffffffff
+            || payload.start !== 0 || payload.lwPhysical !== 1 || payload.pixelCount !== state.pixels
+            || state.pixels < 1 || state.pixels > 640 || typeof payload.solidRgb !== 'string' || !/^[0-9A-F]{6}$/.test(payload.solidRgb)) {
+            return { body: { ok: false, error: 'invalid solid frame envelope' }, status: 400 };
+          }
+          if (!lastGrant?.session || lastGrant.expires <= Date.now() || lastGrant.boot !== state.bootId
+            || lastGrant.session !== binding.session || lastGrant.generation !== String(binding.generation)
+            || lastGrant.head !== payload.expectedHead || payload.capability !== 'practice-owner-capability') {
+            return { body: { ok: false, error: 'owner capability rejected for solid frame' }, status: 403 };
+          }
+          frames.push(Array(state.pixels).fill(payload.solidRgb.toLowerCase()));
+          lastFrameHost = host;
+          httpLease.until = Date.now() + httpLeaseMs;
+          return ok({ ok: true, solidFrame: true, cardId: state.cardId, bootId: state.bootId, leaseId: httpLease.id,
+            acceptedSequence: payload.sequence, nextSequence: ++nextPackedSequence, acceptedPixels: state.pixels, expiresInMs: httpLeaseMs });
+        }
+        if (options.packedHttpFrames || state.streamLeaseFrame) {
           if (payload.sequence !== nextPackedSequence) return { body: { ok: false, error: 'sequence is not nextSequence' }, status: 409 };
           const text = String(payload.rgbBase64 || '');
           const bytes = Buffer.from(text, 'base64');
@@ -1647,6 +1755,7 @@ export function createCardSimulator(
             return { body: { ok: false, error: 'invalid packed frame' }, status: 400 };
           }
           nextPackedSequence++;
+          if (httpLease.solid) httpLease.solid.physical = payload.lwPhysical === 1;
           frames.push(bytes.toString('hex').match(/.{6}/g)!);
           lastFrameHost = CARD_HOSTS[0];
         } else if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
@@ -1797,6 +1906,26 @@ export function createCardSimulator(
           // does not know the field and refuses a control that changes nothing.
           if (!state.sharedClock) {
             return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          }
+          if (state.lookWithClockIds && 'patternId' in payload) {
+            const value = payload.clockMs;
+            const head = state.projectStore?.head || (state.independentLayoutHead ? '' : state.projectFingerprint);
+            const outputs = reportedOutputs(state).map(output => output.id);
+            const allowed = ['patternId', 'syncZones', 'clockMs', 'expectedHead', 'projectFingerprint'];
+            if (Object.keys(payload).some(key => !allowed.includes(key)) || !outputs.length || previewIsLive()
+              || headers['x-lightweaver-card-id'] !== state.cardId || headers['x-lightweaver-boot-id'] !== state.bootId
+              || payload.syncZones !== true || state.playlistPlaying || !head || payload.expectedHead !== head
+              || payload.projectFingerprint !== state.projectFingerprint || typeof payload.patternId !== 'string'
+              || !state.lookWithClockIds.includes(payload.patternId) || !state.patterns.some(p => p.id === payload.patternId)
+              || typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+              return { body: { ok: false, error: 'clocked look not available' }, status: 409 };
+            }
+            applyControl(payload);
+            (state as { sharedClockMs?: number }).sharedClockMs = value;
+            return ok({ ...controlAcknowledgement(state, payload), appliedPatternId: state.currentId, bootId: state.bootId,
+              clockMs: value, appliedAtUptimeMs: statusBody(state).uptimeMs, projectHead: head,
+              projectFingerprint: state.projectFingerprint, outputCalibrationActive: false, blackout: false,
+              affectedOutputs: outputs, affectedOutputCount: outputs.length });
           }
           const keysOk = Object.keys(payload).every(key => key === 'clockMs' || key === 'expectedCardId');
           const value = payload.clockMs;
@@ -2107,7 +2236,40 @@ export function createCardSimulator(
           };
         }
 
+        // This fixture exercises Studio negotiation and readback. The native test
+        // separately owns full comparison of the two serialized installations.
+        const live = state.liveLookSave && 'x-lightweaver-live-look' in headers;
+        if (live) {
+          if (!lastGrant?.session || lastGrant.expires <= Date.now() || lastGrant.boot !== state.bootId
+              || headers['x-lightweaver-card-id'] !== state.cardId || headers['x-lightweaver-boot-id'] !== state.bootId
+              || headers['x-lightweaver-capability'] !== 'practice-owner-capability'
+              || headers['x-lightweaver-owner-session'] !== lastGrant.session
+              || headers['x-lightweaver-operation-generation'] !== lastGrant.generation
+              || !lastGrant.head || lastGrant.head !== state.projectStore?.head
+              || headers['x-lightweaver-expected-head'] !== lastGrant.head
+              || headers['x-lightweaver-live-look'] !== state.projectFingerprint
+              || !payload.projectFingerprint || payload.projectFingerprint === state.projectFingerprint
+              || (payload.piece as { id?: string })?.id !== state.projectId
+              || pixelCountChanged || !state.installedLed
+              || JSON.stringify(led) !== JSON.stringify(state.installedLed)) {
+            return { body: { ok: false, error: 'installation changed' }, status: 409 };
+          }
+        }
+        // A piece rename changes persisted installation metadata. Even with
+        // a valid live request the firmware uses its normal install for it.
+        const name = (payload.piece as { name?: string })?.name;
+        const renamed = live && typeof name === 'string' && name !== state.projectName;
         applyConfigProjectFields(payload);
+        if (renamed) {
+          scheduleSaveRestart();
+          return ok({ ok: true, requiresReboot: true, liveLookSaved: false, cardId: state.cardId, bootId: state.bootId });
+        }
+        if (live) {
+          applyPlaylistPatternById(state.installedStartupPatternId || '');
+          return ok({ ok: true, requiresReboot: false, liveLookSaved: true, cardId: state.cardId,
+            bootId: state.bootId, stateRevision: ++state.stateRevision, projectId: state.projectId,
+            projectRevision: state.projectRevision, projectFingerprint: state.projectFingerprint, patternId: state.currentId });
+        }
 
         if (restartAfterSaveMs) {
           // The real card's rule: every accepted save restarts the card.
@@ -2287,12 +2449,12 @@ export function createCardSimulator(
       return route.fulfill({ status: 200, contentType: 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' }, body: frame });
     }
     const answer = state.controllerGuard && method === 'POST' && path !== '/api/media/read'
-      ? state.controllerGuard.handle(state, path, body, request.headers(), () => respond(method, path, body), () => {
+      ? state.controllerGuard.handle(state, path, body, request.headers(), () => respond(method, path, body, request.headers(), new URL(request.url()).host), () => {
         httpLease = null;
         httpStreaming = false;
         socketFrame = null;
       })
-      : respond(method, path, body);
+      : respond(method, path, body, request.headers());
 
     // The write already landed above — respond() mutated state — but the
     // reply the owner would use to know that is withheld, modelling exactly

@@ -1,4 +1,6 @@
-import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation, getActiveCardTransportAuthority } from './cardTransport.js';
+import { getCardLinkState } from './cardLink.js';
+import { captureLiveLookSave, sameLiveLookHardware } from './cardLiveLookSave.js';
 // Client for pushing a runtime config from the designer to a live Lightweaver
 // card. Mirrors the firmware's /api/config POST endpoint.
 //
@@ -328,12 +330,20 @@ export const CARD_BUSY_RETRY_MS = 1500;
 // Card identity alone cannot rule out a newer revision of the same piece.
 function requireSaveInstallation(options, evidence) {
   if (!options.canApply || (evidence && options.canApply(evidence))) return;
+  changedInstallation();
+}
+
+function changedInstallation() {
   const error = new CardPushError('project-changed', 'Studio could not confirm the same version on the card. Check the card before saving again.');
   error.delivery = 'not-sent';
   throw error;
 }
 
-async function postConfigToHost(host, runtimePackage, options = {}, evidence) {
+async function postConfigToHost(host, runtimePackage, options = {}, evidence, live) {
+  if (live) {
+    requireSaveInstallation(options, evidence);
+    return postConfigToHostOnce(host, runtimePackage, options, live, evidence);
+  }
   const busyWaitMs = Number.isFinite(options.busyWaitMs) ? options.busyWaitMs : CARD_BUSY_WAIT_MS;
   const busyRetryMs = Number.isFinite(options.busyRetryMs) ? options.busyRetryMs : CARD_BUSY_RETRY_MS;
   const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -349,19 +359,39 @@ async function postConfigToHost(host, runtimePackage, options = {}, evidence) {
   }
 }
 
-async function postConfigToHostOnce(host, runtimePackage, options = {}) {
+async function postConfigToHostOnce(host, runtimePackage, options = {}, live, evidence) {
   const url = `${cardHostToUrl(host)}/api/config`;
   const body = options.preparedPayload?.json || cardStorageJson(runtimePackage);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), options.timeoutMs || 6000);
+  let sent = false;
+  let receipt;
   try {
     const fetchImpl = options.fetchImpl || globalThis.fetch;
+    // Controller admission may have awaited a browser lock. Recheck the
+    // original grant and edit at the actual config dispatch as well.
+    const send = live ? async (address, init) => {
+      if (new URL(address).pathname !== '/api/exact/v1/config') return fetchImpl(address, init);
+      requireSaveInstallation(options, evidence);
+      if (!live.current() || options.lookEdit?.isCurrent?.() === false) changedInstallation();
+      sent = true;
+      const response = await fetchImpl(address, init);
+      if (response.ok) {
+        // The transport also observes successful config replies. Validate
+        // the negotiation before it can record an accepted installation.
+        const reply = await response.clone().json();
+        if (!live.current() || response.status !== 200 || response.redirected
+          || (!live.saved(reply) && !live.reboot(reply))) throw new Error('Unconfirmed config response.');
+        receipt = reply;
+      }
+      return response;
+    } : fetchImpl;
     const r = await fetchCardMutation(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...live?.headers() },
       body,
       signal: ctrl.signal,
-    }, fetchImpl, options.writeBinding);
+    }, send, options.writeBinding);
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       const refused = r.status >= 400 && r.status < 500 && r.status !== 423;
@@ -373,7 +403,10 @@ async function postConfigToHostOnce(host, runtimePackage, options = {}) {
       if (r.status >= 400 && r.status < 500) error.delivery = 'rejected';
       throw error;
     }
-    const json = await r.json().catch(() => ({ ok: true }));
+    // Only the validated receipt above can authorize either outcome.
+    if (live && (!receipt || !live.current())) throw new Error('Unconfirmed config response.');
+    const json = live ? receipt : await r.json().catch(() => ({ ok: true }));
+    if (live && json.liveLookSaved) return json;
     const shouldReboot = json?.state !== 'staged' && (options.reboot === true ||
       json?.requiresReboot === true ||
       (options.reboot === 'if-needed' && await cardNeedsConfigReboot(host, runtimePackage, options)));
@@ -387,6 +420,16 @@ async function postConfigToHostOnce(host, runtimePackage, options = {}) {
       return { ...json, rebooting: true, rebootRequest };
     }
     return json;
+  } catch (error) {
+    if (!live || !sent || error?.delivery === 'rejected') throw error;
+    // A lost reply can follow a completed save. One observation is useful
+    // to the owner, but cannot replace the missing receipt or permit replay.
+    const observed = live.current() && await readCardStatusEnvelope({ host, transport: 'direct',
+      fetchImpl: options.fetchImpl, timeoutMs: 3000 }).catch(() => null);
+    const seen = live.current() && live.observed(observed);
+    throw new CardPushError('live-look-unconfirmed', seen
+      ? 'The card reports this look, but the save receipt was incomplete. Check the card before saving again.'
+      : 'Studio could not confirm this save. Check the card before saving again.', error, error?.status);
   } finally {
     clearTimeout(timer);
   }
@@ -807,6 +850,12 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     if (Number.isSafeInteger(count) && count > 0) lookCounts.add(count);
   };
   const useBridge = transport === 'bridge';
+  const live = !useBridge && options.reboot === 'if-needed' && !options.factoryBlank && !options.allowLayoutChange
+    && !options.allowProjectChange && !options.fixedMirroredRepair && !options.mediaVerified
+    && captureLiveLookSave(options.writeBinding, preparedPayload.config, getCardLinkState,
+      () => getActiveCardTransportAuthority(host), options);
+  let liveStatus;
+  if (live && !live.current()) changedInstallation();
   const initialConfigAuthorityImpl = options.initialConfigAuthorityImpl || hasCardBridgeInitialConfigAuthority;
   const initialBridgeConfig = useBridge && initialConfigAuthorityImpl({
     host,
@@ -843,9 +892,16 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       // the save is refused as "Nothing was sent".
       exactIdentity = await withCardReadRetry(() => guardDirectCardMutation(host, {
         fetchImpl: options.fetchImpl,
+        // Only status carries the editable head. Firmware-info is still
+        // independently read for wiring and project checks below.
+        ...(live && { endpoints: ['status'] }),
         timeoutMs: Math.min(options.timeoutMs || 6000, saveReadMs(options)),
         onVerified: evidence => {
           requireSaveInstallation(options, evidence);
+          if (live) {
+            if (!live.current() || !live.matches(evidence, true)) changedInstallation();
+            liveStatus = evidence;
+          }
           rememberLookCount(evidence);
           if (removal && !removal(evidence)) removal = null;
         },
@@ -913,6 +969,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     }
   }
   let rebootPlan = await resolveConfigRebootForCard(host, runtimePackage, options);
+  if (live && (!live.current() || !live.matches(rebootPlan.current))) changedInstallation();
   const keptCeiling = keepCardPowerCeiling(runtimePackage, rebootPlan.current);
   if (keptCeiling !== runtimePackage) {
     runtimePackage = keptCeiling;
@@ -1019,9 +1076,16 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       throw normalizeConfigPushError(host, err, transport);
     }
   }
+  if (live && !live.current()) changedInstallation();
+  const negotiated = live && sameLiveLookHardware(liveStatus, rebootPlan.current, preparedPayload.config) ? live : null;
+  if (negotiated?.renew) {
+    requireSaveInstallation(options, rebootPlan.current);
+    if (!await negotiated.renew(liveStatus, rebootPlan.current).catch(() => false)) changedInstallation();
+  }
   try {
-    return await postConfigToHost(host, runtimePackage, pushOptions, rebootPlan.current);
+    return await postConfigToHost(host, runtimePackage, pushOptions, rebootPlan.current, negotiated);
   } catch (err) {
+    if (negotiated) throw err;
     if (err?.delivery === 'rejected' || err?.reason === 'project-changed') throw err;
     // A server error leaves the save unconfirmed. Preserve that reply without
     // replaying a possibly stored config through another address.

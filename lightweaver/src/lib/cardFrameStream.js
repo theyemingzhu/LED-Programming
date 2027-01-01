@@ -522,11 +522,31 @@ export const HTTP_FRAME_RETRIES = 3;
 const RECOVERED_SEQUENCE = Symbol('recovered sequence');
 const PREVIEW_RUN = Symbol('confirmed single-request previews');
 const CAN_DEFER_REPEAT = Symbol('can defer a confirmed repeat');
+const OPENING_EDITOR = Symbol('first picture of this editor stream');
+const RUNNING_EDITOR = Symbol('subsequent editor picture');
 const MAX_REPEAT_INTERVAL_MS = 125;
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
 const MAX_RGB_BASE64_PIXELS = 640;
+
+// Older signed firmware reports physical LED order only on firmware-info.
+// Retain that one fact for a confirmed editor on this exact authority, never
+// a permission, a status reply, a lease or evidence for another connection.
+const physicalOrderByAuthority = new WeakMap();
+function physicalOrderProject(reply) {
+  if (reply?.app !== 'Lightweaver' || reply.ok === false || reply.safeMode || reply.provisionalSetup
+    || reply.outputReady === false || reply.knownGoodProject === false
+    || !supportsExactCardWrites(reply) || reply.capabilities.studioStreamPriority !== 1
+    || reply.capabilities.controllerLease || reply.commandReady !== true || reply.playbackReady !== true
+    || (reply.projectId !== undefined && reply.piece?.id !== undefined && reply.projectId !== reply.piece.id)
+    || !Number.isSafeInteger(reply.buildNumber) || reply.buildNumber <= 0
+    || !Number.isSafeInteger(reply.projectRevision) || reply.projectRevision < 0) return null;
+  const fields = [reply.cardId, reply.bootId, reply.firmwareVersion, reply.buildId,
+    reply.projectId ?? reply.piece?.id, reply.projectFingerprint];
+  return fields.every(value => typeof value === 'string' && value.trim())
+    ? JSON.stringify([...fields, reply.buildNumber, reply.projectRevision]) : null;
+}
 
 // RGB triples fill exactly four base64 characters each. A short strip can
 // change all at once even if it used to take two JSON arrays to send.
@@ -540,6 +560,16 @@ function encodeFramePixels(pixels) {
     bytes += String.fromCharCode(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
   }
   return btoa(bytes);
+}
+
+// These are the final calibrated bytes for this tick. Check every address,
+// including the last, regardless of the look or how the previous tick looked.
+function solidFrameColor(pixels) {
+  const first = pixels[0];
+  // Below six lights the fill packet is at least as large as packed RGB.
+  if (pixels.length < 6 || typeof first !== 'string' || !/^[0-9a-f]{6}$/i.test(first)) return null;
+  for (let i = 1; i < pixels.length; i++) if (pixels[i] !== first) return null;
+  return first.toUpperCase();
 }
 
 export function createHttpFrameTransport(host = '', {
@@ -654,17 +684,37 @@ export function createHttpFrameTransport(host = '', {
       expectedHead: authority.ownerCapabilityExpectedHead || '',
     };
   };
-  const ensurePhysicalSupport = async () => {
+  const physicalOrderScope = (status, count) => {
+    if (!count || count > MAX_RGB_BASE64_PIXELS || status.led?.pixels !== count
+      || authority.transport !== 'direct-lna' || !authority.exactWritesRequired || !authority.ownerCapability
+      || authority.readOnlyPermission || !initial.ownerSessionId || initial.host !== resolvedHost
+      || status.streaming !== false || status.studioStream !== false || status.frameSource !== 'internal'
+      || status.streamWindow !== '' || status.streamScreen !== ''
+      || status.capabilities?.physicalFrameOrder !== undefined || status.capabilities?.streamLeaseFrame !== undefined
+      || typeof status.projectHead !== 'string' || status.projectHead !== (authority.ownerCapabilityExpectedHead || '')) return null;
+    const current = assertAuthority()?.readiness || authority.readiness;
+    const project = physicalOrderProject(status);
+    return project && project === physicalOrderProject(current) && status.projectHead === current.projectHead
+      ? { project, generation, head: status.projectHead, count } : null;
+  };
+  const ensurePhysicalSupport = async count => {
     if (physicalSupportVerified) return;
+    const prior = physicalOrderByAuthority.get(authority);
+    physicalOrderByAuthority.delete(authority);
     const status = await read('/api/status', { verifying: true });
     if (hasStudioStreamPriority(status?.capabilities)) studioPriority = true;
-    // Same as the WebSocket path: /api/status never carries this capability,
-    // /api/firmware-info does. It must answer for the same card and boot.
+    let scope;
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && status?.cardId === initial.cardId && status?.bootId === initial.bootId) {
-      const info = await read('/api/firmware-info', { verifying: true });
-      physical = info?.cardId === initial.cardId && (!info?.bootId || info.bootId === initial.bootId)
-        && info?.capabilities?.physicalFrameOrder?.version === 1;
+      scope = physicalOrderScope(status, count);
+      physical = scope && scope.project === prior?.project && scope.generation === prior.generation
+        && scope.head === prior.head && scope.count === prior.count;
+      if (!physical) {
+        const info = await read('/api/firmware-info', { verifying: true });
+        physical = info?.cardId === initial.cardId && (!info?.bootId || info.bootId === initial.bootId)
+          && info?.capabilities?.physicalFrameOrder?.version === 1;
+        if (scope && physicalOrderProject(info) !== scope.project) scope = null;
+      }
     }
     if (status?.cardId !== initial.cardId || status?.bootId !== initial.bootId || !physical) {
       const error = new Error('This card firmware cannot preview exact physical LED order. Update the card before streaming.');
@@ -672,11 +722,9 @@ export function createHttpFrameTransport(host = '', {
       throw error;
     }
     physicalSupportVerified = true;
+    return { status, scope };
   };
-  const acquireLease = async sequence => {
-    const identity = leaseIdentityFields(studioPriority);
-    const result = await post('/api/stream/lease', { ...bindings(), ...identity });
-    if (!result?.leaseId) throw new Error('The card did not grant an HTTP frame lease.');
+  const acceptLease = (identity, result, sequence) => {
     lease = {
       leaseId: String(result.leaseId),
       windowId: identity.windowId,
@@ -688,6 +736,70 @@ export function createHttpFrameTransport(host = '', {
         ? Math.min(MAX_RGB_BASE64_PIXELS, result.maxRgbBase64Pixels) : 0,
     };
     nextSequence = Number.isSafeInteger(Number(result.nextSequence)) ? Number(result.nextSequence) : sequence;
+  };
+  const acquireLease = async sequence => {
+    const identity = leaseIdentityFields(studioPriority);
+    const result = await post('/api/stream/lease', { ...bindings(), ...identity });
+    if (!result?.leaseId) throw new Error('The card did not grant an HTTP frame lease.');
+    acceptLease(identity, result, sequence);
+  };
+
+  // Only the status fetched for this exact opening can opt in. Once a
+  // picture accompanied the lease, a bare lease reply is not delivery.
+  const openingBody = (status, screen, pixels) => {
+    const feature = status?.capabilities?.streamLeaseFrame;
+    if (feature?.version !== 1 || feature.maxRgbBase64Pixels !== MAX_RGB_BASE64_PIXELS
+      || !authority.exactWritesRequired || authority.transport !== 'direct-lna' || authority.readOnlyPermission
+      || !initial.cardId || !initial.bootId || !initial.ownerSessionId || initial.host !== resolvedHost
+      || !supportsExactCardWrites(status) || status.capabilities.studioStreamPriority !== 1
+      || status.capabilities.physicalFrameOrder?.version !== 1 || status.led?.pixels !== pixels.length
+      || pixels.length > MAX_RGB_BASE64_PIXELS || typeof btoa !== 'function'
+      || status.commandReady !== true || status.playbackReady !== true
+      || status.streaming !== false || status.studioStream !== false || status.frameSource !== 'internal'
+      || status.streamWindow !== '' || status.streamScreen !== '') return null;
+    const current = assertAuthority()?.readiness || authority.readiness;
+    if (!status.buildId || status.buildId !== current?.buildId || !status.projectId || status.projectId !== current.projectId
+      || !Number.isSafeInteger(status.projectRevision) || status.projectRevision < 0 || status.projectRevision !== current.projectRevision
+      || !status.projectFingerprint || status.projectFingerprint !== current.projectFingerprint
+      || typeof status.projectHead !== 'string' || status.projectHead !== (authority.ownerCapabilityExpectedHead || '')) return null;
+    const identity = leaseIdentityFields(true);
+    if (!identity.windowId || identity.screen !== screen) return null;
+    const body = { ...bindings(), ...identity, sequence: 1, start: 0, lwPhysical: 1, rgbBase64: encodeFramePixels(pixels) };
+    return new TextEncoder().encode(JSON.stringify(body)).length <= 4096 ? body : null;
+  };
+  const completePicture = (result, sequence, count) => result?.ok === true
+    && result.cardId === initial.cardId && result.bootId === initial.bootId
+    && !result.truncated && !result.dropped && !result.fenced
+    && result.delivered !== false && result.relayed !== false && result.wsOpen !== false
+    && result.acceptedSequence === sequence && result.nextSequence === sequence + 1
+    && result.acceptedPixels === count && Number.isSafeInteger(result.expiresInMs) && result.expiresInMs > 0;
+  const openWithPicture = async (body, solid) => {
+    let result;
+    try {
+      result = await post('/api/stream/lease', body);
+    } catch (error) {
+      // A refused grant or a changed target keeps its ordinary handling.
+      // A lost reply may hide both a new lease and a displayed picture.
+      if (error?.reason === 'http-frame-failed' && error.status === 409) {
+        error[OPENING_EDITOR] = true;
+        throw error;
+      }
+      if ((error?.reason && error.reason !== 'http-frame-failed') || error?.status === 401 || error?.status === 403) {
+        revoked = true;
+        throw error;
+      }
+      stopUnverifiedPreview();
+    }
+    const count = body.rgbBase64.length / 4;
+    if (!completePicture(result, 1, count)
+      || typeof result.leaseId !== 'string' || !result.leaseId.trim()
+      || result.maxRgbBase64Pixels !== MAX_RGB_BASE64_PIXELS) stopUnverifiedPreview();
+    acceptLease(body, result, 2);
+    if (solid?.version === 1 && solid.maxPixels === MAX_RGB_BASE64_PIXELS && result.solidFrameVersion === 1) {
+      lease.solidPixels = count;
+      lease.solidHead = body.expectedHead;
+    }
+    return result;
   };
   const ensureLease = async (sequence, named) => {
     if (lease && nowImpl() < lease.expiresAt - leaseRefreshMarginMs) return;
@@ -706,12 +818,18 @@ export function createHttpFrameTransport(host = '', {
     });
   }
 
-  const sendFrameOnce = async (pixels, seg, { isCurrent = () => true, sequence, physicalOrder = false, newerFrame } = {}) => {
+  const sendFrameOnce = async (pixels, seg, { isCurrent = () => true, sequence, physicalOrder = false, newerFrame,
+    [OPENING_EDITOR]: editor, [RUNNING_EDITOR]: running } = {}) => {
       assertAuthority();
       if (!Array.isArray(pixels) || !pixels.length) return { ok: true };
-      if (physicalOrder) await ensurePhysicalSupport();
-      if (!isCurrent() || opening.signal.aborted) return { ok: true, fenced: true };
       const named = Number.isSafeInteger(Number(sequence));
+      const first = editor && !lease && !named && seg === undefined && maxChunkPixels == null && requestTimeoutMs == null;
+      const checked = physicalOrder ? await ensurePhysicalSupport(first && pixels.length) : null;
+      if (!isCurrent() || opening.signal.aborted) return { ok: true, fenced: true };
+      if (checked && first) {
+        const body = openingBody(checked.status, editor, pixels);
+        if (body) return openWithPicture(body, checked.status.capabilities.streamSolidFrame);
+      }
       await ensureLease(named ? Number(sequence) : nextSequence, named);
       // A caller that names no sequence takes the card's: a fresh lease starts
       // the count again, so it is read after the lease, never before.
@@ -731,23 +849,33 @@ export function createHttpFrameTransport(host = '', {
       let last = { ok: true };
       for (let start = 0; start < pixels.length; start += chunkSize) {
         if (!isCurrent()) return { ok: true, fenced: true };
-        const chunkPixels = pixels.slice(start, start + chunkSize);
+        const binding = bindings();
+        const solidRgb = replaceable && newerFrame && running === lease.screen && seg === undefined
+          && lease.solidPixels === pixels.length && lease.solidHead === binding.expectedHead
+          && !lease.lostReply && !authority.readOnlyPermission && solidFrameColor(pixels);
+        const chunkPixels = !solidRgb && pixels.slice(start, start + chunkSize);
         last = await post('/api/stream/frame', {
-          ...bindings(),
+          ...binding,
           leaseId: lease.leaseId,
           sequence: wireSequence,
           start,
-          ...(lease.packedLimit ? { rgbBase64: encodeFramePixels(chunkPixels) } : { pixels: chunkPixels }),
+          ...(solidRgb ? { solidRgb, pixelCount: pixels.length }
+            : lease.packedLimit ? { rgbBase64: encodeFramePixels(chunkPixels) } : { pixels: chunkPixels }),
           ...(Number.isInteger(seg) ? { seg } : {}),
           ...(physicalOrder ? { lwPhysical: 1 } : {}),
         }, replaceable ? newerFrame : undefined);
+        if (solidRgb && (!completePicture(last, wireSequence, pixels.length)
+          || last.solidFrame !== true || last.leaseId !== lease.leaseId)) stopUnverifiedPreview();
         // Private continuity evidence only. A new lease, a retry or an
         // incomplete acknowledgement cannot inherit a run of quick replies.
         if (lease) {
-          if (replaceable && newerFrame && authority.exactWritesRequired && last?.ok === true
+          const confirmed = replaceable && authority.exactWritesRequired && last?.ok === true
             && last.nextSequence === wireSequence + 1
             && Number.isSafeInteger(last.expiresInMs) && last.expiresInMs > 0
-            && (last.acceptedSequence === undefined || last.acceptedSequence === wireSequence)) {
+            && (last.acceptedSequence === undefined || last.acceptedSequence === wireSequence);
+          if (checked?.scope && confirmed && !last.dropped && !last.fenced && !last.truncated && last.delivered !== false
+            && isCurrent() && !opening.signal.aborted) lease.physicalOrder = checked.scope;
+          if (confirmed && newerFrame) {
             lease.previewRun ??= Symbol();
           } else lease.previewRun = null;
           lease.lostReply = false;
@@ -822,6 +950,8 @@ export function createHttpFrameTransport(host = '', {
             error.streamOwner = owner;
             throw error;
           }
+          // An opening picture has no previous confirmed lease to renew.
+          if (error[OPENING_EDITOR]) stopUnverifiedPreview();
           // The card checks the binding before the sequence. A changed
           // binding is another lease even if a child tab inherited both
           // labels. Never renew or stop it.
@@ -864,6 +994,9 @@ export function createHttpFrameTransport(host = '', {
       let reply;
       try {
         reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+        if (lease?.physicalOrder && !lease.lostReply && reply?.ok === true && reply.stopped !== false) {
+          physicalOrderByAuthority.set(authority, lease.physicalOrder);
+        }
       } catch (error) {
         // A Stop can be the first request refused after a takeover.
         // Identify only the original binding the card rejected. A timeout
@@ -1288,8 +1421,14 @@ export function createCardFrameStream({
           note?.('link-not-warm');
           return false;
         } : undefined;
+        const editor = wire.kind === 'http' && frameTag?.level === 'screen'
+          && (frameTag.screen === 'pattern' || frameTag.screen === 'layout') && frameTag.waiting === null
+          && typeof frameTag.source === 'string' && frameTag.source && typeof frameTag.valid === 'function'
+          && typeof frameTag.following === 'function';
+        const options = { isCurrent, physicalOrder, newerFrame };
+        if (editor) options[lastAttemptAt === null ? OPENING_EDITOR : RUNNING_EDITOR] = frameTag.screen;
         lastAttemptAt = sentAt;
-        const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder, newerFrame });
+        const result = await wire.sendFrame(frame, seg, options);
         // A newer same-host stream may claim ownership while this send is in
         // flight. Its acknowledgement must not revive or mark this stream
         // healthy after it has yielded.
