@@ -6,6 +6,51 @@ import { test, expect } from '@playwright/test';
 
 const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 const overlaysSaved = async (page: any) => (await saved(page))?.layout?.groupings?.groupings?.[0]?.overlays || [];
+
+test('loop stills wait for their drawer and survive closing it', async ({ page }) => {
+  for (const host of ['lightweaver.local', '192.168.4.1']) {
+    await page.route('http://' + host + '/api/status', r => r.request().method() === 'GET' ? r.abort('connectionrefused') : r.fallback());
+  }
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.stills = 0;
+    const image = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      if (this.width === 40 && this.height === 26) w.stills++;
+      return image.apply(this, args);
+    };
+  });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
+  const count = () => page.evaluate(() => (window as any).stills);
+  const drawer = page.getByTestId('overlay-library');
+  await expect(drawer).toHaveCount(0);
+  expect(await count()).toBe(0);
+  const tiles = drawer.locator('[data-testid^="placed-swatch-loop-"]');
+  const images = () => tiles.evaluateAll(buttons => buttons.map(b => (b as HTMLElement).style.backgroundImage));
+  await page.getByTestId('dock-tab-overlays').click();
+  await expect(tiles).toHaveCount(12);
+  const first = await images();
+  expect(await count()).toBe(12);
+  await page.getByTestId('overlay-drawer-close').click();
+  await expect(drawer).toHaveCount(0);
+  const beforeReopen = await count();
+  await page.getByTestId('overlay-add').click();
+  await expect(tiles).toHaveCount(12);
+  expect(await images()).toEqual(first);
+  expect(await count()).toBe(beforeReopen);
+  await page.getByTestId('placed-swatch-loop-fire').click();
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.picture?.loop).toBe('fire');
+  const expected = await page.evaluate(async () => {
+    const { OVERLAY_LOOPS } = await import('/src/lib/overlayLoops.js');
+    const { overlayPictureUrl } = await import('/src/lib/overlayPicture.js');
+    return OVERLAY_LOOPS.map((loop: any) => 'url("' + overlayPictureUrl({ mode: 'loop', loop: loop.id }, { t: 6 }) + '")');
+  });
+  expect(first).toEqual(expected);
+});
+
 const ledFills = (page: any) => page.locator('[data-testid^="strip-led-"] circle')
   .evaluateAll((nodes: Element[]) => nodes.map(node => node.getAttribute('fill')));
 
