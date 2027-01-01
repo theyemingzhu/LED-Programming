@@ -37,7 +37,7 @@ export function cardSaveOutcome(error, { key = 'card-save-error', source = 'save
       key,
       testId: key,
       tone: 'error',
-      title: 'Could not save to the card',
+      title: error?.reason === 'live-look-unconfirmed' ? 'Card save unconfirmed' : 'Could not save to the card',
       body: error?.message || failure.message,
       source,
     },

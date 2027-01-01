@@ -151,6 +151,15 @@ test('prediction: staged. A card that reports direction saves directly is sent t
   });
 });
 
+test('Layout distinguishes an uncertain negotiated save from a definite refusal', () => {
+  const message = 'The card reports this look, but the save receipt was incomplete. Check the card before saving again.';
+  const outcome = cardSaveOutcome(new CardPushError('live-look-unconfirmed', message));
+  assert.equal(outcome.needsLightTest, false);
+  assert.equal(outcome.notice.title, 'Card save unconfirmed');
+  assert.equal(outcome.notice.body, message);
+  assert.equal(cardSaveOutcome(new CardPushError('http', 'Refused', null, 409)).notice.title, 'Could not save to the card');
+});
+
 test('any other save failure is classified with its own words, not dropped', () => {
   const outcome = cardSaveOutcome(new CardPushError('offline', 'The card did not answer.'));
   assert.equal(outcome.needsLightTest, false);
