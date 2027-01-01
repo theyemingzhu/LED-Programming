@@ -250,6 +250,7 @@ export function DrawModePanel({
   // project LED total, Symmetry, the placed look) or Look designer. The older
   // browser specs run with this on until they move over.
   legacyInspector = true,
+  phone = false,
   // The Layers panel shows the selected artwork lines and the unmapped layer's
   // Make strip row, so the older blocks below stand down while it is showing.
   selectionInPanel = false,
@@ -1614,6 +1615,7 @@ export function DrawModePanel({
 
         {starterLayoutActive && !drawMode && !pendingDraw && (
           <PrimitiveStarter
+            compact={phone}
             currentPixelCount={starterLedCountFromProject({ strips, portRoles })}
             defaultDensity={density}
             ledType={ledType}
@@ -1637,7 +1639,21 @@ export function DrawModePanel({
         )}
 
         {/* Draw mode hint */}
-        {drawMode && (
+        {/* By finger: no keys, no double click. What it has so far, and three buttons. */}
+        {drawMode && phone && (
+          <div className="la-draw-touch" data-testid="draw-touch">
+            <span data-testid="draw-live-readout">
+              {waypoints.length === 0 || !drawStats ? 'Tap the canvas to place points.'
+                : `${waypoints.length} point${waypoints.length !== 1 ? 's' : ''} · ${formatMetersValue(drawStats.meters)} m · ${drawStats.leds} LED${drawStats.leds !== 1 ? 's' : ''}`}
+            </span>
+            <div>
+              <button type="button" className="btn" disabled={waypoints.length === 0} onClick={() => setWaypoints(waypoints.slice(0, -1))}>Undo point</button>
+              <button type="button" className="btn" onClick={() => { setDrawMode(false); setWaypoints([]); setGhostPt(null); }}>Cancel</button>
+              <button type="button" className="btn primary" disabled={waypoints.length < 2} onClick={() => completeDraw()}>Finish</button>
+            </div>
+          </div>
+        )}
+        {drawMode && !phone && (
           <div className="la-draw-hint">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
               <strong style={{ color: 'var(--text-hi)' }}>Drawing mode</strong>
@@ -2848,7 +2864,7 @@ export function DrawModePanel({
         )}
 
         {/* ── Empty state ── */}
-        {!svgText && !error && !starterLayoutActive && strips.length === 0 && (
+        {!svgText && !error && !starterLayoutActive && strips.length === 0 && !(phone && (drawMode || pendingDraw)) && (
           <div className="la-empty">
             <svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="1.4">
               <rect x="6" y="4" width="32" height="36" rx="3"/>

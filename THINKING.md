@@ -1800,3 +1800,21 @@ bar (`withRests` in `dock/panelDock.js`) and that is never stored.
 
 **Open:** on a window narrower than 1240 px Layout still puts Play and Light on a row of their own,
 so its second row starts lower there.
+
+## 2027-01-01 - Layout on a phone: one drawer, also before there is a strip
+
+**Topic:** Adrian opened Layout on his phone and asked what was wrong, then asked for a very mobile
+friendly page with smaller shape buttons. The drawing had a fifth of the screen.
+
+**Decision:** The phone's drawer (Comps, Timeline, Layers) also holds what comes before it: starting a
+layout, drawing a strip by finger, naming it, and Specs, one at a time under its own name
+(`la--start` in `phone-drawer.css`). Seven shapes stand in one row. The line with "Connect a card" and
+the build number is left out of Layout on a phone while no card is in use; it returns for a card, a
+card switch or an update, and it is always on Card and Patterns.
+
+**Rejected, with reasons:**
+- **Shape buttons under 44 px tall.** Smaller than a thumb. They got narrower and lost a row instead.
+- **The Timeline bar on an empty piece.** There is nothing to play yet.
+- **Key names while drawing by finger.** A phone has no Enter or Esc, so there are three buttons.
+
+**Open:** not seen on a real iPhone.

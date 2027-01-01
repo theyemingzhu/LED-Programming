@@ -16,7 +16,7 @@ function PrimitiveIcon({ type }) {
 
 const formatMetres = value => (Number(value) >= 10 ? Number(value).toFixed(1) : Number(value).toFixed(2));
 
-export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, onLedTypeChange, onCreate, onFreeDraw, onImport, onPreviewChange }) {
+export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, onLedTypeChange, onCreate, onFreeDraw, onImport, onPreviewChange, compact = false }) {
   const [selected, setSelected] = useState('line');
   const [ledCount, setLedCount] = useState(currentPixelCount);
   const [density, setDensity] = useState(defaultDensity);
@@ -57,14 +57,15 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
   };
 
   return (
-    <section className="la-primitive-starter" data-testid="layout-primitive-picker" aria-label="Start a layout">
-      <div className="la-primitive-heading">
+    <section className={`la-primitive-starter${compact ? ' is-compact' : ''}`} data-testid="layout-primitive-picker" aria-label="Start a layout">
+      {/* On a phone the drawer's own bar carries the name and Import. */}
+      {!compact && <><div className="la-primitive-heading">
         <strong>Start your layout</strong>
         {onImport && <button type="button" className="la-primitive-import" onClick={onImport}>Import SVG</button>}
       </div>
       <p className="la-primitive-intro">
         Import an SVG or choose a shape. Enter the real LED count to space the lights.
-      </p>
+      </p></>}
       <div className="la-primitive-grid" role="group" aria-label="Layout shape">
         {STARTER_PRIMITIVES.map(primitive => (
           <button
@@ -72,11 +73,12 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
             key={primitive.key}
             className={selected === primitive.key ? 'is-selected' : ''}
             aria-pressed={selected === primitive.key}
+            aria-label={compact ? primitive.label : undefined}
             onClick={() => setSelected(primitive.key)}>
             <svg viewBox="0 0 48 28" aria-hidden="true">
               <PrimitiveIcon type={primitive.key}/>
             </svg>
-            <span>{primitive.label}</span>
+            <span>{compact && primitive.key === 'free' ? 'Draw' : primitive.label}</span>
           </button>
         ))}
       </div>
@@ -104,8 +106,14 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}/>
             <em>m</em>
           </label>
+          {compact && (
+            <select className="la-gpio-select" aria-label="Starting strip density" value={density}
+                    onChange={e => setLinkedDensity(Number(e.target.value))}>
+              {DENSITY_OPTIONS.map(option => <option key={option} value={option}>{option}/m</option>)}
+            </select>
+          )}
         </div>
-        <div className="la-primitive-density" data-testid="primitive-density-control"
+        {!compact && <div className="la-primitive-density" data-testid="primitive-density-control"
              role="group" aria-label="Starting strip density">
           {DENSITY_OPTIONS.map(option => (
             <button key={option} type="button"
@@ -114,7 +122,7 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
                     aria-pressed={density === option}
                     onClick={() => setLinkedDensity(option)}>{option}/m</button>
           ))}
-        </div>
+        </div>}
       </div>
       {onLedTypeChange && (
         <LedChipsetSelect value={ledType} onChange={onLedTypeChange}
