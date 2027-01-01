@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -19,6 +19,19 @@ try {
     resolve(import.meta.dirname, 'firmware-boot-health.cpp'), '-o', binary,
   ], { stdio: 'inherit' });
   execFileSync(binary, [], { stdio: 'inherit' });
+
+  // Stub IDF at the device boundary while compiling the real boot adapter.
+  for (const file of ['Arduino.h', 'esp_attr.h', 'esp_ota_ops.h', 'esp_system.h']) {
+    writeFileSync(join(temp, file), '#pragma once\n');
+  }
+  const core = join(temp, 'arduino-default.cpp');
+  writeFileSync(core, 'extern "C" __attribute__((weak)) bool verifyRollbackLater() { return false; }\n');
+  const startup = join(temp, 'startup');
+  execFileSync(process.env.CXX || 'c++', [
+    '-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', temp, core,
+    resolve(import.meta.dirname, 'firmware-boot-health-startup.cpp'), '-o', startup,
+  ], { stdio: 'inherit' });
+  execFileSync(startup, [], { stdio: 'inherit' });
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
