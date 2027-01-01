@@ -64,7 +64,7 @@ const temp = mkdtempSync(join(os.tmpdir(), 'lightweaver-day-'));
 try {
   const binary = join(temp, 'day');
   execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'), resolve(root, 'tests/day-light.cpp'), '-o', binary], { stdio: 'inherit' });
-  const answers = execFileSync(binary, { input: `${lines.join('\n')}\n`, maxBuffer: 1 << 26 }).toString().trim().split('\n');
+  const answers = execFileSync(binary, { input: `${lines.join('\n')}\n`, maxBuffer: 1 << 26 }).toString().trim().split(/\r?\n/);
   assert.equal(answers.length, checks.length);
   answers.forEach((raw, i) => checks[i](raw.split(' ').map(Number), raw));
   // The real LightweaverDay.cpp through nights, restarts, power cuts and a clock part.
