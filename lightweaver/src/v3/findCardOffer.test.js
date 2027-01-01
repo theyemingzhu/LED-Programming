@@ -56,6 +56,7 @@ function cablePanel(overrides = {}) {
       return [slots[slot], change => { slots[slot] = typeof change === 'function' ? change(slots[slot]) : change; }];
     },
     chooseUsbCard: async () => ({ ok: true, card }),
+    cardSwitchPending: () => false, captureUsbSelection: () => ({ paired }),
     searchPickerCards: async () => ({ cards: [] }),
     ...overrides,
   };
