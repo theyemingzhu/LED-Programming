@@ -10,7 +10,7 @@ import {
   getNormBounds,
 } from '../lib/frameEngine.js';
 import { createPatternFrameService } from '../lib/patternFrameIsolation.js';
-import { renderIsolatedPixelFrame } from '../lib/isolatedFrameEngine.js';
+import { createPreviewFrameRenderer } from '../lib/isolatedFrameEngine.js';
 import { getPatternById } from '../lib/patternRegistry.js';
 import { createPreviewRecovery } from '../lib/previewRecovery.js';
 import { mixCompPreviewPixels } from '../lib/compOverlayPreview.js';
@@ -656,6 +656,7 @@ export function PatternPreview({
     let paintedFn;
     let alive = true, busy = false, failedGeneration = null;
     const recovery = createPreviewRecovery();
+    const renderIsolatedPixelFrame = createPreviewFrameRenderer();
     let delayed = false, requested = 0, visibility = 0;
     const visibilityChanged = () => { visibility++; service.forgetSandbox(); };
     document.addEventListener('visibilitychange', visibilityChanged);

@@ -49,7 +49,30 @@ function formatViewBoxNumber(value) {
  * strips. A virtual strip is one exact patch range, so split/reversed ranges
  * keep their real LED count, geometry, and physical order.
  */
-export function buildPatternPreviewSegments({
+export function buildPatternPreviewSegments(options) {
+  return projectSegments(options);
+}
+
+function sameValues(left, right) {
+  if (!left || !right || Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left) && left.length !== right.length) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && Object.is(left[key], right[key])
+    && (left[key] === null || typeof left[key] !== 'object'));
+}
+
+// Each editor keeps only the previous projection. Resolve the wiring and bank
+// again before reusing a section, including edits made in place.
+export function preparePatternPreviewSegments(options) {
+  let previous = [];
+  return targets => {
+    previous = projectSegments({ ...options, targets }, previous);
+    return previous;
+  };
+}
+
+function projectSegments({
   strips = [],
   patchBoard = null,
   wiring = null,
@@ -59,7 +82,7 @@ export function buildPatternPreviewSegments({
   previewPlaybackDirection = false,
   resolvePatternId = patternId => patternId,
   paletteForPattern = () => PALETTE_DEFAULT,
-} = {}) {
+} = {}, previous = []) {
   const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry }) : null);
   const stripsById = new Map(strips.map(strip => [strip.id, strip]));
   const pixelsByTargetId = new Map();
@@ -107,7 +130,26 @@ export function buildPatternPreviewSegments({
     }
   }
 
-  return (targets || [])
+  function positions(pixels, old) {
+    if (old?.length === pixels.length && pixels.every((pixel, index) => {
+      const point = old[index];
+      if (!point || point.index !== index || point.stripId !== pixel.stripId || point.sourceLed !== pixel.sourceLed
+          || !Object.is(point.x, finite(pixel.x, 0)) || !Object.is(point.y, finite(pixel.y, 0))) return false;
+      const flip = flippedPatternCoordinates(stripsById.get(pixel.stripId), pixel.sourceLed, point);
+      return Object.is(point.patternX, flip?.patternX) && Object.is(point.patternY, flip?.patternY);
+    })) return old;
+    return pixels.map((pixel, index) => {
+      const strip = stripsById.get(pixel.stripId);
+      const x = finite(pixel.x, 0);
+      const y = finite(pixel.y, 0);
+      return {
+        x, y, index, sourceLed: pixel.sourceLed, stripId: pixel.stripId,
+        ...flippedPatternCoordinates(strip, pixel.sourceLed, { x, y }),
+      };
+    });
+  }
+  let index = 0;
+  const next = (targets || [])
     .filter(target => target?.kind === 'section' && target.id)
     .flatMap(target => {
       // Compiled geometry keeps the original strip/group id even when the
@@ -120,32 +162,38 @@ export function buildPatternPreviewSegments({
       const look = { ...(target.look || {}) };
       const sourcePatternId = String(look.patternId || 'aurora');
       const patternId = resolvePatternId(sourcePatternId) || sourcePatternId;
-      const segmentFor = (id, segmentPixels, extra = {}, continuous = false) => ({
-        ...(continuous ? { run: { before: 0, length: segmentPixels.length } } : {}),
-        id,
-        label: String(target.label || target.id),
-        targetId: target.id,
-        sourcePatternId,
-        patternId,
-        pixels: segmentPixels.map((pixel, index) => {
-          const strip = stripsById.get(pixel.stripId);
-          const x = finite(pixel.x, 0);
-          const y = finite(pixel.y, 0);
-          return {
-            x, y, index, sourceLed: pixel.sourceLed, stripId: pixel.stripId,
-            ...flippedPatternCoordinates(strip, pixel.sourceLed, { x, y }),
-          };
-        }),
-        brightness: finite(look.brightness, 1),
-        speed: finite(look.speed, 1),
-        // Card hue shift is part of the firmware-faithful visual post-pass.
-        // Leaving the frame-engine degree shift at zero prevents double use.
-        hueShift: 0,
-        visualLook: look,
-        playbackOrder: playbackOrderByTarget.get(id === target.id ? geometryId : id),
-        palette: paletteForPattern(sourcePatternId) || PALETTE_DEFAULT,
-        ...extra,
-      });
+      const segmentFor = (id, segmentPixels, extra = {}, continuous = false) => {
+        const old = previous[index++];
+        const label = String(target.label || target.id);
+        const coords = positions(segmentPixels, old?.pixels);
+        const playbackOrder = playbackOrderByTarget.get(id === target.id ? geometryId : id);
+        // Resolve the bank and palette again even if the look ID is unchanged.
+        const palette = paletteForPattern(sourcePatternId) || PALETTE_DEFAULT;
+        if (old && old.id === id && old.label === label && old.targetId === target.id
+          && old.pixels === coords && (old.playbackOrder === playbackOrder || sameValues(old.playbackOrder, playbackOrder))
+          && Boolean(old.run) === continuous
+          && old.mirrorOf === extra.mirrorOf && old.mirrorFlip === extra.mirrorFlip
+          && old.sourcePatternId === sourcePatternId && old.patternId === patternId
+          && sameValues(old.visualLook, look) && sameValues(old.palette, palette)) return old;
+        return {
+          ...(continuous ? { run: { before: 0, length: segmentPixels.length } } : {}),
+          id,
+          label,
+          targetId: target.id,
+          sourcePatternId,
+          patternId,
+          pixels: coords,
+          brightness: finite(look.brightness, 1),
+          speed: finite(look.speed, 1),
+          // Leaving the frame-engine degree shift at zero avoids applying
+          // the card hue shift twice. It runs in the visual post-pass.
+          hueShift: 0,
+          visualLook: look,
+          playbackOrder,
+          palette: Array.isArray(palette) ? palette.slice() : palette,
+          ...extra,
+        };
+      };
       const segments = [segmentFor(target.id, pixels, {}, continuousZoneIds.has(geometryId))];
       // "Both sides, mirrored": the target names the sides that copy it. Each
       // becomes a virtual strip of its own (so the whole piece is lit) that the
@@ -164,6 +212,7 @@ export function buildPatternPreviewSegments({
       }
       return segments;
     });
+  return next.length === previous.length && next.every((segment, i) => segment === previous[i]) ? previous : next;
 }
 
 /** Return a tight, padded SVG viewBox around the supplied preview segments. */

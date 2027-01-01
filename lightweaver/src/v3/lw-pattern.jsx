@@ -141,7 +141,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { createProjectPreviewStrip, previewTouchSegments } from '../lib/previewVisuals.js';
 import { shownTwins, withTwinSegments } from '../lib/stripTwins.js';
 import {
-  buildPatternPreviewSegments,
+  preparePatternPreviewSegments,
   fitPreviewViewBox,
   readPatternPreviewUiState,
   writePatternPreviewUiState,
@@ -1622,8 +1622,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : look.breatheLowerPct === look.breatheUpperPct
         ? `Breathe · ${look.breatheLowerPct}% steady`
         : `Breathe · ${look.breatheLowerPct}–${look.breatheUpperPct}% · ${look.breatheCycleSeconds}s`;
-    const patternPreviewSegments = useMemo(
-      () => buildPatternPreviewSegments({
+    const previewCardId = placeCardId || cardTabs?.edited?.id || cardLink?.expectedCard?.id;
+    const bindPreviewLooks = useMemo(
+      () => preparePatternPreviewSegments({
         previewPlaybackDirection: true,
         strips,
         patchBoard: board,
@@ -1631,13 +1632,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         compiledWiring,
         symmetry: layoutSymmetry,
         sidesMirrored,
-        targets: effectiveSectionTargets,
         resolvePatternId: resolveCodePatternId,
         paletteForPattern: patternId => (
           REAL_PATTERN_BY_ID.get(patternId)?.pal || adaptPattern(patternId)?.pal
         ),
       }),
-      [board, compiledWiring, effectiveSectionTargets, layoutSymmetry, sidesMirrored, strips, wiring],
+      [board, compiledWiring, layoutSymmetry, sidesMirrored, strips, wiring, projectId, projectLifecycle.generation, previewCardId],
+    );
+    const patternPreviewSegments = useMemo(
+      () => bindPreviewLooks(effectiveSectionTargets),
+      [bindPreviewLooks, effectiveSectionTargets],
     );
     const previewTargetIds = useMemo(
       () => patternPreviewSegments.map(segment => segment.id),
@@ -1709,7 +1713,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // Keep an opening view stable through connection checks. A new selected
     // document, card or comp must not inherit the previous canvas or error.
     const previewKey = projectId ? stockPreviewKey(visiblePatternPreviewSegments, [projectId, projectLifecycle.generation,
-      placeCardId || cardTabs?.edited?.id || cardLink?.expectedCard?.id, compId, openColumnId]) : null;
+      previewCardId, compId, openColumnId]) : null;
     const opening = useMemo(() => active && !switchingCard && previewKey ? {} : null,
       [active, switchingCard, previewKey, projectLifecycle.editedRevision, previewRetry]);
     // The sandbox can outlive a look, but never a different piece, session or retry.
