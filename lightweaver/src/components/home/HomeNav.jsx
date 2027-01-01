@@ -10,7 +10,8 @@ const sectionMarks = {
 // Desktop lists all pages. A phone keeps the main destinations in view,
 // with a native picker for the rest of the pages available to this role.
 export function HomeNav({ page, onChange, showArchived, guest }) {
-  const groups = [
+  const profile = ['Profile', [['account', 'Account']]];
+  const destinations = [
     ['Storage', [
       ['recent', 'Recent'],
       ['online', 'Online library'],
@@ -19,8 +20,10 @@ export function HomeNav({ page, onChange, showArchived, guest }) {
       ...(showArchived ? [['archived', 'Archived']] : []),
     ]],
     ['Installations', [['artworks', 'Artworks and places'], ['cards', 'Cards']]],
-    ['Profile', [['account', 'Account']]],
   ];
+  const groups = [...destinations, profile];
+  // Keep Account first when a guest uses ArrowDown in the phone picker.
+  const phoneGroups = guest ? [profile, ...destinations] : destinations;
   const secondary = id => id !== 'recent' && id !== 'online' && (guest || id !== 'account');
   return (
     <nav className={guest ? 'home-nav home-nav-guest' : 'home-nav'} aria-label="Project libraries">
@@ -45,7 +48,7 @@ export function HomeNav({ page, onChange, showArchived, guest }) {
           else onChange(event.target.value);
         }}>
           <option value="" disabled>More project pages</option>
-          {groups.map(([name, entries]) => {
+          {phoneGroups.map(([name, entries]) => {
             const pages = entries.filter(([id]) => secondary(id));
             return pages.length > 0 && (
               <optgroup key={name} label={name}>
