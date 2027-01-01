@@ -14,7 +14,7 @@ const modules = {
   'ProjectContext.jsx': 'export const useProject = () => window.editor',
   'CloudLibraryContext.jsx': 'export const useOptionalCloudLibrary = () => null',
   'CardActionsProvider.jsx': 'export const useCardActions = () => window.actions',
-  'CardTabsContext.jsx': 'export const useCardTabs = () => null',
+  'CardTabsContext.jsx': 'export const CARD_LOOK_MS = 30000, useCardTabs = () => null',
   'CardPickup.jsx': 'export const useOpenCardProject = () => null, readInstalledBackup = null, guardStarterPickup = null, EMPTY_CARD_BACKUP = null',
   'cardLink.js': `export const getCardLinkState = () => window.link, isCardLinkConnected = () => true,
     projectAfterLayoutBackup = (_, expected) => expected, cardIdAtHand = () => window.link.card.id,
