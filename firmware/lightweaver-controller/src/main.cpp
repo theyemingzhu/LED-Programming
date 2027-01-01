@@ -12,6 +12,8 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverLiveLookSave.h"
+#include "LightweaverHttpFrameStream.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -32,6 +34,8 @@
 #include "LightweaverProjectRepository.h"
 #include "LightweaverCrashRecorder.h"
 #include "LightweaverMedia.h"
+#include "LightweaverMediaStorePolicy.h"
+#include "LightweaverCardStudio.h"
 #include "LightweaverShapeMapStore.h"
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
@@ -3230,6 +3234,218 @@ void runtimeApplySavedConfig() {
   else if (currentLookIndex >= lookCount) currentLookIndex = findStartupLook();
 }
 
+// A temporary writer is a conflict, never a reason to take the reboot path.
+bool runtimeLiveLookAvailable() {
+  return runtimeCommandReady() && !wiringProbationActive && !identifyActive &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
+}
+
+// The boot allocation has a floor for discovery. Only the active pixels
+// belong to the piece, and a clamped installation cannot use either path.
+static bool clockedLookReady() {
+  const auto& repo = lightweaverProjectRepository();
+  if (!runtimeLiveLookAvailable() || !lightweaverCardStudioMutationsEnabled() ||
+      lightweaverFirmwareBootProbationActive() || !repo.available() || repo.stagingActive() ||
+      !runtimeConfig.knownGoodProject || runtimeConfig.provisionalProject ||
+      runtimeConfig.projectFingerprint.length() != 64 || repo.head().current.length() != 64 ||
+      !lwMediaIsLowerHex64(runtimeConfig.projectFingerprint.c_str()) ||
+      !lwMediaIsLowerHex64(repo.head().current.c_str()) ||
+      lightweaverHttpFrameStreamActive() || runtimeFrameSource() != LW_SRC_INTERNAL ||
+      runtimeIsStreaming() || blackedOut || fadeScale != 1.0f || lwInternalHeapLow() ||
+      !leds || !frameBuffer || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
+      !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
+      timelineOwned || runtimePlaylistConfigured() || activeZoneSet || savedBaseZonesValid ||
+      currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
+      !runtimeConfig.zoneCount || runtimeConfig.zoneEvolve ||
+      !outputCount || outputCount != runtimeConfig.outputCount) return false;
+  const auto safety = getRuntimeWiringSafetyStatus();
+  if (!safety.hasKnownGood || safety.hasCandidate || safety.candidateState != WIRING_CANDIDATE_NONE)
+    return false;
+  for (uint8_t i = 0; i < outputCount; ++i) {
+    if (!outputs[i].enabled || !outputs[i].pixels || !outputs[i].id.length() ||
+        outputs[i].id != runtimeConfig.outputs[i].id ||
+        outputs[i].pixels != runtimeConfig.outputs[i].pixels) return false;
+    for (uint8_t j = 0; j < i; ++j) if (outputs[i].id == outputs[j].id) return false;
+  }
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i) {
+    const auto& zone = runtimeConfig.zones[i];
+    if (zone.blackout || !zone.rangeCount || zone.customBreathe || runtimeConfig.zoneReact[i])
+      return false;
+  }
+  return true;
+}
+
+// Keep the status addition bounded even on a full 64-look installation.
+// Only exact installed IDs are candidates. The ordinary selection path can
+// also resolve preset aliases and bare compiled patterns; this one cannot.
+static bool clockedLookEligible(uint8_t index) {
+  const auto& look = looks[index];
+  if (index >= 16 || !look.id.length() || look.id.length() > 32 ||
+      look.mode != "procedural" || look.hasZoneLooks || look.zoneSet || look.hasNativeRecipe ||
+      !isBuiltInPatternId(look.preset) || !isLoadedLookRenderable(look, false)) return false;
+  for (uint8_t i = 0; i < lookCount; ++i) {
+    if (i != index && looks[i].id == look.id) return false;
+  }
+  return true;
+}
+
+void runtimeWriteLookWithClockIds(JsonArray ids) {
+  if (!clockedLookReady()) return;
+  for (uint8_t i = 0; i < lookCount && i < 16; ++i) {
+    if (clockedLookEligible(i)) ids.add(looks[i].id);
+  }
+}
+
+struct ClockedZoneSnapshot {
+  ZoneAnimationClock clock;
+  ZonePatternElapsed elapsed;
+  String pattern;
+};
+
+bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appliedAt) {
+  if (!clockedLookReady()) return false;
+  const auto* look = findLookByExactId(id);
+  if (!look || !clockedLookEligible(static_cast<uint8_t>(look - looks)) ||
+      !runtimeCanSelectPatternByIdZ("", id) || !runtimePatternAffectsAllOutputs("", id))
+    return false;
+  LwScratch<LwArrayBlock<ClockedZoneSnapshot, LW_MAX_ZONES>> before;
+  if (!before) return false;
+  const uint8_t previousIndex = currentLookIndex;
+  String previousId = activePatternId;
+  if (previousId != activePatternId) return false;
+  const bool previousSync = runtimeConfig.syncZones;
+  const LookTuning previousTuning = liveLookTuning;
+  const bool previousInstalled = tuningInstalledLook;
+  const uint32_t previousSession = lookTuningSession;
+  for (uint8_t i = 0; i < LW_MAX_ZONES; ++i) {
+    auto& previous = (*before)[i];
+    previous.clock = zoneAnimationClocks[i];
+    previous.elapsed = zonePatternElapsed[i];
+    if (i >= runtimeConfig.zoneCount) continue;
+    previous.pattern = runtimeConfig.zones[i].patternId;
+    if (previous.pattern != runtimeConfig.zones[i].patternId) return false;
+  }
+  if (lwInternalHeapLow()) return false;
+  // The sequence buffer is idle for this entire synchronous, non-sequence
+  // operation. Keep a copy of the canvas without another allocation per pixel.
+  memcpy(frameBuffer, leds, size_t(totalPixels) * 3);
+  currentLookIndex = static_cast<uint8_t>(look - looks);
+  runtimeConfig.syncZones = true;
+  resetZonePatternElapsed();
+  appliedAt = millis();
+  runtimeSetSharedClock(clockMs);
+  bool applied = startLook(currentLookIndex) && activePatternId == id && runtimeConfig.syncZones;
+  for (uint8_t i = 0; applied && i < runtimeConfig.zoneCount; ++i)
+    applied = runtimeConfig.zones[i].patternId == look->preset;
+  // A mirror or unused slot does not draw its own pattern. Never leave a
+  // deferred clock assignment there for some later, unrelated selection.
+  for (uint8_t i = 0; i < LW_MAX_ZONES; ++i) {
+    if (!applied || zoneAnimationClocks[i].pendingSet) {
+      zoneAnimationClocks[i] = (*before)[i].clock;
+      zonePatternElapsed[i] = (*before)[i].elapsed;
+    }
+  }
+  if (!applied) {
+    memcpy(leds, frameBuffer, size_t(totalPixels) * 3);
+    for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i)
+      runtimeConfig.zones[i].patternId = std::move((*before)[i].pattern);
+    currentLookIndex = previousIndex;
+    activePatternId = std::move(previousId);
+    runtimeConfig.syncZones = previousSync;
+    liveLookTuning = previousTuning;
+    tuningInstalledLook = previousInstalled;
+    lookTuningSession = previousSession;
+    resolveActiveZoneMirrors(runtimeConfig, &looks[currentLookIndex]);
+    resolveActiveZoneReactions(runtimeConfig, &looks[currentLookIndex]);
+    return false;
+  }
+  showLeds();
+  return true;
+}
+
+// This fast path can only replace built-in looks on the existing canvas.
+// No buffers, output drivers, media, playlist or recipe registry are rebuilt.
+bool runtimeCanActivateLiveLook(const RuntimeConfig& next) {
+  if (!runtimeLiveLookAvailable() || !leds || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
+      !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
+      timelineOwned || runtimePlaylistConfigured() || next.playlist.enabled ||
+      activeZoneSet || savedBaseZonesValid ||
+      currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
+      !next.lookCount || !next.zoneCount || next.zoneCount != runtimeConfig.zoneCount ||
+      next.ledColorOrder != ledColorOrder || next.ledType != ledType ||
+      next.brightnessLimit != brightnessLimit || next.maxMilliamps != ledMaxMilliamps ||
+      next.outputCount != outputCount || configTotalPixels(next) != totalPixels)
+    return false;
+  // Resolve the exact same first match as findStartupLook(), including the
+  // possibility of a preset alias shadowing an id. Only an unambiguous exact
+  // selection can produce the live receipt.
+  bool found = false;
+  for (uint8_t i = 0; i < next.lookCount; ++i) {
+    const LookConfig& look = next.looks[i];
+    if (look.hasNativeRecipe || look.zoneSet || look.mode == "sequence" ||
+        !isLoadedLookRenderable(look, false)) return false;
+    if (!found && (look.id == next.startupLookId || look.preset == next.startupLookId)) {
+      if (look.id != next.startupLookId) return false;
+      found = true;
+    }
+    if (!look.hasZoneLooks && !isBuiltInPatternId(look.preset)) return false;
+    for (uint8_t z = 0; z < look.zoneCount; ++z)
+      if (!isBuiltInPatternId(look.zones[z].patternId)) return false;
+  }
+  return found;
+}
+
+// The aliases in the draw loop follow the moved table immediately. The old
+// table and the old live (possibly adjusted) zones now belong to next until
+// the caller either commits the activation or exchanges them back.
+static void exchangeLiveLook(RuntimeConfig& next) {
+  std::swap(runtimeConfig.looks, next.looks);
+  std::swap(runtimeConfig.lookCount, next.lookCount);
+  std::swap(runtimeConfig.startupLookId, next.startupLookId);
+  std::swap(runtimeConfig.syncZones, next.syncZones);
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i)
+    std::swap(runtimeConfig.zones[i], next.zones[i]);
+  looks = runtimeConfig.looks.data();
+  lookCount = runtimeConfig.lookCount;
+  startupLookId = runtimeConfig.startupLookId;
+}
+
+bool runtimeActivateLiveLook(RuntimeConfig& next) {
+  if (!runtimeCanActivateLiveLook(next) || lwInternalHeapLow()) return false;
+  const uint8_t previousIndex = currentLookIndex;
+  const String previousPattern = activePatternId;
+  if (previousPattern != activePatternId) return false;
+  const LookTuning previousTuning = liveLookTuning;
+  const bool previousInstalled = tuningInstalledLook;
+  const uint32_t previousSession = lookTuningSession;
+  exchangeLiveLook(next);
+  currentLookIndex = findStartupLook();
+  // The HTTP handler and draw loop run on the same Arduino task. startLook
+  // draws only into RAM, or leaves an active Studio frame completely intact.
+  // Never use selectLook: its physical transition fades through black.
+  if (startupLookId != runtimeConfig.startupLookId ||
+      looks[currentLookIndex].id != startupLookId || !startLook(currentLookIndex) ||
+      activePatternId != startupLookId) {
+    exchangeLiveLook(next);
+    currentLookIndex = previousIndex;
+    activePatternId = previousPattern;
+    liveLookTuning = previousTuning;
+    tuningInstalledLook = previousInstalled;
+    lookTuningSession = previousSession;
+    resolveActiveZoneMirrors(runtimeConfig, &looks[currentLookIndex]);
+    resolveActiveZoneReactions(runtimeConfig, &looks[currentLookIndex]);
+    return false;
+  }
+  for (uint8_t i = 0; i < lookCount; ++i) runtimeLookBrightness[i] = looks[i].brightness;
+  runtimeConfig.projectRevision = next.projectRevision;
+  runtimeConfig.projectFingerprint = std::move(next.projectFingerprint);
+  runtimeConfig.configDigest = std::move(next.configDigest);
+  return true;
+}
+
 bool readinessFor(bool transitionPending) {
   bool blocking = transitionPending || errorCode != ERROR_NONE;
   ProvisioningReadinessInputs inputs;
@@ -3264,6 +3480,17 @@ bool runtimeFirmwareUpdateReady() {
 // Configuration and wiring mutations must wait for every transition.
 bool runtimeCommandReady() {
   return readinessFor(runtimeTransitionPending());
+}
+
+// For a continuing, already-authorized physical HTTP lease only. Its first
+// picture ran the full admission check. Recheck the live gates on every
+// fill without opening the configuration files on every video frame.
+bool runtimeCanContinueStudioFrame() {
+  return readinessFor(restartTransitionPending || configRestartFallbackState.armed ||
+                      runtimeSafeMode || safeDiscoveryMode || wifiTransitionPending ||
+                      wiringProbationActive || identifyActive) &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
 }
 
 bool runtimeMutationAdmitted(bool credentialOnly) {
@@ -3390,6 +3617,8 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
+  doc["capabilities"]["lookWithClock"] = 1;
+  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
@@ -3499,6 +3728,10 @@ String runtimeFirmwareInfo() {
   counts["dimmer"] = controlEventCounts[CONTROL_DIMMER];
   doc["capabilities"]["outputColor"] = 1;
   doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  doc["capabilities"]["streamSolidFrame"]["version"] = 1;
+  doc["capabilities"]["streamSolidFrame"]["maxPixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["outputColor"]["contract"] = 1;
   doc["outputColor"]["colorOrder"] = ledColorOrder;
   doc["outputColor"]["gammaEnabled"] = outputColorPipeline.gammaEnabled();

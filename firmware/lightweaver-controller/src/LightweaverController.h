@@ -18,5 +18,8 @@ void pollController();
 void writeControllerStatus(JsonDocument& doc);
 void changeController(WebServer& web, JsonDocument& doc);
 bool admitControllerMutation(WebServer& web);
+// Optional accelerated formats have no legacy, unfenced callers. Recheck
+// ownership at commit without writing a second HTTP response or taking over.
+bool controllerProofCurrent(WebServer& web);
 bool admitControllerFrame(JsonVariantConst proof);
 #endif

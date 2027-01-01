@@ -77,6 +77,7 @@ int main() {
   assert(submit(web, "claim", first, 0, 409)["reason"] == "controller-busy");
   web.route("/api/control");
   assert(!admitControllerMutation(web));
+  assert(!controllerProofCurrent(web));
   usbFence = false;
   const auto claim = submit(web, "claim", first, 0, 200, "head-a", "Desk", false, "Tree · Evening");
   assert(!strcmp(controllerUsbWifiBusyReason(), "controller-held"));
@@ -115,19 +116,29 @@ int main() {
     web.route(uri);
     web.requestHeaders.clear();
     assert(!admitControllerMutation(web));
+    assert(!controllerProofCurrent(web));
     headers(web, second, "1");
     assert(!admitControllerMutation(web));
+    assert(!controllerProofCurrent(web));
     headers(web, first, "1");
     assert(admitControllerMutation(web));
+    assert(controllerProofCurrent(web));
     for (const char* bad : {"01", "1.0", "4294967297", "-1", "1junk", ""}) {
       headers(web, first, bad); assert(!admitControllerMutation(web));
+      assert(!controllerProofCurrent(web));
     }
     headers(web, first, "1"); web.requestHeaders["X-Lightweaver-Boot-Id"] = "old";
     assert(!admitControllerMutation(web));
+    assert(!controllerProofCurrent(web));
     headers(web, first, "1"); web.requestHeaders["X-Lightweaver-Card-Id"] = "lw-ffeeddccbbaa";
     assert(!admitControllerMutation(web));
+    assert(!controllerProofCurrent(web));
   }
   headers(web, first, "1");
+  usbFence = true; assert(!controllerProofCurrent(web)); usbFence = false;
+  discovery = true; assert(!controllerProofCurrent(web)); discovery = false;
+  media = true; assert(!controllerProofCurrent(web)); media = false;
+  assert(controllerProofCurrent(web));
   web.route("/api/owner/capability");
   assert(admitControllerMutation(web));
   web.post("/api/owner/capability", R"({"cardId":"lw-001122334455","bootId":"boot-1","expectedProjectHead":"head-a","ownerSessionId":"session","operationGeneration":1})");
@@ -148,10 +159,12 @@ int main() {
     assert(submit(web, "release", first, 1, 409)["reason"] == "controller-busy");
     assert(submit(web, "renew", first, 1, 200)["controller"]["busy"]);
     assert(!admitControllerFrame(frame.as<JsonVariantConst>()));
+    assert(!controllerProofCurrent(web));
   }
   job = ControllerJob::None;
   noteControllerJob(ControllerJob::Project);
   web.route("/api/projects/chunk"); assert(admitControllerMutation(web));
+  assert(!controllerProofCurrent(web));
   web.route("/api/control"); assert(!admitControllerMutation(web));
   noteControllerJob(ControllerJob::Project, true);
   const auto taken = submit(web, "take", second, 1, 200);
@@ -164,8 +177,10 @@ int main() {
   assert(!admitControllerFrame(frame.as<JsonVariantConst>()));
   headers(web, first, "3");
   assert(admitControllerMutation(web));
+  assert(controllerProofCurrent(web));
   assert(submit(web, "renew", first, 3, 400, "head-a", first)["reason"] == "controller-invalid");
   g_hostMillis += 15001;
+  assert(!controllerProofCurrent(web));
   pollController();
   web.route("/api/stream/stop");
   assert(!admitControllerMutation(web));
@@ -179,6 +194,7 @@ int main() {
   assert(!controllerUsbWifiBusyReason());
   web.requestHeaders.clear();
   assert(admitControllerMutation(web));
+  assert(!controllerProofCurrent(web)); // idle legacy access is not an accelerated command
   job = ControllerJob::Wiring;
   web.route("/api/control"); assert(!admitControllerMutation(web));
   web.route("/api/wiring/confirm"); assert(admitControllerMutation(web));
