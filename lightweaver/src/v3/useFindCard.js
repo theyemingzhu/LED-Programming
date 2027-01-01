@@ -8,7 +8,9 @@ import { cardForProject, describeFoundCard, lastPieceForCard } from '../lib/card
 import { findCardById, stopQuietCardSearch } from '../lib/cardFindById.js';
 import { NO_ANSWER, NO_OTHER, cardSearchMessage, laterStation, mergeFoundCard, searchRowStatus, wifiScanPending } from '../lib/cardSearchStatus.js';
 import { pickerCardFromStatus, readCardPickerRecords, searchPickerCards, wifiJoinPending } from '../lib/cardPicker.js';
-import { isCardLinkConnected } from '../lib/cardLink.js';
+import { getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
+import { cardSwitchPending } from '../lib/cardSwitch.js';
+import { captureUsbSelection } from '../lib/usbCardHelloFollowUp.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { directReach } from '../lib/cardReach.js';
 import { chooseUsbCard, putUsbCardOnWifi, readUsbCards } from '../lib/usbCards.js';
@@ -177,7 +179,13 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     choosing.current = true;
     setUsbBusy(true);
     const controller = beginCableCheck();
-    const result = await chooseUsbCard({ signal: controller.signal }).catch(() => ({
+    const result = await chooseUsbCard({
+      signal: controller.signal,
+      pairedCheck: liveId && !cardSwitchPending() ? {
+        link: cardLink, selection: captureUsbSelection(),
+        currentLink: () => choosing.current && cable.current === controller && !cardSwitchPending() ? getCardLinkState() : null,
+      } : null,
+    }).catch(() => ({
       ok: false, message: 'Studio could not finish reading the cable. Try again.',
     }));
     choosing.current = false;

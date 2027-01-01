@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { helloUsbCard } from './usbCardHello.js';
+import { chooseUsbCard, readUsbCards } from './usbCards.js';
 import { serialPortCleanupState } from './flashConnection.js';
 import { canReuseUsbHello, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 
@@ -44,6 +45,77 @@ function nativeCable(reply = request => [ok(request)]) {
   port.close = async () => { history.push('close'); port.closed++; port.readable = port.writable = null; };
   return { port, history };
 }
+
+function pairedCable(extra = {}) {
+  const { port, history } = nativeCable(request => [ok(request, extra)]);
+  const controller = new AbortController();
+  const paired = { id: GOOD.cardId, pickerSelectionId: 'chosen' };
+  const link = {
+    state: 'connected-direct', card: paired, expectedCard: paired, host: 'card.invalid',
+    validatedBootId: GOOD.bootId, operationGeneration: 2, disconnectGeneration: 1,
+    readiness: { ...GOOD, app: 'Lightweaver', provisioningContractVersion: 1, runtimePhase: 'ready',
+      knownGoodProject: true, commandReady: true, outputReady: true, projectId: 'mandala' },
+  };
+  const current = structuredClone(link);
+  const selection = { paired, current: () => true, operationGeneration: link.operationGeneration };
+  const check = { link, selection, currentLink: () => current };
+  const serial = { requestPort: async () => port, getPorts: async () => [port] };
+  return { port, history, controller, current, check, options: { serial, signal: controller.signal, pairedCheck: check } };
+}
+
+test('the deliberate paired USB check releases exactly the current native boot after one hello', async () => {
+  const { port, history, options } = pairedCable();
+  assert.equal((await chooseUsbCard(options)).card.usb.hello.bootId, GOOD.bootId);
+  assert.deepEqual(history, [{ requestToSend: false }, { dataTerminalReady: false }, 'close']);
+  assert.deepEqual(port.writes.map(item => item.command), ['hello']);
+  assert.equal(port.opened, 1);
+});
+
+test('a passive, unpaired, stale or different USB reply never opts into a paired line release', async () => {
+  for (const scenario of ['passive', 'unpaired', 'other card', 'different boot', 'stale', 'changed selection',
+    'reconnecting', 'new operation', 'disconnected', 'different host', 'obsolete chooser']) {
+    const { history, check, current, options } = pairedCable(scenario === 'other card' ? { cardId: 'lw-123456abcdef' }
+      : scenario === 'different boot' ? { bootId: 'new-boot' } : {});
+    if (scenario === 'unpaired') check.selection.paired = null;
+    if (scenario === 'stale') current.missedPings = 1;
+    if (scenario === 'changed selection') current.expectedCard.pickerSelectionId = 'selected-again';
+    if (scenario === 'reconnecting') current.requiresStableRevalidation = true;
+    if (scenario === 'new operation') current.operationGeneration++;
+    if (scenario === 'disconnected') current.disconnectGeneration++;
+    if (scenario === 'different host') current.host = 'changed.invalid';
+    if (scenario === 'obsolete chooser') check.currentLink = () => null;
+    if (scenario === 'passive') await readUsbCards(options);
+    else await chooseUsbCard(options);
+    assert.deepEqual(history, ['close'], scenario);
+  }
+});
+
+test('the paired USB chooser cannot drop DTR after RTS is rejected, cancelled, superseded or stalled', async () => {
+  for (const scenario of ['rejected', 'cancelled', 'superseded', 'new boot', 'stalled']) {
+    const { port, history, check, controller, current, options } = pairedCable();
+    let finish;
+    port.setSignals = async lines => {
+      history.push(lines);
+      if (scenario === 'rejected') throw new Error('RTS unavailable');
+      if (scenario === 'cancelled') controller.abort();
+      if (scenario === 'superseded') check.selection.current = () => false;
+      if (scenario === 'new boot') current.validatedBootId = current.readiness.bootId = 'new-boot';
+      if (scenario === 'stalled') await new Promise(resolve => { finish = resolve; });
+    };
+    const result = await chooseUsbCard(options);
+    if (scenario === 'cancelled') assert.equal(result.cancelled, true);
+    if (scenario === 'stalled') {
+      assert.equal(result.ok, false);
+      assert.equal(serialPortCleanupState(port), 'pending');
+      assert.equal(port.closed, 0);
+      finish();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(serialPortCleanupState(port), '');
+    }
+    assert.deepEqual(history, [{ requestToSend: false }, 'close'], scenario);
+    assert.deepEqual(port.writes.map(item => item.command), ['hello']);
+  }
+});
 
 test('a first-use native hello releases RTS before DTR, never in a combined request or before identifying the cable', async () => {
   const { port, history } = nativeCable();
