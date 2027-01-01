@@ -142,19 +142,19 @@ function Step({ step, deviceRef, children, networkQuestion, wifiCheck }) {
     <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
       <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
       <div className="sh-copy">
-        {deviceRef ? (
-          <div className="sh-device">
-            <h3>Lightweaver card</h3>
-            <span ref={deviceRef} />
-          </div>
-        ) : <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>}
+        <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{deviceRef ? 'Lightweaver card' : step.headline}</h3>
         {!step.done && <p id={wifiCheck?.station ? 'first-card-socket' : undefined} aria-live="polite">
           {networkQuestion ? NETWORK_LINE : wifiCheck?.station ? wifiRetryLine(wifiCheck.station) : step.line}
         </p>}
         {wifiCheck?.problem && <p id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{wifiCheck.problem.message}</p>}
       </div>
       {wifiCheck?.station && <WifiRetryButton onClick={wifiCheck.retry} />}
-      {!step.done && children}
+      {!step.done && (deviceRef ? (
+        <div className="sh-device">
+          {children}
+          <span ref={deviceRef} />
+        </div>
+      ) : children)}
     </li>
   );
 }

@@ -173,11 +173,16 @@
   gap: var(--space-2);
   background: var(--bg-panel);
 }
-.sh-copy .sh-device {
+.sh-step > .sh-device {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--space-1) var(--space-2);
   flex-wrap: wrap;
+}
+.sh-device > .btn {
+  flex: 1 1 9rem;
+  min-height: var(--control-h-touch);
 }
 .lw-mod-status [data-start-panel="overview"] .sh-intro-local,
 .lw-mod-status [data-start-panel="overview"] .lw-worker-start-path:first-child {
