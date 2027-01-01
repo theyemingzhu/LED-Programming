@@ -71,6 +71,8 @@ export function HomeMenu({ open, onClose, anchorRef, label, items, className = '
           className={`home-menu-item${entry.danger ? ' is-danger' : ''}`}
           disabled={entry.disabled}
           title={entry.title}
+          onPointerEnter={entry.onPointerEnter}
+          onFocus={entry.onFocus}
           onClick={() => {
             // Focus goes back to the button first, so a window this action opens returns focus there.
             anchorRef?.current?.focus();
