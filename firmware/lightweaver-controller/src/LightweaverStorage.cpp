@@ -1,6 +1,7 @@
 #include "LightweaverSmoothDim.h"
 #include "LightweaverEvolve.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverLiveLookSave.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
 #include "LightweaverMic.h"
@@ -3802,6 +3803,79 @@ bool saveLookTuning(const RuntimeConfig& config, const String& patternId,
   return true;
 }
 
+// The normal install may rewire, replace a project, start a playlist and
+// prepare a restart. A look-only save must do none of those. All eligibility
+// decisions precede the first write, and only NormalInstall permits the
+// caller to use the legacy path. The old canonical slot remains recoverable.
+lightweaver::LiveLookResult saveLiveLookJson(const String& json, RuntimeConfig& config,
+                                             bool (*authorized)(), String& message) {
+  using Result = lightweaver::LiveLookResult;
+  if (!authorized || !authorized()) return Result::Conflict;
+  if (!runtimeConfigFitsStorage(json, message, " — remove some looks or zones"))
+    return Result::Invalid;
+  LwScratch<RuntimeConfig> next;
+  if (!next || lwInternalHeapLow()) return Result::StorageFailed;
+  if (!validateRuntimeConfigJsonStrict(json, *next, message, SOURCE_NVS, true))
+    return Result::Invalid;
+  if (lwInternalHeapLow() || next->configDigest.length() != 64) return Result::StorageFailed;
+
+  // Fence replay before considering a fallback. Once this save has succeeded,
+  // its old fingerprint can never request a second, rebooting install.
+  if (!config.pieceId.length() || next->pieceId != config.pieceId ||
+      !next->projectFingerprint.length() || next->projectFingerprint == config.projectFingerprint)
+    return Result::Conflict;
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return Result::StorageFailed;
+  const WiringCandidateState state = readCandidateState(prefs);
+  if (state != WIRING_CANDIDATE_NONE || hasPrevious(prefs) ||
+      (prefs.isKey(NVS_KG_SLOT_KEY) && prefs.getUChar(NVS_KG_SLOT_KEY, NO_SLOT) > 1) ||
+      prefs.isKey(NVS_CD_SLOT_KEY) || candidateSlot(prefs) != NO_SLOT ||
+      !validateCandidateMetadataForBoot(prefs, state, message) ||
+      prefs.getBool(NVS_PROMOTION_ARMED_KEY, false) ||
+      prefs.isKey(NVS_CANDIDATE_ID_KEY)) return Result::Conflict;
+  // Older storage, prior confirmation fences, and any client overrides need
+  // the normal install's migration/cleanup. Never discard them here.
+  if (config.source != SOURCE_NVS || config.configDigest.length() != 64 ||
+      !config.knownGoodProject || config.provisionalProject || next->provisionalProject ||
+      !runtimeCanActivateLiveLook(*next) ||
+      currentConfigStoreMode(prefs) != lightweaver::ConfigStoreMode::File ||
+      !prefs.isKey(lightweaver::CONFIG_FILE_MARKER_KEY) ||
+      prefs.isKey(NVS_CONFIRMED_ID_KEY) || prefs.isKey(NVS_SD_AUTORUN_SUPPRESSED_KEY) ||
+      prefs.isKey(NVS_LEGACY_CONFIG_KEY) || prefs.isKey(NVS_LIVE_LOOK_KEY) ||
+      prefs.isKey(CLIENT_PLAYLIST_KEY) || prefs.isKey(CLIENT_PATTERN_KEY) ||
+      prefs.isKey(LOOK_TUNING_KEY)) return Result::NormalInstall;
+  const uint8_t oldSlot = liveSlot(prefs);
+  const uint8_t newSlot = otherSlot(oldSlot);
+  const String previous = readKnownGood(prefs);
+  if (!previous.length() || sha256Hex(previous) != config.configDigest) return Result::Conflict;
+  {
+    JsonDocument oldDoc(lwPsramJsonAllocator()), newDoc(lwPsramJsonAllocator());
+    if (deserializeJson(oldDoc, previous) || deserializeJson(newDoc, json) || lwInternalHeapLow())
+      return Result::StorageFailed;
+    if (!lightweaver::sameLiveLookInstallation(oldDoc, newDoc)) return Result::NormalInstall;
+  }
+
+  return lightweaver::commitLiveLook(
+      authorized,
+      [&]() {
+        if (writeSlotJson(prefs, newSlot, json) != json.length()) return false;
+        prefs.end();
+        return prefs.begin(NVS_NAMESPACE, false) && liveSlot(prefs) == oldSlot &&
+               readSlotJson(prefs, newSlot) == json && !lwInternalHeapLow();
+      },
+      [&](bool forward) {
+        const uint8_t slot = forward ? newSlot : oldSlot;
+        prefs.end();
+        if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+        const bool wrote = prefs.putUChar(NVS_KG_SLOT_KEY, slot) > 0;
+        prefs.end();
+        if (!prefs.begin(NVS_NAMESPACE, true)) return false;
+        return (wrote || !forward) && prefs.getUChar(NVS_KG_SLOT_KEY, NO_SLOT) == slot &&
+               readKnownGood(prefs) == (forward ? json : previous);
+      },
+      [&]() { return runtimeActivateLiveLook(*next); });
+}
+
 bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& message) {
   // Reject an over-limit project up front, before any deserialize or heap
   // allocation, with an actionable error naming the real room.
@@ -4828,6 +4902,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;

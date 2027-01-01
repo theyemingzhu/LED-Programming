@@ -477,6 +477,9 @@ String clientPlaylistJson(const RuntimeConfig& config);
 bool saveClientPlaylist(JsonVariantConst playlist, RuntimeConfig& config, String& message);
 bool loadClientPlaylist(RuntimeConfig& config);
 bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& message);
+namespace lightweaver { enum class LiveLookResult : uint8_t; }
+lightweaver::LiveLookResult saveLiveLookJson(const String& json, RuntimeConfig& config,
+                                             bool (*authorized)(), String& message);
 // The largest project a save can take right now (limits.configStorageBytes).
 size_t runtimeConfigStorageLimitBytes();
 // Writes the table limits this boot really has (looks, zones, ranges, zone

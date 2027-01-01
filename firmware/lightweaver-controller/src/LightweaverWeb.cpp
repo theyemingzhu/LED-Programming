@@ -20,6 +20,7 @@
 #include "LightweaverWifiCredentialPolicy.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
+#include "LightweaverLiveLookSave.h"
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
@@ -1825,6 +1826,77 @@ void sendRuntimeNotReady(const char* error) {
   server.send(423, "application/json", body);
 }
 
+// The legacy config path still restarts. Only an explicit current fingerprint
+// plus the same exact owner binding as the editable project can opt in.
+bool liveLookAuthorized() {
+  LightweaverOwnerBinding owner;
+  owner.cardId = server.header("X-Lightweaver-Card-Id");
+  owner.bootId = server.header("X-Lightweaver-Boot-Id");
+  owner.allowedOrigin = server.header("Origin");
+  owner.host = server.hostHeader();
+  owner.networkIdentity = runtimeNetworkIdentity();
+  owner.ownerSessionId = server.header("X-Lightweaver-Owner-Session");
+  owner.operationGeneration = lightweaver::liveLookGeneration(
+      server.header("X-Lightweaver-Operation-Generation").c_str());
+  owner.expectedProjectHead = server.header("X-Lightweaver-Expected-Head");
+  auto& repo = lightweaverProjectRepository();
+  if (!runtimeLiveLookAvailable() || lightweaverFirmwareBootProbationActive() ||
+      !lightweaverCardStudioMutationsEnabled() || !repo.available() || repo.stagingActive() ||
+      owner.cardId != runtimeCardId() || owner.bootId != runtimeBootId() ||
+      !owner.operationGeneration || !owner.expectedProjectHead.length() ||
+      owner.expectedProjectHead != repo.currentHead() ||
+      !runtimeConfigPtr->projectFingerprint.length() ||
+      server.header("X-Lightweaver-Live-Look") != runtimeConfigPtr->projectFingerprint)
+    return false;
+  const uint8_t source = runtimeFrameSource();
+  if (runtimeIsStreaming() && source != LW_SRC_HTTP && source != LW_SRC_HTTP_PHYSICAL)
+    return false;
+  if ((lightweaverHttpFrameStreamActive() || runtimeIsStreaming()) &&
+      !lightweaverHttpFrameStreamMatches(owner)) return false;
+  return lightweaverOwnerCapability().validate(
+      server.header("X-Lightweaver-Capability"), owner, millis()) ==
+      LightweaverOwnerValidation::Accepted;
+}
+
+bool handleLiveLookSave(const String& json) {
+  using Result = lightweaver::LiveLookResult;
+  String message;
+  lightweaverCrashNoteSave(true);
+  const Result result = saveLiveLookJson(json, *runtimeConfigPtr, liveLookAuthorized, message);
+  lightweaverCrashNoteSave(false);
+  if (result == Result::NormalInstall && liveLookAuthorized()) return false;
+  JsonDocument response;
+  const bool saved = result == Result::Saved;
+  response["ok"] = saved;
+  response["cardId"] = runtimeCardId();
+  response["bootId"] = runtimeBootId();
+  int status = 200;
+  if (saved) {
+    response["requiresReboot"] = false;
+    response["liveLookSaved"] = true;
+    response["stateRevision"] = runtimeAdvanceStateRevision();
+    response["projectId"] = runtimeConfigPtr->pieceId;
+    response["projectRevision"] = runtimeConfigPtr->projectRevision;
+    response["projectFingerprint"] = runtimeConfigPtr->projectFingerprint;
+    response["patternId"] = runtimeCurrentPatternId();
+  } else if (result == Result::Conflict || result == Result::NormalInstall) {
+    status = 409;
+    response["error"] = "active project, playback or owner changed; check the card again";
+  } else if (result == Result::Invalid) {
+    status = 400;
+    response["error"] = message;
+  } else {
+    status = 503;
+    response["error"] = result == Result::RecoveryRequired
+        ? "could not verify the saved project after rollback; check the card before saving"
+        : "could not apply the look; check the card before saving";
+  }
+  String body;
+  serializeJson(response, body);
+  server.send(status, "application/json", body);
+  return true;
+}
+
 void handleConfigPost() {
   sendCors();
   RuntimeRequestBodyRelease bodyRelease;
@@ -1846,6 +1918,8 @@ void handleConfigPost() {
                 "{\"ok\":false,\"error\":\"not enough memory to read the project; runtime unchanged\"}");
     return;
   }
+  const bool liveRequested = server.hasHeader("X-Lightweaver-Live-Look");
+  if (liveRequested && handleLiveLookSave(requestJson)) return;
   String message;
   bool wiringChanged = false;
   if (!runtimeConfigJsonChangesWiring(requestJson, *runtimeConfigPtr, wiringChanged, message)) {
@@ -1862,6 +1936,7 @@ void handleConfigPost() {
     response[staged ? "message" : "error"] = message;
     response["requiresReboot"] = false;
     response["requiresConfirmation"] = staged;
+    if (liveRequested) response["liveLookSaved"] = false;
     String body;
     serializeJson(response, body);
     server.send(staged ? 200 : 400, "application/json", body);
@@ -1877,6 +1952,21 @@ void handleConfigPost() {
   runtimeApplySavedConfig();
   runtimeMarkRestartPending();
   runtimeArmConfigRestartFallback();
+  // Only the recognized, authorized opt-in receives this acknowledgement.
+  // Old clients and a request missing the opt-in keep their original reply.
+  if (liveRequested) {
+    JsonDocument response(lwPsramJsonAllocator());
+    response["ok"] = true;
+    response["cardId"] = runtimeCardId();
+    response["bootId"] = runtimeBootId();
+    response["message"] = message;
+    response["requiresReboot"] = true;
+    response["liveLookSaved"] = false;
+    String body;
+    serializeJson(response, body);
+    server.send(200, "application/json", body);
+    return;
+  }
   server.send(200, "application/json", String("{\"ok\":true,\"message\":\"") + message + "\",\"requiresReboot\":true}");
 }
 
@@ -4720,7 +4810,7 @@ bool admitLightweaverExactHttpRequest(WebServer& web, bool routeRegistered) {
     web.sendHeader("Access-Control-Allow-Headers",
         "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,"
         "X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,"
-        "X-Lightweaver-Expected-Head,X-Lightweaver-Capability,"
+        "X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Live-Look,"
         "X-Lightweaver-Release-Build,X-Lightweaver-Ticket-Sha256");
     web.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     web.sendHeader("Access-Control-Allow-Private-Network", "true");
@@ -4854,7 +4944,7 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   static const char* kCollectedHeaders[] = {
     "Origin", "X-Lightweaver-Card-Id", "X-Lightweaver-Boot-Id",
     "X-Lightweaver-Owner-Session", "X-Lightweaver-Operation-Generation",
-    "X-Lightweaver-Expected-Head", "X-Lightweaver-Capability"
+    "X-Lightweaver-Expected-Head", "X-Lightweaver-Capability", "X-Lightweaver-Live-Look"
   };
   server.collectHeaders(kCollectedHeaders,
       sizeof(kCollectedHeaders) / sizeof(kCollectedHeaders[0]));

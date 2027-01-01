@@ -313,12 +313,21 @@ void handleLightweaverHttpFrameStream() {
 }
 
 bool lightweaverHttpFrameStreamActive() { return g_streamLeaseActive; }
+bool lightweaverHttpFrameStreamMatches(const LightweaverOwnerBinding& owner) {
+  return g_streamLeaseActive && static_cast<int32_t>(millis() - g_streamExpiresAtMs) <= 0 &&
+         g_streamBinding.cardId == owner.cardId && g_streamBinding.bootId == owner.bootId &&
+         g_streamBinding.ownerSessionId == owner.ownerSessionId &&
+         g_streamBinding.operationGeneration == owner.operationGeneration &&
+         g_streamBinding.origin == owner.allowedOrigin && g_streamBinding.host == owner.host &&
+         g_streamBinding.networkIdentity == owner.networkIdentity;
+}
 const String& lightweaverHttpStreamWindow() { return g_streamWindowId; }
 const String& lightweaverHttpStreamScreen() { return g_streamScreen; }
 #else
 void registerLightweaverHttpFrameStream(WebServer&) {}
 void handleLightweaverHttpFrameStream() {}
 bool lightweaverHttpFrameStreamActive() { return false; }
+bool lightweaverHttpFrameStreamMatches(const LightweaverOwnerBinding&) { return false; }
 void stopLightweaverHttpFrameStream() {}
 const String& lightweaverHttpStreamWindow() { static const String empty; return empty; }
 const String& lightweaverHttpStreamScreen() { static const String empty; return empty; }

@@ -12,6 +12,7 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverLiveLookSave.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -3218,6 +3219,93 @@ void runtimeApplySavedConfig() {
   else if (currentLookIndex >= lookCount) currentLookIndex = findStartupLook();
 }
 
+// A temporary writer is a conflict, never a reason to take the reboot path.
+bool runtimeLiveLookAvailable() {
+  return runtimeCommandReady() && !wiringProbationActive && !identifyActive &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
+}
+
+// This fast path can only replace built-in looks on the existing canvas.
+// No buffers, output drivers, media, playlist or recipe registry are rebuilt.
+bool runtimeCanActivateLiveLook(const RuntimeConfig& next) {
+  if (!runtimeLiveLookAvailable() || !leds || !totalPixels || totalPixels != allocatedPixels ||
+      !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
+      timelineOwned || runtimePlaylistConfigured() || next.playlist.enabled ||
+      activeZoneSet || savedBaseZonesValid ||
+      currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
+      !next.lookCount || !next.zoneCount || next.zoneCount != runtimeConfig.zoneCount ||
+      next.ledColorOrder != ledColorOrder || next.ledType != ledType ||
+      next.brightnessLimit != brightnessLimit || next.maxMilliamps != ledMaxMilliamps ||
+      next.outputCount != outputCount || configTotalPixels(next) != totalPixels)
+    return false;
+  // Resolve the exact same first match as findStartupLook(), including the
+  // possibility of a preset alias shadowing an id. Only an unambiguous exact
+  // selection can produce the live receipt.
+  bool found = false;
+  for (uint8_t i = 0; i < next.lookCount; ++i) {
+    const LookConfig& look = next.looks[i];
+    if (look.hasNativeRecipe || look.zoneSet || look.mode == "sequence" ||
+        !isLoadedLookRenderable(look, false)) return false;
+    if (!found && (look.id == next.startupLookId || look.preset == next.startupLookId)) {
+      if (look.id != next.startupLookId) return false;
+      found = true;
+    }
+    if (!look.hasZoneLooks && !isBuiltInPatternId(look.preset)) return false;
+    for (uint8_t z = 0; z < look.zoneCount; ++z)
+      if (!isBuiltInPatternId(look.zones[z].patternId)) return false;
+  }
+  return found;
+}
+
+// The aliases in the draw loop follow the moved table immediately. The old
+// table and the old live (possibly adjusted) zones now belong to next until
+// the caller either commits the activation or exchanges them back.
+static void exchangeLiveLook(RuntimeConfig& next) {
+  std::swap(runtimeConfig.looks, next.looks);
+  std::swap(runtimeConfig.lookCount, next.lookCount);
+  std::swap(runtimeConfig.startupLookId, next.startupLookId);
+  std::swap(runtimeConfig.syncZones, next.syncZones);
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i)
+    std::swap(runtimeConfig.zones[i], next.zones[i]);
+  looks = runtimeConfig.looks.data();
+  lookCount = runtimeConfig.lookCount;
+  startupLookId = runtimeConfig.startupLookId;
+}
+
+bool runtimeActivateLiveLook(RuntimeConfig& next) {
+  if (!runtimeCanActivateLiveLook(next) || lwInternalHeapLow()) return false;
+  const uint8_t previousIndex = currentLookIndex;
+  const String previousPattern = activePatternId;
+  if (previousPattern != activePatternId) return false;
+  const LookTuning previousTuning = liveLookTuning;
+  const bool previousInstalled = tuningInstalledLook;
+  const uint32_t previousSession = lookTuningSession;
+  exchangeLiveLook(next);
+  currentLookIndex = findStartupLook();
+  // The HTTP handler and draw loop run on the same Arduino task. startLook
+  // draws only into RAM, or leaves an active Studio frame completely intact.
+  // Never use selectLook: its physical transition fades through black.
+  if (startupLookId != runtimeConfig.startupLookId ||
+      looks[currentLookIndex].id != startupLookId || !startLook(currentLookIndex) ||
+      activePatternId != startupLookId) {
+    exchangeLiveLook(next);
+    currentLookIndex = previousIndex;
+    activePatternId = previousPattern;
+    liveLookTuning = previousTuning;
+    tuningInstalledLook = previousInstalled;
+    lookTuningSession = previousSession;
+    resolveActiveZoneMirrors(runtimeConfig, &looks[currentLookIndex]);
+    resolveActiveZoneReactions(runtimeConfig, &looks[currentLookIndex]);
+    return false;
+  }
+  for (uint8_t i = 0; i < lookCount; ++i) runtimeLookBrightness[i] = looks[i].brightness;
+  runtimeConfig.projectRevision = next.projectRevision;
+  runtimeConfig.projectFingerprint = std::move(next.projectFingerprint);
+  runtimeConfig.configDigest = std::move(next.configDigest);
+  return true;
+}
+
 bool readinessFor(bool transitionPending) {
   bool blocking = transitionPending || errorCode != ERROR_NONE;
   ProvisioningReadinessInputs inputs;
@@ -3379,6 +3467,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
