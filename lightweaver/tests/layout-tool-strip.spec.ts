@@ -17,7 +17,12 @@ async function openOwnerLayout(page: Page) {
   }, project);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   // On a phone the layers are one tab of the drawer under the piece.
-  if (page.viewportSize()!.width <= 600) await page.getByTestId('drawer-layers').click();
+  // A piece in Wiring opens with Layers showing, and a press on the open tab closes it.
+  if (page.viewportSize()!.width <= 600) {
+    const layers = page.getByTestId('drawer-layers');
+    await expect(layers).toBeVisible();
+    if (await layers.getAttribute('aria-selected') !== 'true') await layers.click();
+  }
   await page.getByTestId('mode-wiring').click();
   await expect(page.getByTestId('wiring-panel')).toBeVisible();
   await expect(page.locator('[data-strip-hit]').first()).toBeAttached();
