@@ -155,7 +155,11 @@ for (const [name, build] of [['tree', treeOfLifeProject], ['lotus', twentyGroupP
     const page = await context.newPage();
     await page.addInitScript(() => { (window as any).showSaveFilePicker = undefined; });
     await open(page, build());
-    await expect(page.getByTestId('patterns-artwork-name')).toBeVisible();
+    // The phone shell owns the title so the preview doesn't repeat it.
+    const project = page.getByTestId('project-name-edit');
+    await expect(project).toBeVisible();
+    await expect(project).toHaveText(name === 'tree' ? 'Tree of Life' : 'Lotus Field');
+    await expect(page.getByTestId('patterns-artwork-name')).toBeHidden();
     await noSidewaysScroll(page);
     await shot(page, `${name}-phone-top`);
     const small = await page.locator('.pm-section-item, .pm-section-grip, .pm-jump button').evaluateAll(nodes =>

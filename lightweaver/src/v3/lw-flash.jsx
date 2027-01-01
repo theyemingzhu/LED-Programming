@@ -500,9 +500,11 @@ import { withHomePage } from '../lib/homeRoute.js';
           </>
         )}
         {(action.id === 'launch-native-bridge' || action.id === 'install-native-bridge') && (
-          <>
+          <section className="bridge-option" aria-label="Lightweaver Bridge">
+            <h3>Already have Lightweaver Bridge?</h3>
+            <p>Inspect the card in Bridge, then return here with your code. Use a supported browser for the update.</p>
             <button
-              className="btn-lg"
+              className="btn"
               type="button"
               disabled={bridgeState === 'opening' || bridgeState === 'waiting-for-bridge' || bridgeState === 'return-pending'}
               onClick={async () => {
@@ -540,7 +542,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             {action.id === 'install-native-bridge' && <p>A verified signed installer is not yet available. Studio does not offer an unsigned download.</p>}
             {returnError && <p role="alert">{returnError}</p>}
             {bridgeState === 'error' && <p role="alert">Studio could not save the project and open Bridge. Save the project, then try again.</p>}
-          </>
+          </section>
         )}
       </div>
     );

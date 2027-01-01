@@ -1126,7 +1126,10 @@ function ShowScreen({
         {/* top bar */}
         <div className="transport">
           <div className="show-transport-source">
-            <span className="sh-source-name">Live sound</span>
+            <div className="sh-source-name">
+              <span>Live sound</span>
+              {!onLights && <span className="sh-preview-label">Studio preview</span>}
+            </div>
             <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>
               {soundStatus}
             </span>
@@ -1136,14 +1139,16 @@ function ShowScreen({
             {onLights ? 'Streaming from Studio · keep this tab visible' : 'Keep this Studio tab visible during playback'}
           </span>
           <RoomSlot name="primary" active={active}>
-            <div className="sh-destination" data-testid="show-destination">
+            <div className="sh-destination" id="show-destination" data-testid="show-destination">
               <strong title={destination}>{destination}</strong>
-              <span>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'No card connected'}</span>
+              <span>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'Connect a card to play'}</span>
             </div>
             <button
               type="button"
               className={'btn' + (lightsClaimed ? ' primary' : '')}
               onClick={toggleLights}
+              aria-describedby="show-destination"
+              data-needs-card={!lightsClaimed && !showAuthorityInput.connected || undefined}
               disabled={lightsBusy}
               aria-pressed={lightsClaimed}
             >

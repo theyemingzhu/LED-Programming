@@ -273,13 +273,14 @@ export function HomeScreen({
   };
 
   const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
+  const emptyBrowser = 'No projects saved in this browser yet.';
   const emptyTextFor = () => {
     if (page === 'files') {
       return fileSupport
         ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
         : 'No files are remembered in this browser.';
     }
-    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet. Start a new project or open a file.';
+    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : emptyBrowser;
     if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
       && !library.projects.length && (page === 'online' || page === 'archived')) {
       return <span role="status">Loading online projects…</span>;
@@ -289,7 +290,7 @@ export function HomeScreen({
       if (narrowed) return 'No projects match this search.';
       return library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.';
     }
-    return narrowed ? 'No projects match.' : 'No projects saved in this browser yet. Start a new project or open a file.';
+    return narrowed ? 'No projects match.' : emptyBrowser;
   };
 
   const gallery = (
@@ -517,6 +518,8 @@ export function HomeScreen({
   } else {
     body = (
       <>
+        {(page === 'recent' || page === 'device') && <h3 className="home-saved-title">Saved projects</h3>}
+        {page === 'files' && <h3 className="home-saved-title">Remembered files</h3>}
         {toolbar}
         {gallery}
         {notices}
@@ -549,7 +552,7 @@ export function HomeScreen({
         {!pieceArtwork && <div className="home-open-now">
           <LitPiece className="home-open-now-piece"/>
           <div className="home-open-now-info" data-testid="projects-current">
-            <span className="home-kicker">Open now</span>
+            <h3 className="home-working-title">Open in Studio</h3>
             <div className="home-open-now-name">
               <strong>{projectName || 'Untitled'}</strong>
               {projectHasUnsavedChanges && (
@@ -570,7 +573,7 @@ export function HomeScreen({
             </span>
           </div>
           <div className="home-open-now-actions">
-            {onSave && <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>}
+            {onSave && <button type="button" className={page === 'cards' ? 'btn' : 'btn primary'} onClick={() => void onSave()}>Save project</button>}
           </div>
           <section className="home-file" aria-labelledby="projects-file-heading">
             <h3 id="projects-file-heading" className={page === 'files' ? 'home-file-title' : 'sr-only'}>Project file</h3>

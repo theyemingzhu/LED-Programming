@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -32,4 +33,25 @@ test('Control and Projects share the same decorative mark for named and renamed 
     assert.match(mark, /aria-hidden="true"/);
     assert.ok(mark.includes('>' + symbol + '</text>'));
   }
+});
+
+test('The working copy, saved list and card task have independent headings and emphasis', () => {
+  const home = readFileSync(new URL('../home/HomeScreen.jsx', import.meta.url), 'utf8');
+  assert.ok(home.includes('Open in Studio</h3>'));
+  assert.ok(home.includes('Saved projects</h3>'));
+  assert.ok(home.includes("page === 'cards' ? 'btn' : 'btn primary'"));
+  assert.ok(home.includes("page === 'device' || page === 'recent') && recovery"));
+});
+
+test('An unreachable session has one retry in the service panel, not the project sidebar', () => {
+  const sidebar = readFileSync(new URL('../home/HomeStatus.jsx', import.meta.url), 'utf8');
+  assert.ok(sidebar.includes('Sign-in unverified'));
+  assert.ok(!sidebar.includes('retrySession'));
+  const panel = readFileSync(new URL('./AccountAccessPanel.jsx', import.meta.url), 'utf8');
+  assert.equal(panel.match(/Check sign-in again/g)?.length, 1);
+});
+
+test('A narrow palette fits the six initial swatches and Add in two balanced rows', () => {
+  const styles = readFileSync(new URL('../../styles/v3-settings-console.css', import.meta.url), 'utf8');
+  assert.ok(/@container [^{]+\{\s*\.set \.set-pal \{[^}]*grid-template-columns: repeat\(4,/.test(styles));
 });

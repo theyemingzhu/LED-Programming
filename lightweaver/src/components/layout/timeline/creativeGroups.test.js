@@ -23,6 +23,7 @@ test('Strip dimensions keep the linked controls together and the project chipset
   });
   const group = html.match(/<div class="la-primitive-physical" role="group" aria-label="Strip dimensions">([\s\S]*?)<\/div>\s*<div class="la-led-chipset"/);
   assert.ok(group, 'density belongs to the strip, chipset applies to the project');
+  assert.match(group[1], /la-dimensions-title[^>]*>Line .*dimensions/);
   assert.match(group[1], /Starting strip LEDs.*value="90".*Starting strip size in metres.*value="1.50".*60 LEDs\/m" aria-pressed="true"/);
   assert.match(html, /90 LEDs · 60\/m/);
 });

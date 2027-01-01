@@ -5066,7 +5066,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             <header className="pm-hero">
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
-                {layersMode
+                {layersMode && !paneTab
                   ? <PatternsTarget compName={compNameOpen} layerName={targetName} layerColour={targetLayerColour} spine={compSpine}/>
                   : null}
                 <strong className={`pm-artwork-name${layersMode ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
@@ -5533,7 +5533,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>
                 {onRoomTabChange && <PatternTabs tab={roomTab === 'stacks' ? '' : roomTab} onTab={onRoomTabChange}/>}
                 {paneTab && !layersMode && <p className="pt-empty">Add lights in Layout first. Then this makes patterns for them.</p>}
-                {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetPlace} arrangement={compNameOpen} piece={pieceOnTiles} playlist={standaloneController?.playlist}
+                {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetName} arrangement={onPhone ? undefined : compNameOpen} piece={pieceOnTiles} playlist={standaloneController?.playlist}
                   update={updateArrangements} onOpenFull={() => { window.location.hash = '#screen=look-design'; }}/>}
                 {expandedStackId !== null && libraryTab === 'stacks' && (
                   <div className="project-stack-inline-editor" id="stack-editor" ref={stackEditorRef}>
