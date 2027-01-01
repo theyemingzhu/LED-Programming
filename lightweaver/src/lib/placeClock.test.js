@@ -88,9 +88,12 @@ function clockTarget(buildNumber, capabilities = {}) {
 
 for (const [name, target] of [
   ['3500', clockTarget(3500)],
+  ['3500 with a string clock version', clockTarget(3500, { sharedClock: '1' })],
+  ['3500 with a later clock version', clockTarget(3500, { sharedClock: 2 })],
   ['split clock on a combined-look card', clockTarget(0, { lookWithClock: 1 })],
 ]) {
   test(`${name} requires a complete clock receipt without a replay or a status fallback`, async () => {
+    assert.equal(target.sharedClock, true);
     const plan = clockPlan([target]);
     const receipt = { ok: true, cardId: target.cardId, bootId: target.bootId, stateRevision: 0, clockMs: 0 };
     for (const reply of [
@@ -112,7 +115,8 @@ for (const [name, target] of [
 }
 
 test('earlier and unidentified clock cards can still return a bare acknowledgement', async () => {
-  for (const target of [clockTarget(3356), clockTarget(undefined)]) {
+  for (const target of [clockTarget(3356), clockTarget(undefined),
+    clockTarget(3356, { sharedClock: '1' }), clockTarget(undefined, { sharedClock: 2 })]) {
     const { results } = await sendClock([target], clockPlan([target]), { fetchImpl: async () => Response.json({ ok: true }) });
     assert.equal(results[0].status, 'changed');
   }

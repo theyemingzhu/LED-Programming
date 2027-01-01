@@ -526,8 +526,8 @@ export async function checkControlReply(response, piece, body, liveChoice, clock
   if (ack.bootId !== undefined && piece.bootId && ack.bootId !== piece.bootId) reject('card-restarted');
   // Build 3500 and cards that can combine a look with a clock also echo
   // standalone clocks. Status can verify a look, never a missing clock.
-  if (body.clockMs !== undefined && !body.patternId && piece.exact && piece.capabilities?.sharedClock === 1
-    && (piece.firmwareBuild >= 3500 || piece.capabilities.lookWithClock === 1)
+  if (body.clockMs !== undefined && !body.patternId && piece.exact && piece.sharedClock
+    && (piece.firmwareBuild >= 3500 || piece.capabilities?.lookWithClock === 1)
     && (response.status !== 200 || response.redirected || refusal || ack.cardId !== piece.cardId
       || ack.bootId !== piece.bootId || ack.clockMs !== body.clockMs || !uint32(ack.stateRevision))) reject('clock-unconfirmed');
   if (ack.streamKept === true || ack.affectedOutputCount === 0) reject('unconfirmed');
