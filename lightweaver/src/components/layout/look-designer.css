@@ -219,3 +219,5 @@
 /* What Keep has just said reads at normal strength. */
 :is(.la, .look-design) .ld .ld-keep-say.is-said { color: var(--text-hi); font-size: var(--text-small); overflow-wrap: anywhere; }
 .ld-journeys button:disabled { opacity: 0.4; cursor: default; }
+
+.ld .la-symmetry-seg[hidden] { display: none; }

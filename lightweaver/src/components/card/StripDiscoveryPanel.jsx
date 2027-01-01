@@ -18,6 +18,7 @@ import {
 } from '../../lib/beaconProbe.js';
 import { beginControllerTest, canControlCard, cardControlGeneration, controllerLink, getCardController, requestCardControl } from '../../lib/cardController.js';
 import { useEditorController } from '../../lib/editorControl.js';
+import { pinGroups } from './pinGroups.js';
 import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope, subscribeCardLink } from '../../lib/cardLink.js';
 import { currentCardSwitch, subscribeCardSwitch } from '../../lib/cardSwitch.js';
 import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
@@ -2126,20 +2127,25 @@ export function StripDiscoveryPanel({
   const fullPinoutButton = <button type="button" className="btn btn-ghost" ref={pinoutButtonRef}
     onClick={() => showPinout(true)}>Full pinout</button>;
   const pinList = eligiblePins.length > 0 && (
-    <div className="strip-discovery-pin-list" role="group" aria-label="Eligible LED pins" data-testid="discovery-pin-map">
-      {eligiblePins.map(pin => {
-        const assigned = assignedPins.has(pin);
-        const lastCount = lastCounts.get(pin);
-        return (
-          <button type="button" className={`btn${assigned || lastCount ? ' has-pin-status' : ''}${sweepPin === pin ? ' is-pulse' : pinnedPort === pin ? ' is-tested' : ''}`}
-            data-testid={`discovery-probe-${pin}`} data-pin={pin} key={pin}
-            aria-pressed={pinnedPort === pin} disabled={!portsKnown || busy || Boolean(probeBusy)} onClick={() => pickPinFromList(pin)}>
-            <strong>{formatGpio(pin)}</strong>
-            {assigned && <small>{cardConnected ? 'Assigned on card' : 'Last reported assignment'}</small>}
-            {lastCount && <small>Last counted: {lastCount}</small>}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="Eligible LED pins" data-testid="discovery-pin-map">
+      {pinGroups(eligiblePins, profile).map(({ label, pins }) => (
+        <div key={label} className="strip-discovery-pin-list" role="group" aria-label={label || 'LED pins'}>
+          {label && <strong className="pin-connector">{label}</strong>}
+          {pins.map(pin => {
+            const assigned = assignedPins.has(pin);
+            const lastCount = lastCounts.get(pin);
+            return (
+              <button type="button" className={`btn${assigned || lastCount ? ' has-pin-status' : ''}${sweepPin === pin ? ' is-pulse' : pinnedPort === pin ? ' is-tested' : ''}`}
+                data-testid={`discovery-probe-${pin}`} data-pin={pin} key={pin}
+                aria-pressed={pinnedPort === pin} disabled={!portsKnown || busy || Boolean(probeBusy)} onClick={() => pickPinFromList(pin)}>
+                <strong>{formatGpio(pin)}</strong>
+                {assigned && <small>{cardConnected ? 'Assigned on card' : 'Last reported assignment'}</small>}
+                {lastCount && <small>Last counted: {lastCount}</small>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 
@@ -2274,7 +2280,7 @@ export function StripDiscoveryPanel({
                         : configuredOutputs.length >= cardMaxOutputs ? 'Spare pins for a move' : 'Spare pins to test'}</h3>
                       {fullPinoutButton}
                     </div>
-                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>Pick the LED pin.</h3>}
+                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>{testTarget ? 'Pick the LED pin.' : 'Connect your card first.'}</h3>}
                   {pinnedPort !== null && <p>Testing {formatGpio(pinnedPort)} until you pick another pin or stop the lights.</p>}
                   {suggestedPinUnavailable && <p className="strip-discovery-note" role="status">
                     {formatGpio(preferredPin)} is unavailable for LED data. Pick another pin.
@@ -2294,7 +2300,7 @@ export function StripDiscoveryPanel({
                 <>
                   {choosingSparePin
                     ? !profile && <p className="strip-discovery-pin-caption">Board model unconfirmed</p>
-                    : <p className="strip-discovery-pin-caption">{profile ? boardTitle(profile) : 'Board model unconfirmed'} · {eligiblePins.length ? 'Eligible LED pins' : 'No eligible pins reported'}</p>}
+                    : <p className="strip-discovery-pin-caption">{profile ? boardTitle(profile) : 'Board model unconfirmed'} · {!portsKnown ? 'Pins not verified' : eligiblePins.length ? 'Eligible LED pins' : 'No eligible pins reported'}</p>}
                   {pinList}
                 </>
               )}

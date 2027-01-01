@@ -773,3 +773,33 @@
   .plab-screen .plab-toolbar .plab-build-scene { font-size: var(--text-micro); }
   .plab-screen .plab-toolbar .plab-build-scene { padding-inline: var(--space-1); }
 }
+
+.plab-screen .plab-audition {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+}
+.plab-screen .plab-audition :is(.plab-listen,.plab-play) { margin: 0; }
+.plab-screen .plab-workflow-step:last-child { margin-inline-start: var(--space-2); }
+.plab-screen .plab-workflow .plab-workflow-step[aria-current="step"] {
+  color: var(--control-selected-ink);
+  background: var(--control-selected);
+}
+.plab-screen .plab-audition .plab-play { color: var(--text-hi); }
+.plab-screen .plab-creative-intro .plab-creative-save-state.is-unsaved { color: var(--layer-1); }
+.plab-screen .plab-recipe-files[open] > summary { color: var(--accent-hi); }
+.plab-screen .plab-recipe-files > summary:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.plab-screen .plab-actions .plab-changed {
+  display: inline-block;
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  background: var(--layer-1);
+  border-radius: 50%;
+}
+@media (max-width: 520px) {
+  .plab-screen .plab-workflow-step:last-child { margin-inline-start: 0; }
+  .plab-screen .plab-actions .plab-changed { width: var(--space-1); height: var(--space-1); }
+}

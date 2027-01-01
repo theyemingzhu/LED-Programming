@@ -1,0 +1,197 @@
+/* Keep each device's wiring, output limits and maintenance legible in the
+   side rail as well as the two-column facts view. */
+.card-workspace-screen .lw-facts .ct-device-chip {
+  --chip-ink: var(--accent-hi);
+  width: var(--control-h-sm);
+  flex: none;
+}
+.lw-facts.is-compact .fact-group-title {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-hi);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-soft);
+}
+.card-workspace-screen .card-reset-review[role="group"] {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--warn) 6%, var(--bg-panel));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-lg);
+}
+.card-workspace-screen .card-reset-review[role="group"] > .lw-link { color: var(--warn); }
+.strip-discovery .strip-discovery-pin-list .pin-connector {
+  grid-column: 1 / -1;
+  font-size: var(--text-small);
+  color: var(--text-mid);
+  overflow-wrap: anywhere;
+}
+.strip-discovery .strip-discovery-pin-list + .strip-discovery-pin-list { margin-top: var(--space-3); }
+.lw-board-toolbar .board-file-actions {
+  background: var(--bg-panel);
+  border-radius: var(--r-lg);
+  padding: var(--space-1);
+}
+.lw-board-toolbar .board-profile-actions { padding-block: var(--space-1); }
+@media (max-width: 660px) {
+  .lw-board-toolbar :is(.board-profile-actions, .board-file-actions) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1 1 100%;
+  }
+  .lw-board-toolbar .board-profile-actions .btn:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+}
+
+.set .set-card-destination { margin-bottom: var(--space-4); }
+.set .set-card-destination .set-v > div { min-width: 0; }
+.set .set-card-destination .copy-target {
+  color: var(--text-mid);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.set .set-card-destination .copy-target strong { color: var(--text-hi); }
+.set .set-card .set-v-inline { font-variant-numeric: tabular-nums; }
+.set .set-card .sec-h { flex-wrap: wrap; }
+.card-tool-detail > summary {
+  cursor: pointer;
+  font-size: var(--text-body);
+  color: var(--text-hi);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.card-support-panel .release-origin { overflow-wrap: anywhere; }
+.card-support-panel .trail-ident {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--text-mid);
+  font-size: var(--text-small);
+}
+.card-support-panel .trail-ident h3 { margin: 0; }
+.card-support-panel .set-actions .history-clear { margin-inline-start: auto; }
+.card-workspace-screen .card-support-group > h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-hi);
+  font-size: var(--text-body);
+}
+.card-support-group > h2 .lw-icon { color: var(--accent-hi); }
+.card-support-group .card-support-grid > .btn:only-child { grid-column: 1 / -1; }
+.card-workspace-screen .card-support-group .card-support-grid > .btn {
+  align-content: start;
+  padding: var(--space-3);
+  gap: var(--space-1);
+  border-radius: var(--space-2);
+}
+.card-support-grid .support-write-note { color: var(--warn); font-size: var(--text-small); }
+
+.card.install-handoff .bridge-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--border-soft);
+  padding-top: var(--space-3);
+}
+.bridge-resume label {
+  flex-basis: 100%;
+  font-size: var(--text-body);
+  color: var(--text-hi);
+  font-weight: 600;
+}
+.card.install-handoff .bridge-resume .pm-input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: var(--control-h);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--control-edge);
+  padding-inline: var(--space-2);
+  background: var(--bg-canvas);
+  color: var(--text-hi);
+}
+.card.install-handoff .bridge-resume .pm-input:focus-visible { outline: 2px solid var(--accent); }
+.card.install-handoff .bridge-resume .btn { min-height: var(--control-h); }
+.fl .card.erase-options {
+  margin-top: var(--space-3);
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+}
+.fl .card.erase-options > .k { color: var(--warn); }
+.inst .inst-stepbody .inst-step-action { margin-top: var(--space-2); white-space: normal; height: auto; min-height: var(--control-h); }
+.prod-handoff .btn { margin-block-start: var(--space-3); }
+.prod-handoff code { overflow-wrap: anywhere; white-space: normal; }
+
+/* The primary find action stays in the guide. File and drawing commands
+   form a pair, separate from the alternative setup path. */
+.card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-worker-start[data-start-panel="overview"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--space-3);
+  gap: var(--space-2);
+  background: var(--bg-panel);
+}
+.lw-mod-status [data-start-panel="overview"] .lw-worker-start-path:first-child:nth-last-child(3) {
+  grid-column: 1 / -1;
+}
+.card-workspace-screen .lw-mod-status .lw-worker-start[data-start-panel="overview"] .lw-worker-start-path {
+  min-height: var(--control-h-touch);
+  align-items: center;
+  justify-content: start;
+  flex-direction: row;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--space-2);
+  background: var(--bg-elev);
+  white-space: normal;
+}
+.card-workspace-screen .lw-mod-status .lw-worker-start[data-start-panel="overview"] .lw-worker-start-path:hover {
+  border-color: var(--accent-line);
+  background: var(--control-hover);
+}
+.card-workspace-screen .lw-mod-status .lw-worker-start[data-start-panel="overview"] .lw-worker-start-path.btn.primary {
+  border-color: var(--accent-line);
+  background: var(--control-selected);
+}
+.card-workspace-screen .lw-mod-status [data-start-panel="overview"] .lw-worker-start-path strong {
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.lw-facts.is-compact .fact-group-title {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.lw-facts.is-compact .fact-group-title .lw-icon,
+.card-workspace-screen .lw-mod-status [data-start-panel="overview"] .lw-icon,
+.card-workspace-screen .set .card.set-card > .sec-h .lw-icon {
+  color: var(--accent-hi);
+  flex-shrink: 0;
+}
+.card-workspace-screen .set .card.set-card > .sec-h:has(.lw-icon) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.card-workspace-screen .set .card.set-card > .sec-h:has(.lw-icon) .t { font-size: var(--text-body); }
+.card-workspace-screen .set .card.set-card > .sec-h:has(.lw-icon) .m {
+  width: auto;
+  margin-inline-start: auto;
+  color: var(--text-mid);
+}
+
+.inst .inst-wiring-checks {
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border-radius: var(--space-2);
+}
+.inst .inst-wiring-checks .inst-stop strong { font-size: var(--text-small); color: var(--warn); }
+.inst .inst-wiring-checks .inst-stop span { font-size: var(--text-small); color: var(--text-mid); }

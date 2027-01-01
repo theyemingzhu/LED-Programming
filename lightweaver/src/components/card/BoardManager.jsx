@@ -851,10 +851,12 @@ export function BoardManager({
               {library.profiles.length > 0 && <optgroup label="Saved in this browser">{library.profiles.map(item => <option key={item.id} value={item.id}>{boardTitle(item)}</option>)}</optgroup>}
             </select>
           </label>
-          <div className="lw-board-actions">
+          <div className="lw-board-actions board-profile-actions" role="group" aria-label="Board designs">
             {!reference && <button type="button" className="btn" onClick={() => { setDraft(profile); setNotice(null); setLastPositionChange(null); }}>Edit profile</button>}
             <button type="button" className={reference ? "btn primary" : "btn"} onClick={() => begin(profile)}>Copy this board</button>
             <button type="button" className="btn" onClick={() => begin()}>Start blank</button>
+          </div>
+          <div className="lw-board-actions board-file-actions" role="group" aria-label="Board files">
             <button type="button" className="btn" onClick={() => fileInput.current.click()}>Import JSON</button>
             <button type="button" className="btn" onClick={exportFile}>Export JSON</button>
             <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Import board profile JSON file" onChange={importFile} />

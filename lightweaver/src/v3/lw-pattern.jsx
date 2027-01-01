@@ -5395,8 +5395,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                        const paletteFill = palette?.length > 1 ? `linear-gradient(90deg, ${palette.join(', ')})` : palette?.[0];
                        return <div
                          key={row.id}
-                         className={`pm-section-entry${selected ? ' on' : ''}${patternDropTargetId === row.id ? ' is-pattern-drop-target' : ''}${paletteFill ? ' has-fill' : ''}`}
-                         style={paletteFill ? { '--pm-fill': paletteFill } : undefined}
+                         className={`pm-section-entry${selected ? ' on' : ''}${patternDropTargetId === row.id ? ' is-pattern-drop-target' : ''}`}
                          data-section-order-id={canReorder ? row.id : undefined}
                          data-drop-target={sectionDropTarget === row.id || undefined}
                          onDragOver={event => {
@@ -5515,7 +5514,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>
                 {onRoomTabChange && <PatternTabs tab={roomTab === 'stacks' ? '' : roomTab} onTab={onRoomTabChange}/>}
                 {paneTab && !layersMode && <p className="pt-empty">Add lights in Layout first. Then this makes patterns for them.</p>}
-                {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetPlace} piece={pieceOnTiles} playlist={standaloneController?.playlist}
+                {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetPlace} arrangement={compNameOpen} piece={pieceOnTiles} playlist={standaloneController?.playlist}
                   update={updateArrangements} onOpenFull={() => { window.location.hash = '#screen=look-design'; }}/>}
                 {expandedStackId !== null && libraryTab === 'stacks' && (
                   <div className="project-stack-inline-editor" id="stack-editor" ref={stackEditorRef}>
@@ -5554,6 +5553,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           }}>
                           <button type="button" className="project-stack-name-button project-stack-card-head" aria-label={`Select ${saved.label}`} aria-pressed={saved.id === activeLookId} onClick={() => selectSavedStack(saved, summary.review.needsReview)}>
                             <strong>{saved.label}</strong>
+                            <small>{summary.sections.length} {summary.sections.length === 1 ? 'section' : 'sections'}</small>
                           </button>
                           <div className="project-stack-art" aria-hidden="true">
                             <LookArtwork segments={lookArtSegments} viewBox={viewBox} colorsForTarget={id => {
@@ -5583,7 +5583,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           {sectionFixResult('library', saved.id)}
                         </article>;
                       })}
-                      {!savedLooks.length && !layersMode && <p className="project-stack-empty">No saved looks yet. Choose a pattern for each section, then save a complete look.</p>}
+                      {!savedLooks.length && !layersMode && <div className="project-stack-empty">
+                        <strong>No saved looks yet</strong>
+                        <span>{sectionCount ? `Includes ${sectionCount} ${sectionCount === 1 ? 'section' : 'sections'} in this project.` : 'Includes the whole piece in this project.'}</span>
+                        <button type="button" className="btn primary" data-testid="save-current-look" disabled={lookSaveDisabled || handoffInvalid} onClick={savePreset}>Save current look</button>
+                      </div>}
                     </div>
                   </div> : <div className="pm-pattern-bank" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'patterns')} aria-labelledby={stackLibraryTabId('lighting-library', 'patterns')}>
                   <div className="pm-bank-bar">

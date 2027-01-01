@@ -2216,31 +2216,33 @@ export default function PatternLabScreen({
                       : (previewRecipe ? 'Mapped to current artwork' : 'No source selected')}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  className="plab-listen"
-                  data-testid="pattern-lab-listen"
-                  aria-pressed={liveAudio.listening}
-                  title="Let the preview hear the room through this computer's microphone"
-                  onClick={liveAudio.toggle}
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-                  <span className="plab-listen-label">{liveAudio.listening ? 'Listening' : 'Listen'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="plab-play"
-                  disabled={!previewRecipe}
-                  aria-pressed={playing}
-                  onClick={() => {
-                    if (auditionStopId) {
-                      setAuditionStopId(null);
-                      setPlaying(true);
-                    } else {
-                      setPlaying(value => !value);
-                    }
-                  }}
-                >{auditionStopId ? 'Resume journey' : playing ? 'Pause' : 'Play'}</button>
+                <div className="plab-audition" role="group" aria-label="Preview playback">
+                  <button
+                    type="button"
+                    className="plab-listen"
+                    data-testid="pattern-lab-listen"
+                    aria-pressed={liveAudio.listening}
+                    title="Let the preview hear the room through this computer's microphone"
+                    onClick={liveAudio.toggle}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+                    <span className="plab-listen-label">{liveAudio.listening ? 'Listening' : 'Listen'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="plab-play"
+                    disabled={!previewRecipe}
+                    aria-pressed={playing}
+                    onClick={() => {
+                      if (auditionStopId) {
+                        setAuditionStopId(null);
+                        setPlaying(true);
+                      } else {
+                        setPlaying(value => !value);
+                      }
+                    }}
+                  >{auditionStopId ? 'Resume journey' : playing ? 'Pause' : 'Play'}</button>
+                </div>
                 <button
                   ref={drawerTriggerRef}
                   type="button"
@@ -2597,7 +2599,7 @@ export default function PatternLabScreen({
                 of the sheet that is visible at EVERY detent — peek, half and
                 full — so an undo is never something the owner has to go and
                 find. */}
-            <div className="plab-sheet-footer" data-testid="pattern-lab-primary-actions">
+            <div className="plab-sheet-footer" data-testid="pattern-lab-primary-actions" role="group" aria-label="Save draft or add to project">
               {message && <p className="plab-save-status" data-testid="pattern-lab-save-status" aria-live="polite">{message}</p>}
               {undoEntry && (
                 <div className="plab-undo-bar" data-testid="pattern-lab-undo-bar" role="status">
@@ -2639,15 +2641,19 @@ export default function PatternLabScreen({
               {draft && <div className="plab-actions">
                 <button
                   id="plab-save-private"
-                  aria-describedby="plab-draft-visibility"
+                  aria-describedby={creativeSaveState === 'unsaved' ? 'plab-changes plab-draft-visibility' : 'plab-draft-visibility'}
                   title="Owners and Workers can see synced drafts."
                   type="button"
                   className="btn"
                   disabled={!draft || sectionState?.supported === false || !layerTargetValidation.valid}
                   onClick={draft.base?.kind === 'color-journey' ? keepCreativeLook : saveDraft}
-                >{draft.base?.kind === 'color-journey' && creativeSavedVersion
+                >
+                  {creativeSaveState === 'unsaved' && <span className="plab-changed" aria-hidden="true" title="Unsaved changes" />}
+                  {draft.base?.kind === 'color-journey' && creativeSavedVersion
                     ? 'Update draft'
-                    : saveOptions?.canReplace ? 'Save new draft' : 'Save draft'}</button>
+                    : saveOptions?.canReplace ? 'Save new draft' : 'Save draft'}
+                </button>
+                {creativeSaveState === 'unsaved' && <span id="plab-changes" hidden>Unsaved changes</span>}
                 {(draft.base?.kind === 'color-journey' ? Boolean(creativeSavedVersion) : saveOptions?.canReplace) && (
                   <button
                     type="button"
@@ -2658,13 +2664,7 @@ export default function PatternLabScreen({
                     onClick={draft.base?.kind === 'color-journey' ? saveCreativeCopy : replaceSavedDraft}
                   >{draft.base?.kind === 'color-journey' ? 'Save new draft' : saveOptions.replaceLabel}</button>
                 )}
-                {/* File in/out is library housekeeping, not playing. It is
-                    hidden at the peek and half detents (CSS) so the play
-                    strip's action row stays one line of two full-size save
-                    buttons instead of wrapping to two rows of clipped
-                    labels, which is what it did the moment Replace joined
-                    it. Both are back at full height, where the drafts list
-                    and the browser live. */}
+                {/* Keep file actions available at every sheet height without crowding the save row. */}
                 <details className="plab-recipe-files">
                   <summary>Recipe files</summary>
                   <div>

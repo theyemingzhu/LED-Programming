@@ -12,6 +12,7 @@
    native, not bolted on. */
 import { OLD_CARD_TOUCH_SENTENCE, cardNeedsTouch } from '../lib/cardNeedsTouch.js';
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { IconBoard, IconHardware, IconLayout, IconPlay, IconSavedWork, IconTogether } from '../components/card/CardIcons.jsx';
 import { I, SWATCHES } from './lw-shared.jsx';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
@@ -422,10 +423,10 @@ const SettingsFieldContext = createContext(null);
             {!embedded && <h1 className="set-title">Settings</h1>}
 
             {/* ── Live-only: Card connection (top section, mockup idiom) ── */}
-            {showCard && <div className="set-cols set-cols-1">
+            {showCard && <div className="set-cols set-card-destination">
               <div className="set-col">
                 <section className="card set-card is-live">
-                  <div className="sec-h"><span className="t">Card connection</span><span className="m">{directPushAvailable ? 'local card write' : 'copy or download'}</span></div>
+                  <div className="sec-h"><IconHardware /><span className="t">Card connection</span></div>
                   {/* Studio could not package this project for the card. Said
                       here, plainly, instead of thrown during render — see the
                       comment on preparedDeploymentAttempt above. */}
@@ -449,8 +450,14 @@ const SettingsFieldContext = createContext(null);
                       <FieldInput className="pm-input" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
                     </div>
                   </Row>
+                </section>
+              </div>
+              <div className="set-col">
+                <section className="card set-card">
+                  <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span><span className="m">{directPushAvailable ? 'local card write' : 'copy or download'}</span></div>
                   <Row label="Editable project" hint="A full project copy; separate from the installed configuration" stack>
                     <div>
+                      <p className="copy-target">Destination <strong>{cardLink?.card?.id || 'No card selected'}</strong></p>
                       <div className="set-actions">
                         <button
                           className="btn primary"
@@ -465,7 +472,7 @@ const SettingsFieldContext = createContext(null);
                           <button className="btn ghost-sm" type="button" onClick={() => cardProjectSaveAbortRef.current?.abort()}>Cancel</button>
                         )}
                       </div>
-                      <p className="hh">{cardNeedsTouch(cardLink?.readiness)
+                      <p className="hh">{!cardLink?.card?.id ? 'Connect a card to save a project copy.' : cardNeedsTouch(cardLink?.readiness)
                         ? 'When prompted, touch a physical control on the card. The card must confirm that gesture before Studio can save.'
                         : 'Studio saves to this exact card. Nothing needs pressing on the card.'}</p>
                       <p className="hh">Open copy: <strong>{projectCopySource}</strong>{cardProjectSave.progress ? ` · ${cardProjectSave.progress}` : ''}</p>
@@ -481,16 +488,14 @@ const SettingsFieldContext = createContext(null);
             <div className="set-cols">
               <div className="set-col">
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Project</span></div>
+                  <div className="sec-h"><IconLayout /><span className="t">Project</span><span className="m">Name and timing</span></div>
                   <Row label="Project name"><FieldInput className="pm-input" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></Row>
                   <Row label="Default BPM" hint="Used for beat-quantized clip recording"><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
                   <Row label="Show duration" hint="Total timeline length"><div className="set-v-inline"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /><span className="set-u">sec</span></div></Row>
                 </section>}
 
-                {showPreferences && <WorkspacePrefsSection />}
-
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Pattern palette</span><span className="m">Read by all patterns</span></div>
+                  <div className="sec-h"><IconTogether /><span className="t">Pattern palette</span><span className="m">Read by all patterns</span></div>
                   <div className="set-pal">
                     {palette.map((s, i) => (
                       <span key={i} className="set-palsw" style={{ background: s }}>
@@ -502,8 +507,7 @@ const SettingsFieldContext = createContext(null);
                 </section>}
 
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Look defaults</span></div>
-                  <Row label="Theme"><Seg opts={THEME_LABELS} val={themeLabel} set={(o) => setTweak('theme', THEME_VALUE[o])} /></Row>
+                  <div className="sec-h"><IconPlay /><span className="t">Look defaults</span><span className="m">Project playback</span></div>
                   <Row label="Master speed default"><Range value={masterSpeed} set={setMasterSpeed} min={0.1} max={3} step={0.01} fmt={(v) => `${v.toFixed(2)}×`} /></Row>
                   <Row label="Motion smoothing"><Seg opts={SMOOTH_LABELS} val={smoothLabel} set={(o) => setMotionSmoothing(SMOOTH_VALUE[o])} /></Row>
                   <Row label="Master brightness"><Range value={Math.round(masterBrightness * 100)} set={(v) => setMasterBrightness(v / 100)} min={5} max={100} step={1} fmt={(v) => `${v}%`} /></Row>
@@ -520,22 +524,26 @@ const SettingsFieldContext = createContext(null);
                     wide module with its controls marooned at the far right
                     instead of two readable columns. */}
                 {showCard && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Dial / encoder</span><span className="m">physical knob</span></div>
+                  <div className="sec-h"><IconBoard /><span className="t">Dial / encoder</span><span className="m">Physical controls</span></div>
                   <Row label="Rotate direction" hint="Which way turns the brightness up"><Seg opts={["CW brighter", "CW dimmer"]} val={encoderDir === 'clockwise-dimmer' ? 'CW dimmer' : 'CW brighter'} set={(o) => updateController({ controls: { encoder: { rotateDirection: o === 'CW dimmer' ? 'clockwise-dimmer' : 'clockwise-brighter' } } })} /></Row>
                   <Row label="Brightness step" hint="How much each click changes brightness"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
                 </section>}
               </div>
 
               <div className="set-col">
+                {showPreferences && <WorkspacePrefsSection>
+                  <Row label="Theme"><Seg opts={THEME_LABELS} val={themeLabel} set={(o) => setTweak('theme', THEME_VALUE[o])} /></Row>
+                </WorkspacePrefsSection>}
+
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Rendering</span></div>
+                  <div className="sec-h"><IconBoard /><span className="t">Rendering</span><span className="m">Preview and output</span></div>
                   <Row label="Gamma correction" hint="Corrects LED brightness curve"><button type="button" aria-label="Gamma correction" aria-pressed={gammaEnabled} className={"ex-toggle" + (gammaEnabled ? " on" : "")} onClick={() => setGammaEnabled(!gammaEnabled)} /></Row>
                   <Row label="Canvas resolution" hint="Lower = faster rendering"><Seg opts={RES_LABELS} val={resLabel} set={(o) => setTweak('dpr', RES_VALUE[o])} /></Row>
                   <Row label="Card push fps" hint="Max frames per second sent to the card"><Seg opts={FPS_LABELS} val={fpsLabel} set={(o) => setTweak('wledFps', +o)} /></Row>
                 </section>}
 
                 {showCard && <section className="card set-card is-live">
-                  <div className="sec-h"><span className="t">Card &amp; hardware</span><span className="m">esp32-s3</span></div>
+                  <div className="sec-h"><IconHardware /><span className="t">Card &amp; hardware</span><span className="m">ESP32-S3 · Playback</span></div>
                   <Row label="Runtime mode" hint="What the card plays from on boot"><Seg opts={RUNTIME_LABELS} val={runtimeLabel} set={(o) => updateController({ runtimeMode: RUNTIME_VALUE[o] })} /></Row>
                   {/* The colour order itself is set on Card Home's Color
                       order row (three keys, pushed live and read back). The
@@ -607,7 +615,7 @@ const SettingsFieldContext = createContext(null);
                     import/export, and the recovery copy live there now.
                     Preferences keeps only the doorway. */}
                 {showPreferences && <section className="card set-card" data-testid="projects-area">
-                  <div className="sec-h"><span className="t">Projects</span></div>
+                  <div className="sec-h"><IconSavedWork /><span className="t">Projects</span></div>
                   <Row label="Saved projects" hint="Browser library, online library, import & export, recovery copy" stack>
                     <div className="set-actions">
                       <button className="btn" data-testid="manage-projects" onClick={() => requestProjectsPanel()}>{I.doc}Manage projects</button>
@@ -620,8 +628,11 @@ const SettingsFieldContext = createContext(null);
 
               <div className="set-col">
                 {showAdvanced && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Designer config</span><span className="m">{(configJson.length / 1024).toFixed(1)} KB</span></div>
-                  <div className="set-advanced"><FieldTextarea aria-label="Designer config JSON" readOnly value={configJson} className="set-json" /></div>
+                  <div className="sec-h"><IconBoard /><span className="t">Designer config</span><span className="m">{(configJson.length / 1024).toFixed(1)} KB</span></div>
+                  <details open className="card-tool-detail">
+                    <summary>{projectName || 'Untitled Project'} · Read-only JSON</summary>
+                    <div className="set-advanced"><FieldTextarea aria-label="Designer config JSON" readOnly value={configJson} className="set-json" /></div>
+                  </details>
                 </section>}
               </div>
             </div>

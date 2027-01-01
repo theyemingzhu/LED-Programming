@@ -354,7 +354,6 @@ import { withHomePage } from '../lib/homeRoute.js';
             <div className="technician-disclosure-label">Technician diagnostics</div>
             <div className="fl">
             <div>
-              <div className="eyebrow">Advanced tools</div>
               <TechnicianHeading className="flash-screen-title">Manual firmware tools</TechnicianHeading>
               <p className="flash-screen-intro">Manual firmware files, offsets, erase controls, and the serial log are kept here for trained repair work.</p>
             </div>
@@ -394,6 +393,8 @@ import { withHomePage } from '../lib/homeRoute.js';
               <div className="card opt-grid">
                 <span className="k">Address</span>
                 <input className="num-input" aria-label="Flash address" style={{ width: 110, textAlign: "left" }} value={addr} onChange={(e) => setAddr(e.target.value)} />
+              </div>
+              <div className="card opt-grid erase-options" role="group" aria-label="Erase options">
                 <span className="k">Erase all</span>
                 <label className="ex-check" style={{ margin: 0 }}>
                   <input type="checkbox" checked={erase} onChange={() => { setErase((x) => !x); setEraseConfirmed(false); }} />
@@ -459,7 +460,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         break;
       case 'launch-native-bridge':
       case 'install-native-bridge':
-        firstStep = 'Use secure Studio in a browser with USB support, or continue on another supported computer.';
+        firstStep = 'Open led.mandalacodes.com in Chrome or Edge on a computer.';
         break;
       case 'needs-safe-recovery':
       case 'needs-card-update':
@@ -519,7 +520,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             </button>
             {bridgeState === 'waiting-for-bridge' && <p>Bridge can inspect the exact card without erasing it. Complete the preserving update in Chrome or another browser with USB support. Keep this tab available, or paste the one-time return code below.</p>}
             {bridgeState === 'return-pending' && <p>Return pending while Studio validates the code and acknowledges the saved Bridge result.</p>}
-            <form onSubmit={async event => {
+            <form className="bridge-resume" aria-label="Return from Bridge" onSubmit={async event => {
                 event.preventDefault();
                 setReturnError('');
                 setBridgeState('return-pending');
@@ -533,8 +534,8 @@ import { withHomePage } from '../lib/homeRoute.js';
                 } finally { channel.close(); }
               }}>
                 <label htmlFor="installer-bridge-return-code">Return code from Bridge</label>
-                <input id="installer-bridge-return-code" value={returnCode} onChange={event => setReturnCode(event.target.value)} autoComplete="off" spellCheck="false" maxLength={904} />
-                <button type="submit" disabled={!returnCode.trim() || bridgeState === 'return-pending'}>Resume in this tab</button>
+                <input className="pm-input" id="installer-bridge-return-code" value={returnCode} onChange={event => setReturnCode(event.target.value)} autoComplete="off" spellCheck="false" maxLength={904} />
+                <button className="btn" type="submit" disabled={!returnCode.trim() || bridgeState === 'return-pending'}>Resume in this tab</button>
             </form>
             {action.id === 'install-native-bridge' && <p>A verified signed installer is not yet available. Studio does not offer an unsigned download.</p>}
             {returnError && <p role="alert">{returnError}</p>}

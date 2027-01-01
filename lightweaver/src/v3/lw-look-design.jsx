@@ -122,7 +122,7 @@ export function LookDesignScreen({ active = true }) {
           // reads as a broken or switched-off screen.
           <div className="look-design-start" data-testid="look-design-start">
             <p>Six versions of a look, made for your piece.</p>
-            <button type="button" className="btn primary" onClick={() => setStartRequest(n => n + 1)}>Start designing</button>
+            <button type="button" className="btn primary" data-testid="look-designer-on" onClick={() => setStartRequest(n => n + 1)}>Start designing</button>
           </div>
         )}
         {shown.length ? null : (
@@ -135,7 +135,7 @@ export function LookDesignScreen({ active = true }) {
       <aside className="look-design-side side" aria-label="Look designer controls">
         {panesFit && <PaneBar name="Controls"/>}
         {shown.length > 0 && (
-          <LookDesignerControl strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre} startRequest={startRequest}/>
+          <LookDesignerControl stageStart strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre} startRequest={startRequest}/>
         )}
       </aside>
       {panesFit && <PaneDock set={LOOK_DESIGN_PANES}/>}

@@ -76,6 +76,16 @@ export function IconLayout(props) {
   );
 }
 
+/** A saved design in a folder. */
+export function IconSavedWork(props) {
+  return (
+    <Icon {...props}>
+      <path d="M3 7V5a1.5 1.5 0 0 1 1.5-1.5h4L11 6h4.5A1.5 1.5 0 0 1 17 7.5v6.75a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.25V7Z" />
+      <path d="M3 8.5h14" />
+    </Icon>
+  );
+}
+
 /** A disclosure chevron pointing right. */
 export function IconChevron(props) {
   return (

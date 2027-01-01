@@ -136,8 +136,12 @@ function LookThumbs({ tiles, chosen, model, onPick }) {
 // The look designer sits beside Placed look in the strip list: one more way to
 // try a look on the artwork, never a screen of its own. Four depths: pick,
 // bend, touch (on the canvas), and "Tune it yourself". Nothing here is saved.
-export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artworkCentre = null, startRequest = 0 }) {
+export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artworkCentre = null, startRequest = 0, stageStart = false }) {
   const state = useLookDesigner();
+  const activeMode = useRef(null);
+  useEffect(() => {
+    if (stageStart && startRequest && state.look) activeMode.current?.focus({ preventScroll: true });
+  }, [stageStart, startRequest, state.look]);
   const placed = usePlacedLookPreview();
   const { look, model, tiles, chosen } = state;
   const on = Boolean(look);
@@ -261,12 +265,13 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
   return (
     <section className="la-placed ld" data-testid="layout-look-designer" aria-label="Look designer">
       <span className="la-symmetry-k" id="layout-look-designer-label">Look designer</span>
-      <div className="la-symmetry-seg is-pair" role="group" aria-labelledby="layout-look-designer-label">
+      <div className="la-symmetry-seg is-pair" hidden={stageStart && !on} role="group" aria-labelledby="layout-look-designer-label">
         <button type="button" className="btn" aria-pressed={!on} data-testid="look-designer-off"
                 onClick={() => setLookDesigner(null)}>None</button>
-        <button type="button" className="btn" aria-pressed={on} data-testid="look-designer-on" onClick={turnOn}>Design a look</button>
+        {(!stageStart || on) && <button ref={activeMode} type="button" className="btn" aria-pressed={on} data-testid="look-designer-on" onClick={turnOn}>Design a look</button>}
       </div>
-      {!on && <p className="la-symmetry-note">Studio makes six versions of a look for your piece. Pick one, change it, then save it as a look to play on the card.</p>}
+      {stageStart && !on && <p className="la-symmetry-note">Pick a variation, tune its motion and save it to your project.</p>}
+      {!stageStart && !on && <p className="la-symmetry-note">Studio makes six versions of a look for your piece. Pick one, change it, then save it as a look to play on the card.</p>}
       <KeptLooks onOpen={openKept}/>
       {on && model && (
         <div className="ld-body">

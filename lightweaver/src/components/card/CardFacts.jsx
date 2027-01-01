@@ -1,3 +1,5 @@
+import { IconBoard, IconPower, IconRecovery } from './CardIcons.jsx';
+import { DeviceChip } from './DeviceChip.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { WIRING_DISCOVERY_LINK, WiringPinEvidence, WiringReplacementLinks, wiringPinEvidence } from './WiringPinEvidence.jsx';
 import { cardFactLightCounts } from '../../lib/discoveryCommit.js';
@@ -345,6 +347,7 @@ export function CardFacts({
     <section className="lw-mod lw-facts is-compact" data-testid="card-facts" aria-label="This card" tabIndex={-1}>
       <div className="lw-mod-head">
         <span className={`lw-led${pinEvidence.livePins !== null ? ' is-live' : ''}`} aria-hidden="true" />
+        {homeName.cardId && <DeviceChip title={homeName.title} />}
         <span className="t">This card</span>
         <span className="m">ESP32-S3{developmentBuild && ' · build dev'}</span>
       </div>
@@ -383,6 +386,7 @@ export function CardFacts({
               )}
             </Row>
           )}
+          <h3 className="fact-group-title"><IconBoard size={16} />Wiring</h3>
           <Row
             label={designCount ? 'Lights in Studio' : 'Lights'}
             hint={awaitingFirstCard ? '' : pinEvidence.countHistoryUnknown ? 'Last counted: unknown'
@@ -483,7 +487,7 @@ export function CardFacts({
               <button type="button" className={`lw-key${gammaOn ? '' : ' on'}`} aria-pressed={!gammaOn} title="Colors go to the strip unchanged; pale colors look white" onClick={() => setGamma(false)}>Raw</button>
             </div>
           </Row>
-          <Row label="Outputs" testId="fact-outputs" block>
+          <Row label="Pins" testId="fact-outputs" block>
             <details className="lw-outputs" open={pinEvidence.hasMismatch}>
               <summary>
                 <span className="lw-outputs-sum" title={`${outputsSummary} · ${outputsState}`}>
@@ -514,45 +518,7 @@ export function CardFacts({
           </Row>
         </div>
         <div className="lw-facts-col">
-          <Row
-            label="Card software"
-            hint={releaseHint}
-            hintTone={updateRequired ? 'warn' : ''}
-            // Advice is never cut off with an ellipsis: these hints are
-            // whole sentences an owner acts on.
-            wrapHint
-            testId="fact-release"
-            action={updateAvailable ? (
-              <button
-                type="button"
-                className="btn lw-fact-act"
-                data-testid={updateRequired ? 'setup-update-card-required' : 'setup-update-card'}
-                onClick={() => go(releaseHref)}
-              >Update card</button>
-            ) : null}
-          >
-            {updateAvailable ? (
-              <Readout dim={installedBuildLabel === null}>{installedBuildLabel ?? 'Unknown'}</Readout>
-            ) : (
-              <a className="lw-rv-link" href={releaseHref} data-testid="fact-release-open" title="Card software" onClick={linkTo(releaseHref)}>
-                <Readout dim={installedBuildLabel === null}>
-                  {updateRequired && !installedBuildLabel ? 'Check for update'
-                    : firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
-                </Readout>
-                {(!updateRequired || installedBuildLabel) && <span className="lw-sr-only"> Card software</span>}
-                <Icon.Go />
-              </a>
-            )}
-          </Row>
-          {pendingInstallationVerification && (
-            <Row
-              label="Saved looks"
-              hint="Playback on the lights has yet to be checked."
-              note={!pendingInstallationVerification.retained && <span className="hh lw-fact-note">This browser couldn’t save the reminder.</span>}
-              testId="fact-post-update-verification"
-              action={onReviewInstalledLooks ? <button type="button" className="btn lw-fact-act" onClick={onReviewInstalledLooks}>Review saved looks</button> : null}
-            />
-          )}
+          <h3 className="fact-group-title"><IconPower size={16} />Output</h3>
           <Row
             label="Power"
             hint={heldCeiling !== null
@@ -605,6 +571,46 @@ export function CardFacts({
                 30% or less"); the card's own 0 to 255 scale meant nothing. */}
             <Readout>{`${Math.round(brightness255 / 255 * 100)}%`}</Readout>
           </Row>
+          <h3 className="fact-group-title"><IconRecovery size={16} />Maintenance</h3>
+          <Row
+            label="Card software"
+            hint={releaseHint}
+            hintTone={updateRequired ? 'warn' : ''}
+            // Advice is never cut off with an ellipsis: these hints are
+            // whole sentences an owner acts on.
+            wrapHint
+            testId="fact-release"
+            action={updateAvailable ? (
+              <button
+                type="button"
+                className="btn lw-fact-act"
+                data-testid={updateRequired ? 'setup-update-card-required' : 'setup-update-card'}
+                onClick={() => go(releaseHref)}
+              >Update card</button>
+            ) : null}
+          >
+            {updateAvailable ? (
+              <Readout dim={installedBuildLabel === null}>{installedBuildLabel ?? 'Unknown'}</Readout>
+            ) : (
+              <a className="lw-rv-link" href={releaseHref} data-testid="fact-release-open" title="Card software" onClick={linkTo(releaseHref)}>
+                <Readout dim={installedBuildLabel === null}>
+                  {updateRequired && !installedBuildLabel ? 'Check for update'
+                    : firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
+                </Readout>
+                {(!updateRequired || installedBuildLabel) && <span className="lw-sr-only"> Card software</span>}
+                <Icon.Go />
+              </a>
+            )}
+          </Row>
+          {pendingInstallationVerification && (
+            <Row
+              label="Saved looks"
+              hint="Playback on the lights has yet to be checked."
+              note={!pendingInstallationVerification.retained && <span className="hh lw-fact-note">This browser couldn’t save the reminder.</span>}
+              testId="fact-post-update-verification"
+              action={onReviewInstalledLooks ? <button type="button" className="btn lw-fact-act" onClick={onReviewInstalledLooks}>Review saved looks</button> : null}
+            />
+          )}
           {health ? (
             <div className="lw-fact is-last lw-fact-health" data-testid="card-checks-recovery">
               <span className="kk">Health</span>

@@ -157,7 +157,11 @@ export function CardActionTrail({ onClose, link }) {
         {onClose && <button type="button" className="btn" onClick={onClose}>Close</button>}
       </div>
       {onClose && <ActiveCard link={link} trail={trail} boot={boot} stale={stale} />}
-      {latest && <h3>Action history</h3>}
+      {latest && <div className="trail-ident">
+        <h3>Action history</h3>
+        <time dateTime={new Date(latest.at).toISOString()}>{new Date(latest.at).toLocaleString()}</time>
+        {latest.cardId && <span>Card {latest.cardId}</span>}
+      </div>}
       {earlier && <p><strong>Earlier save</strong> · {earlier}</p>}
       <p data-testid="card-action-summary">{latest ? summary(latest) : 'No card actions recorded in this tab yet.'}</p>
       {timing && <SaveTiming timing={timing} />}
@@ -168,7 +172,7 @@ export function CardActionTrail({ onClose, link }) {
       {!trail.persistent && <p>Storage is unavailable. Copy the check before reloading.</p>}
       <div className="set-actions">
         <button type="button" className="btn primary" onClick={copy} disabled={!latest}>Copy recent check</button>
-        {!onClose && <button type="button" className="btn" onClick={clearCardActionTrail} disabled={!latest}>Clear recent check</button>}
+        {!onClose && <button type="button" className="btn history-clear" onClick={clearCardActionTrail} disabled={!latest}>Clear recent check</button>}
       </div>
       {message && <p role="status">{message}</p>}
       {latest && <textarea readOnly className="set-json" data-testid="card-action-text" aria-label="Recent check details" value={text} />}

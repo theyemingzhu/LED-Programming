@@ -1,0 +1,9 @@
+.front-door .front-actions {
+  align-items: center;
+  row-gap: var(--space-1);
+}
+.front-door .front-actions .front-more {
+  margin: 0;
+  text-align: start;
+  flex-basis: 100%;
+}

@@ -569,7 +569,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     <section className="cloud-library-guidance session-recovery">
       <strong role="alert">Could not check your sign-in.</strong>
       <p>You can still work locally. Online saving is paused.</p>
-      <button type="button" className="btn primary" onClick={() => {
+      <button type="button" className="btn" onClick={() => {
         if (methodsError) retryMethods();
         void library.retrySession();
       }}>Check sign-in again</button>

@@ -33,6 +33,7 @@ import { describeAssociation } from './homeEvents.js';
 import { PaneDock, usePanesFit } from '../../v3/PaneDock.jsx';
 import { HOME_PANES } from '../../lib/panePages.js';
 import './home.css';
+import './library-groups.css';
 
 const VIEW_KEY = 'lw_home_view_v1';
 const TITLES = {
@@ -407,9 +408,9 @@ export function HomeScreen({
         <div className="home-first-panel">
           {back}
           <h2 className="home-title">Open saved work</h2>
-          <div className="home-first-actions">
+          <div className="home-first-actions" role="group" aria-label="Local files and projects">
             {openFile}
-            <button type="button" className="btn" onClick={() => {
+            <button type="button" className="btn primary" onClick={() => {
               onChangePage('recent');
               requestAnimationFrame(() => (searchRef.current || backRef.current)?.focus());
             }}>All projects</button>
@@ -517,18 +518,14 @@ export function HomeScreen({
     body = (
       <>
         {toolbar}
-        {page === 'files' && !fileSupport && (
-          <p className="home-hint">This browser saves a downloaded copy instead. Chrome and the installed app remember files.</p>
-        )}
         {gallery}
         {notices}
-        {(page === 'device' || page === 'recent') && recovery}
       </>
     );
   }
 
-  // Put the library sign-in first in reading and Tab order, including on a small phone.
-  const libraryFirst = page === 'online' && !signedIn;
+  // Keep the selected destination first, including its keyboard order.
+  const libraryFirst = page === 'cards' || (!signedIn && (page === 'online' || page === 'artworks'));
   const pageBody = <div className="home-body" key={page} id="home-body">{body}</div>;
   return (
     <section {...dialogProps} className="home">
@@ -536,7 +533,7 @@ export function HomeScreen({
         {back}
         <div className="home-side-actions">
           {onNew && <button type="button" className="btn primary" onClick={() => void onNew()}>New project</button>}
-          {openFile}
+          {page !== 'files' && openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
         <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
@@ -574,18 +571,23 @@ export function HomeScreen({
           </div>
           <div className="home-open-now-actions">
             {onSave && <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>}
-            <section className="home-file" aria-labelledby="projects-file-heading">
-              <h3 id="projects-file-heading" className="sr-only">Project file</h3>
-              {fileEntry && (
-                <button type="button" className="btn" onClick={() => void onSaveToFile(fileEntry)} title={fileEntry.fileName}>
-                  Save to {fileEntry.fileName}
-                </button>
-              )}
-              <button type="button" className="btn" onClick={() => void onSaveCopyToComputer()}>
-                {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
-              </button>
-            </section>
           </div>
+          <section className="home-file" aria-labelledby="projects-file-heading">
+            <h3 id="projects-file-heading" className={page === 'files' ? 'home-file-title' : 'sr-only'}>Project file</h3>
+            {page === 'files' && openFile}
+            {fileEntry && (
+              <button type="button" className="btn" onClick={() => void onSaveToFile(fileEntry)} title={fileEntry.fileName}>
+                Save to {fileEntry.fileName}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => void onSaveCopyToComputer()}>
+              {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
+            </button>
+            {page === 'files' && !fileSupport && (
+              <p className="home-hint">This browser saves a downloaded copy instead. Chrome and the installed app remember files.</p>
+            )}
+          </section>
+          {(page === 'device' || page === 'recent') && recovery}
         </div>}
 
         {!libraryFirst && pageBody}

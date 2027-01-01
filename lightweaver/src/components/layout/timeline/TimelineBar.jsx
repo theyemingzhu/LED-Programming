@@ -150,16 +150,22 @@ export function TimelineBar({ state, onOpenChange = null, shown = null, liveCard
   useEffect(() => { if (open) setCompsGridOpen(false); }, [open]);
 
   useEffect(() => {
-    const node = bodyRef.current || rootRef.current;
-    if (!node || typeof ResizeObserver !== 'function') return undefined;
-    const watch = new ResizeObserver(() => setWidth(rootRef.current?.clientWidth || 0));
-    watch.observe(rootRef.current);
-    setWidth(rootRef.current?.clientWidth || 0);
+    const node = rootRef.current;
+    if (!node) return undefined;
+    const measure = () => setWidth(node.clientWidth);
+    measure();
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
     return () => watch.disconnect();
   }, []);
   const narrow = width > 0 && width < NARROW_PX;
   const touch = useMediaMatch(TOUCH_QUERY);
-  const compact = touch && width < TOUCH_BAR_PX;
+  // A narrow drawer needs More even on devices reporting a mouse.
+  const compact = narrow || (touch && width < TOUCH_BAR_PX);
 
   // --- the selected Moment, the clock, the zoom -----------------------------
   const selected = moments.find(moment => moment.id === selectedId) || null;

@@ -4,6 +4,7 @@
    radial-halo look, and optionally streamed to the card's LEDs through
    the bridge frame protocol (v1). Compute lives in lib/mandalaEngine.js;
    transport in lib/cardFrameStream.js — this file is UI + wiring only. */
+import './live-show-groups.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import {
@@ -1114,7 +1115,8 @@ function ShowScreen({
 
   const soundStatus = songPaused ? `Paused · ${hearing}`
     : listening ? `Hearing ${hearing} · ${engineMode === 'voices' ? `${voiceCards.length} voices` : modeInfo.name.toLowerCase()}`
-      : 'Quiet · choose a sound source';
+      : 'Quiet · dim glow, no audio input';
+  const destination = benchStripChoices.find(strip => strip.id === benchStripId)?.name || 'Whole design';
 
 
   return (
@@ -1124,26 +1126,30 @@ function ShowScreen({
         {/* top bar */}
         <div className="transport">
           <div className="show-transport-source">
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)' }}>Live sound</span>
+            <span className="sh-source-name">Live sound</span>
             <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>
               {soundStatus}
             </span>
           </div>
           <div className="tp-spring" />
-          <RoomSlot name="primary" active={active}>
           <span className="show-stream-execution">
             {onLights ? 'Streaming from Studio · keep this tab visible' : 'Keep this Studio tab visible during playback'}
           </span>
-          <button
-            type="button"
-            className={'btn' + (lightsClaimed ? ' primary' : '')}
-            onClick={toggleLights}
-            disabled={lightsBusy}
-            aria-pressed={lightsClaimed}
-          >
-            {lightsClaimed ? 'Stop playing on the lights' : 'Play on the lights'}
-          </button>
-          {panesFit && <PanesMenu set={SHOW_PANES}/>}
+          <RoomSlot name="primary" active={active}>
+            <div className="sh-destination" data-testid="show-destination">
+              <strong title={destination}>{destination}</strong>
+              <span>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'No card connected'}</span>
+            </div>
+            <button
+              type="button"
+              className={'btn' + (lightsClaimed ? ' primary' : '')}
+              onClick={toggleLights}
+              disabled={lightsBusy}
+              aria-pressed={lightsClaimed}
+            >
+              {lightsClaimed ? 'Stop playing on the lights' : 'Play on the lights'}
+            </button>
+            {panesFit && <PanesMenu set={SHOW_PANES}/>}
           </RoomSlot>
         </div>
 
@@ -1303,7 +1309,7 @@ function ShowScreen({
                 ternary would put Voices and Mode in one box with What plays.
               */}
               <section className="sh-mod" data-testid="show-section-sound">
-              <div className="sec-h"><span className="t">Sound</span><span className="line" /></div>
+              <div className="sec-h"><span className="t">Sound</span><span className="m">{songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}</span><span className="line" /></div>
               <ChipRow>
                 <Chip on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
                 <Chip on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
@@ -1361,7 +1367,7 @@ function ShowScreen({
                   <span className="mono" style={{ minWidth: 0, fontSize: 'var(--text-micro)', color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</span>
                 </div>
               )}
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <div className="sh-input-level" role="group" aria-label="Input level">
                 <BandMeter label="Deep" value={levels.bass} />
                 <BandMeter label="Middle" value={levels.mid} />
                 <BandMeter label="Sparkle" value={levels.high} />

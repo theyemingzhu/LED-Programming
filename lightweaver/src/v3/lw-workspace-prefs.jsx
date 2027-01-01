@@ -1,3 +1,4 @@
+import { IconLayout } from '../components/card/CardIcons.jsx';
 import { useEffect, useId, useState } from 'react';
 import {
   WORKSPACE_PREFS_EVENT, readDensity, readLightsDownLevel, readShowSelectionPref, readTextSize,
@@ -25,7 +26,7 @@ function Choice({ label, hint, options, value, onChange, testId }) {
   );
 }
 
-export function WorkspacePrefsSection() {
+export function WorkspacePrefsSection({ children }) {
   const [, setTick] = useState(0);
   useEffect(() => {
     const sync = () => setTick(count => count + 1);
@@ -34,7 +35,8 @@ export function WorkspacePrefsSection() {
   }, []);
   return (
     <section className="card set-card" data-testid="workspace-prefs">
-      <div className="sec-h"><span className="t">Workspace</span><span className="m">Kept in this browser</span></div>
+      <div className="sec-h"><IconLayout /><span className="t">Workspace</span><span className="m">Kept in this browser</span></div>
+      {children}
       <Choice testId="pref-density" label="Panel density" hint="Row height in the Layout panels"
               options={[['compact', 'Compact'], ['comfortable', 'Comfortable']]} value={readDensity()} onChange={setDensity}/>
       <Choice testId="pref-text" label="Text size" hint="Panel and field text"

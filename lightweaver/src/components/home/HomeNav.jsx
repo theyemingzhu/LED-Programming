@@ -1,24 +1,39 @@
+import { LwIcon } from '../icons/lwIcons.jsx';
+import { ProfileGlyph } from '../projects/ProfileGlyph.jsx';
+
+const sectionMarks = {
+  Storage: <LwIcon name="section" strokeWidth={1.4} />,
+  Installations: <LwIcon name="card" strokeWidth={1.4} />,
+  Profile: <ProfileGlyph />,
+};
+
 // Desktop lists all pages. A phone keeps the main destinations in view,
 // with a native picker for the rest of the pages available to this role.
 export function HomeNav({ page, onChange, showArchived, guest }) {
-  const entries = [
-    ['recent', 'Recent'],
-    ['account', 'Account'],
-    ['online', 'Online library'],
-    ['device', 'On this device'],
-    ['files', 'Files on this computer'],
-    ['artworks', 'Artworks and places'],
-    ['cards', 'Cards'],
-    ...(showArchived ? [['archived', 'Archived']] : []),
+  const groups = [
+    ['Storage', [
+      ['recent', 'Recent'],
+      ['online', 'Online library'],
+      ['device', 'On this device'],
+      ['files', 'Files on this computer'],
+      ...(showArchived ? [['archived', 'Archived']] : []),
+    ]],
+    ['Installations', [['artworks', 'Artworks and places'], ['cards', 'Cards']]],
+    ['Profile', [['account', 'Account']]],
   ];
   const secondary = id => id !== 'recent' && id !== 'online' && (guest || id !== 'account');
   return (
     <nav className={guest ? 'home-nav home-nav-guest' : 'home-nav'} aria-label="Project libraries">
-      {entries.map(([id, label]) => (
-        <button key={id} type="button" className={secondary(id) ? 'home-nav-item home-nav-secondary' : 'home-nav-item'}
-          aria-pressed={page === id} onClick={() => onChange(id)}>
-          {label}
-        </button>
+      {groups.map(([name, entries]) => (
+        <div className="home-nav-group" key={name}>
+          <span className="home-nav-heading">{sectionMarks[name]}{name}</span>
+          {entries.map(([id, label]) => (
+            <button key={id} type="button" className={secondary(id) ? 'home-nav-item home-nav-secondary' : 'home-nav-item'}
+              aria-pressed={page === id} onClick={() => onChange(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
       ))}
       <label className="home-nav-item home-nav-more" data-active={secondary(page)}>
         <span aria-hidden="true">More</span>
@@ -30,7 +45,14 @@ export function HomeNav({ page, onChange, showArchived, guest }) {
           else onChange(event.target.value);
         }}>
           <option value="" disabled>More project pages</option>
-          {entries.filter(([id]) => secondary(id)).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {groups.map(([name, entries]) => {
+            const pages = entries.filter(([id]) => secondary(id));
+            return pages.length > 0 && (
+              <optgroup key={name} label={name}>
+                {pages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </optgroup>
+            );
+          })}
           {/* A phone has no Menu button, so Preferences is reached from here. */}
           <option value="preferences">Preferences</option>
         </select>

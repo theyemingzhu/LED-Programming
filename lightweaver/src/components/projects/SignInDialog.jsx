@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ProfileGlyph } from './ProfileGlyph.jsx';
 import { handleMenuKey } from '../../lib/menuNav.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { AccountAccessPanel } from './AccountAccessPanel.jsx';
@@ -207,7 +208,7 @@ export function AccountButton({ onOpen, onPreferences = null }) {
           </span>
         ) : signedIn ? (
           <span className="top-action-icon top-account-mark" aria-hidden="true">
-            {initial ? <span className="top-account-initial">{initial}</span> : <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6" /></svg>}
+            {initial ? <span className="top-account-initial">{initial}</span> : <ProfileGlyph />}
           </span>
         ) : <span className="top-account-words" aria-hidden="true">Sign in</span>}
       </button>

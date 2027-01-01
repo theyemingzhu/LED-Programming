@@ -41,7 +41,7 @@
   padding: var(--space-2); min-width: 0; min-height: var(--control-h-touch); color: var(--text-hi);
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); cursor: pointer;
 }
-.card-first-connection .lw-worker-start .lw-worker-start-path:first-child:nth-last-child(3) {
+.card-first-connection .lw-worker-start .lw-worker-start-path:first-child:nth-last-child(4) {
   grid-column: 1 / -1; margin-bottom: var(--space-2); background: transparent;
 }
 .card-first-connection .lw-worker-start-path strong { font-size: var(--text-body); font-weight: 500; }
