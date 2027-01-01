@@ -13,6 +13,7 @@
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
 #include "LightweaverLiveLookSave.h"
+#include "LightweaverHttpFrameStream.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -3574,6 +3575,8 @@ String runtimeFirmwareInfo() {
   counts["dimmer"] = controlEventCounts[CONTROL_DIMMER];
   doc["capabilities"]["outputColor"] = 1;
   doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["outputColor"]["contract"] = 1;
   doc["outputColor"]["colorOrder"] = ledColorOrder;
   doc["outputColor"]["gammaEnabled"] = outputColorPipeline.gammaEnabled();

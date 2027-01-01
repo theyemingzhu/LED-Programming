@@ -2,6 +2,7 @@
 #include "LightweaverEvolve.h"
 #include "LightweaverSharedClock.h"
 #include "LightweaverLiveLookSave.h"
+#include "LightweaverHttpFrameStream.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
 #include "LightweaverMic.h"
@@ -4890,6 +4891,9 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
   doc["capabilities"]["smoothDim"] = LW_SMOOTH_DIM_VERSION;
   doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
+  doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   // Bank 2 pattern names play as their own patterns (LightweaverPatternBank.h).

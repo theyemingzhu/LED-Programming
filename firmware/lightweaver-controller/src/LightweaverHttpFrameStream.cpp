@@ -6,9 +6,11 @@
 #include <WebServer.h>
 #include <esp_system.h>
 #include <mbedtls/base64.h>
+#include <utility>
 
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverFirmwareUpdate.h"
+#include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
 #include "LightweaverRuntimeApi.h"
 #include "LightweaverWeb.h"
@@ -20,6 +22,9 @@
 namespace {
 WebServer* g_streamServer = nullptr;
 uint8_t g_streamBody[LW_HTTP_STREAM_MAX_BODY_BYTES + 1] = {};
+// Lease and frame requests run on the same server task. Decode into one
+// shared scratch buffer, never into the live canvas or the task stack.
+uint8_t g_streamRgb[LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS * 3];
 size_t g_streamBodyLength = 0;
 size_t g_streamExpectedLength = 0;
 bool g_streamBodyReady = false;
@@ -115,6 +120,93 @@ bool validateLease(JsonVariantConst source, String& error) {
   return true;
 }
 
+// A complete, physical-order first picture can travel with a fresh lease.
+// This has no takeover or re-lease semantics. An unanswered first request
+// must never replace an existing stream, even one from the very same tab.
+void handleLeaseFrame(JsonObjectConst doc, LightweaverHttpStreamBinding& requested,
+                      const LightweaverOwnerBinding& owner) {
+  if (g_streamLeaseActive || runtimeFrameSource() != LW_SRC_INTERNAL ||
+      !runtimeLiveLookAvailable() || lightweaverFirmwareBootProbationActive()) {
+    streamError(409, "first frame requires an idle card"); return;
+  }
+  // Require all 13 fields and no extension fields. In particular a chunk,
+  // segment, implicit sequence, mixed encoding or lease id cannot get here.
+  if (doc.size() != 13 || !doc["operationGeneration"].is<uint32_t>() ||
+      !requested.operationGeneration || !doc["sequence"].is<uint32_t>() ||
+      doc["sequence"] != 1 || !doc["start"].is<uint32_t>() || doc["start"] != 0 ||
+      !doc["lwPhysical"].is<uint32_t>() || doc["lwPhysical"] != 1) {
+    streamError(400, "invalid first frame envelope"); return;
+  }
+  for (const char* key : {"cardId", "bootId", "ownerSessionId", "host", "expectedHead",
+                          "capability", "windowId", "screen", "rgbBase64"}) {
+    const JsonString text = doc[key].as<JsonString>();
+    if (!text.c_str() || text.size() != strlen(text.c_str())) {
+      streamError(400, "invalid first frame text"); return;
+    }
+  }
+  String window = optionalLabel(doc["windowId"]);
+  String screen = optionalLabel(doc["screen"]);
+  if (!window.length() || !screen.length()) {
+    streamError(400, "first frame requires a window and screen"); return;
+  }
+  if (requested.cardId != runtimeCardId() || requested.bootId != runtimeBootId() ||
+      requested.cardId != g_streamServer->header("X-Lightweaver-Card-Id") ||
+      requested.bootId != g_streamServer->header("X-Lightweaver-Boot-Id") ||
+      requested.host != g_streamServer->hostHeader() ||
+      requested.networkIdentity != owner.networkIdentity ||
+      !lightweaverProjectRepository().available() || lightweaverProjectRepository().stagingActive() ||
+      owner.expectedProjectHead.length() != doc["expectedHead"].as<JsonString>().size() ||
+      owner.expectedProjectHead != lightweaverProjectRepository().currentHead()) {
+    streamError(409, "first frame target changed"); return;
+  }
+  const size_t pixels = runtimeFrameReadbackPixelTotal();
+  const JsonString encoded = doc["rgbBase64"].as<JsonString>();
+  size_t decoded = 0;
+  if (!pixels || pixels > LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS ||
+      encoded.size() != pixels * 4 ||
+      mbedtls_base64_decode(g_streamRgb, sizeof(g_streamRgb), &decoded,
+          reinterpret_cast<const unsigned char*>(encoded.c_str()), encoded.size()) != 0 ||
+      decoded != pixels * 3) {
+    streamError(400, "first frame must cover the complete canvas"); return;
+  }
+  // Allocate the receipt and all lease strings before claiming the pixels.
+  // After the final owner and source checks, only moves and scalar assignments
+  // remain. No stop, fallback, or second draw on a failed or lost response.
+  String leaseId = makeLeaseId();
+  JsonDocument response;
+  response["ok"] = true;
+  response["cardId"] = requested.cardId;
+  response["bootId"] = requested.bootId;
+  response["leaseId"] = leaseId;
+  response["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  response["acceptedPixels"] = pixels;
+  response["acceptedSequence"] = 1;
+  response["nextSequence"] = 2;
+  response["expiresInMs"] = LW_HTTP_STREAM_LEASE_TTL_MS;
+  String body;
+  const size_t receiptBytes = measureJson(response);
+  if (leaseId.length() != 32 || response.overflowed() ||
+      serializeJson(response, body) != receiptBytes || body.length() != receiptBytes) {
+    streamError(503, "first frame reply unavailable"); return;
+  }
+  if (lightweaverOwnerCapability().validate(String(doc["capability"].as<const char*>()),
+                                            owner, millis()) != LightweaverOwnerValidation::Accepted) {
+    streamError(403, "owner capability rejected for stream lease"); return;
+  }
+  if (g_streamLeaseActive || runtimeFrameSource() != LW_SRC_INTERNAL ||
+      !runtimeWriteHttpFrame(0, g_streamRgb, pixels, true)) {
+    streamError(409, "first frame source busy"); return;
+  }
+  g_streamBinding = std::move(requested);
+  g_streamWindowId = std::move(window);
+  g_streamScreen = std::move(screen);
+  g_streamLeaseId = std::move(leaseId);
+  g_streamNextSequence = 2;
+  g_streamExpiresAtMs = millis() + LW_HTTP_STREAM_LEASE_TTL_MS;
+  g_streamLeaseActive = true;
+  g_streamServer->send(200, "application/json", body);
+}
+
 void handleLease() {
   sendStreamCors(); JsonDocument doc; if (!parseStreamBody(doc)) return;
   if (lightweaverFirmwareUpdateActive()) {
@@ -130,6 +222,12 @@ void handleLease() {
   owner.networkIdentity = runtimeNetworkIdentity(); owner.ownerSessionId = requested.ownerSessionId;
   owner.operationGeneration = requested.operationGeneration;
   owner.expectedProjectHead = doc["expectedHead"] | "";
+  const JsonObjectConst request = doc.as<JsonObjectConst>();
+  if (!request["rgbBase64"].isUnbound() || !request["sequence"].isUnbound() ||
+      !request["start"].isUnbound() || !request["lwPhysical"].isUnbound()) {
+    handleLeaseFrame(request, requested, owner);
+    return;
+  }
   LightweaverOwnerValidation authority = lightweaverOwnerCapability().validate(
       String(doc["capability"] | ""), owner, millis());
   if (authority != LightweaverOwnerValidation::Accepted ||
@@ -180,7 +278,7 @@ void handleFrame() {
   if (sequence != g_streamNextSequence) { streamError(409, "sequence is not nextSequence"); return; }
   // One server processes these requests synchronously. Keep its decode
   // space off the loop stack and write the canvas only after a full decode.
-  static uint8_t rgb[LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS * 3];
+  auto& rgb = g_streamRgb;
   size_t index = 0;
   if (!doc["rgbBase64"].isNull()) {
     if (!doc["pixels"].isNull() || !doc["rgbBase64"].is<const char*>()) {
