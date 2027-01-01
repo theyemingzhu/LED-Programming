@@ -417,11 +417,48 @@ test('a USB reply for the active Wi-Fi card never asks another tab to repair tha
   };
   await settings(MANDALA_CARD, 'Mandala');
   // The known Wi-Fi connection works, but the alternate address in the cable reply does not.
+  const boot = ring.state.bootId;
+  const earlierWrites = [...writes(treeCard), ...writes(ring)].length;
+  await page.exposeFunction('__cableClosed', (reset: boolean) => {
+    if (reset) ring.state.bootId = 'reset-on-close';
+  });
   await page.evaluate(() => {
-    (window as any).__cable.reportedWifi = { transition: 'station', transitionPending: false, stationIp: '192.168.18.201', handoffGeneration: 3 };
+    const log = (window as any).__cable;
+    log.reportedWifi = { transition: 'station', transitionPending: false, stationIp: '192.168.18.201', handoffGeneration: 3 };
+    log.steps = [];
+    const serial = (navigator as any).serial;
+    const choose = serial.requestPort;
+    serial.requestPort = async () => {
+      const port = await choose();
+      const close = port.close;
+      let rts = true, dtr = true, reset = false;
+      port.setSignals = async (lines: Record<string, boolean>) => {
+        log.steps.push({ lines, after: log.sent.length });
+        // On Windows a combined call can drop DTR while RTS is still high.
+        if (lines.dataTerminalReady === false) {
+          if (rts) reset = true;
+          dtr = false;
+        }
+        if (lines.requestToSend === false) {
+          await new Promise(resolve => setTimeout(resolve, 15));
+          rts = false;
+        }
+      };
+      port.close = async () => {
+        log.steps.push('close');
+        await close();
+        await (window as any).__cableClosed(reset || rts || dtr);
+      };
+      return port;
+    };
   });
   await page.getByRole('button', { name: 'It is on a USB cable' }).click();
   await expect(page.getByTestId('find-card-where')).toContainText('The same card also answered on the USB cable.');
+  expect(ring.state.bootId).toBe(boot);
+  expect(await page.evaluate(() => (window as any).__cable.steps)).toEqual([
+    { lines: { requestToSend: false }, after: 1 }, { lines: { dataTerminalReady: false }, after: 1 }, 'close',
+  ]);
+  expect([...writes(treeCard), ...writes(ring)]).toHaveLength(earlierWrites);
   await settings(TREE_CARD, 'Tree');
   await expect(tab(MANDALA_CARD)).toHaveAttribute('data-dot', 'on');
   await expect(page.getByTestId('usb-card').filter({ hasText: 'Mandala' })).toHaveCount(0);
