@@ -121,3 +121,63 @@ test('A narrow Pattern view avoids a one-letter project name', async ({ page }) 
   await expect(page.getByText('Untitled Project', {exact: true}).filter({visible:true}).first()).toBeVisible();
   await fits(page);
 });
+
+test('Card maintenance keeps the erase warning away from first-run actions', async ({ page }) => {
+  await page.goto('/#screen=card&section=overview');
+  const first = page.getByTestId('first-run-card');
+  await expect(first.getByTestId('setup-identity-connection')).toBeVisible();
+  await expect(first.locator('#card-reset-warning')).toHaveCount(0);
+  await expect(page.getByLabel('Card maintenance', {exact:true}).locator('#card-reset-warning')).toHaveCount(1);
+});
+
+test('A disconnected project copy offers a destination before a primary save', async ({page}) => {
+  await page.goto('/#screen=card&section=settings');
+  await expect(page.getByTestId('copy-destination')).toContainText('No card selected');
+  await expect(page.getByRole('button', {name:'Choose card',exact:true})).toBeVisible();
+  await expect(page.locator('[data-testid="save-project-to-card"].primary')).toHaveCount(0);
+});
+
+test('Deployment shows one title and the release status without running a check', async ({page}) => {
+  await page.goto('/#screen=card&section=support&tool=deployment');
+  const panel = page.getByTestId('deployment-check-panel');
+  await expect(panel.getByRole('heading',{name:'Release status'})).toBeVisible();
+  await expect(panel).toContainText('Not checked yet');
+});
+
+test('Preferences keeps Add beside a swatch across phone widths', async ({page}) => {
+  await page.goto('/#screen=card&section=preferences');
+  const add = page.getByRole('button',{name:'Add palette color'});
+  await expect(add).toBeVisible();
+  for (const width of [390,320]) {
+    await page.setViewportSize({width,height:844});
+    const swatch = page.locator('.set-palsw').last();
+    await expect.poll(async () => Math.abs((await add.boundingBox())!.y - (await swatch.boundingBox())!.y)).toBeLessThan(4);
+    expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await fits(page);
+  }
+});
+
+test('Recent distinguishes the working copy from saved projects', async ({page}) => {
+  await page.goto('/#screen=card&home=recent');
+  await expect(page.locator('.home-open-now')).toContainText('Open in Studio');
+  await expect(page.getByText('Saved projects',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('autosave-status')).toBeVisible();
+});
+
+test('Live keeps Studio preview and the card destination separate on narrow phones', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/#screen=show');
+  const preview = page.locator('.sh-preview-label');
+  const destination = page.getByTestId('show-destination');
+  await expect(preview).toBeVisible();
+  await expect(destination).toContainText('Connect a card to play');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width,height:844});
+    await expect.poll(async () => {
+      const p = (await preview.boundingBox())!;
+      const d = (await destination.boundingBox())!;
+      return p.x + p.width <= d.x || p.y + p.height <= d.y;
+    }).toBe(true);
+    await fits(page);
+  }
+});

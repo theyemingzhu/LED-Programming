@@ -567,11 +567,10 @@
   }
 }
 
-/* The editable name is already in the top bar. At the narrowest widths
-   leave the row to piece status and tools. Keep the Ideas target intact. */
-@media (max-width: 379px) {
+/* The shell already names the project. Keep the row for status and tools. */
+@media (max-width: 640px) {
   .pm.pm-workspace.pm-studio .pm-hero .pm-artwork-name { display: none; }
-  .pm.pm-workspace.pm-studio .pm-hero .pm-title:has(.pm-artwork-name:not(.sr-only)) {
+  .pm.pm-workspace.pm-studio .pm-hero .pm-title:not(:has(.pl-target)) {
     position: absolute;
   }
 }

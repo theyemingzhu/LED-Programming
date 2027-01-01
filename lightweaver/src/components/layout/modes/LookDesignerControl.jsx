@@ -270,7 +270,13 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
                 onClick={() => setLookDesigner(null)}>None</button>
         {(!stageStart || on) && <button ref={activeMode} type="button" className="btn" aria-pressed={on} data-testid="look-designer-on" onClick={turnOn}>Design a look</button>}
       </div>
-      {stageStart && !on && <p className="la-symmetry-note">Pick a variation, tune its motion and save it to your project.</p>}
+      {stageStart && !on && (
+        <div className="ld-start-guide">
+          <strong>Six variations</strong>
+          <p>Each uses your layout with a different mix of color, motion and timing.</p>
+          <p>In <b>Bloom</b>, the center lights up first. <b>Tide</b> starts at the edges. In <b>One breath</b>, all areas start together.</p>
+        </div>
+      )}
       {!stageStart && !on && <p className="la-symmetry-note">Studio makes six versions of a look for your piece. Pick one, change it, then save it as a look to play on the card.</p>}
       <KeptLooks onOpen={openKept}/>
       {on && model && (

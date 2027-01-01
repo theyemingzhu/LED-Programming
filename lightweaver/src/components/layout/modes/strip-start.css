@@ -9,7 +9,30 @@
   font: 600 var(--text-control)/1.35 var(--font-ui);
   color: var(--text-hi);
 }
-.la-primitive-starter .la-primitive-dimensions,
+.la-primitive-starter .la-primitive-heading {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--space-1);
+}
+.la-primitive-starter .la-primitive-dimensions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.la-primitive-starter .la-primitive-dimensions label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+}
+.la-primitive-dimensions label > span { grid-column: 1 / -1; }
+.la-primitive-starter .la-primitive-dimensions input[type=number] {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--text-control);
+  font-variant-numeric: tabular-nums;
+}
+.la-primitive-dimensions label:first-child input { grid-column: 1 / -1; }
+.la-primitive-dimensions label em { font-style: normal; }
 .la-primitive-starter .la-primitive-action {
   flex-wrap: wrap;
   justify-content: space-between;

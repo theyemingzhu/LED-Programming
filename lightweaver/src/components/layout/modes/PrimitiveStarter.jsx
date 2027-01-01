@@ -81,7 +81,7 @@ export function PrimitiveStarter({ currentPixelCount, defaultDensity, ledType, o
         ))}
       </div>
       <div className="la-primitive-physical" role="group" aria-label="Strip dimensions">
-        <strong className="la-dimensions-title">Strip dimensions</strong>
+        <strong className="la-dimensions-title">{STARTER_PRIMITIVES.find(shape => shape.key === selected).label} dimensions</strong>
         <div className="la-primitive-dimensions">
           <label>
             <span>LEDs</span>

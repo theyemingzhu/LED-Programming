@@ -33,6 +33,18 @@
 .pm.pm-workspace.pm-studio .chip { height: var(--pl-chip-h); padding: 0 var(--space-2); font-size: var(--text-small); }
 .pm.pm-workspace.pm-studio .project-stack-library-head { display: flex; align-items: center; gap: var(--space-2); }
 
+@media (max-width: 640px) {
+  .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-inline-end: var(--space-4);
+    scroll-padding-inline-end: var(--space-4);
+    mask-image: linear-gradient(to right, black calc(100% - var(--space-4)), transparent);
+  }
+}
+
 /* Compact tiles: the ring picture, the name under it, a small star. */
 .pm.pm-workspace.pm-studio[data-library] .pm-cards, .pm.pm-workspace.pm-studio[data-library] .pm-cards.is-square { grid-template-columns: repeat(auto-fill, minmax(var(--pl-tile-min-w), 1fr)); gap: var(--space-1); padding-right: 0; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap { position: relative; }

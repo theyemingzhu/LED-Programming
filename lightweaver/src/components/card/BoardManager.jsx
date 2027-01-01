@@ -853,14 +853,15 @@ export function BoardManager({
           </label>
           <div className="lw-board-actions board-profile-actions" role="group" aria-label="Board designs">
             {!reference && <button type="button" className="btn" onClick={() => { setDraft(profile); setNotice(null); setLastPositionChange(null); }}>Edit profile</button>}
-            <button type="button" className={reference ? "btn primary" : "btn"} onClick={() => begin(profile)}>Copy this board</button>
+            <button type="button" className={reference && liveCardId && host ? "btn primary" : "btn"} onClick={() => begin(profile)}>Copy this board</button>
             <button type="button" className="btn" onClick={() => begin()}>Start blank</button>
           </div>
-          <div className="lw-board-actions board-file-actions" role="group" aria-label="Board files">
+          <fieldset className="lw-board-actions board-file-actions">
+            <legend>Board files</legend>
             <button type="button" className="btn" onClick={() => fileInput.current.click()}>Import JSON</button>
             <button type="button" className="btn" onClick={exportFile}>Export JSON</button>
             <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Import board profile JSON file" onChange={importFile} />
-          </div>
+          </fieldset>
           <p className="lw-board-help">Different pin labels? Copy the closest board and edit its map.</p>
         </>}
         {draft && <>

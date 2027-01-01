@@ -137,12 +137,17 @@ function WifiRetryButton({ onClick }) {
   );
 }
 
-function Step({ step, children, networkQuestion, wifiCheck }) {
+function Step({ step, deviceRef, children, networkQuestion, wifiCheck }) {
   return (
     <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
       <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
       <div className="sh-copy">
-        <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>
+        {deviceRef ? (
+          <div className="sh-device">
+            <h3>Lightweaver card</h3>
+            <span ref={deviceRef} />
+          </div>
+        ) : <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>}
         {!step.done && <p id={wifiCheck?.station ? 'first-card-socket' : undefined} aria-live="polite">
           {networkQuestion ? NETWORK_LINE : wifiCheck?.station ? wifiRetryLine(wifiCheck.station) : step.line}
         </p>}
@@ -250,7 +255,7 @@ export function FirstVisitChoices({ choices, cards, onFindCard, dismiss, onIssue
   );
 }
 
-function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
+function GuideBody({ deviceRef, onFindCard, finding, networkQuestion, wifiCheck, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
@@ -343,7 +348,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
       </div>
       <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
-          <Step key={step.id} step={step} networkQuestion={step.id === 'card' && networkQuestion} wifiCheck={step.id === 'card' ? check : null}>
+          <Step key={step.id} step={step} deviceRef={showingFind && step.id === 'card' ? deviceRef : null} networkQuestion={step.id === 'card' && networkQuestion} wifiCheck={step.id === 'card' ? check : null}>
             {step.id === 'lights' && canPlay && looks.error && <p className="sh-wait" role="alert">{looks.error}</p>}
             {step.id === 'lights' ? (
               canPlay ? (
@@ -386,11 +391,11 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
   );
 }
 
-export function FirstRunGuide({ onFindCard = null, finding = false, networkQuestion = false, wifiCheck, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
+export function FirstRunGuide({ deviceRef, onFindCard = null, finding = false, networkQuestion = false, wifiCheck, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
   // Opening the card's project ends the starter state; the session flag keeps
   // the guide for its last step. Outside both, or once put away, nothing mounts.
   if (readFirstRunGuideDone()) return null;
   if (starterPending !== true && !readFirstRunGuideActive()) return null;
-  return <GuideBody onFindCard={onFindCard} finding={finding} networkQuestion={networkQuestion} wifiCheck={wifiCheck} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
+  return <GuideBody deviceRef={deviceRef} onFindCard={onFindCard} finding={finding} networkQuestion={networkQuestion} wifiCheck={wifiCheck} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }

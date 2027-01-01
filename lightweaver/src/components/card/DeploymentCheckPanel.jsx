@@ -29,7 +29,7 @@ export function DeploymentCheckPanel() {
 
   return (
     <section className="card-support-panel" data-testid="deployment-check-panel">
-      <h2>Deployment check</h2>
+      <h2>Release status</h2>
       <p className="release-origin"><strong>{origin || 'This site'}</strong> · {status === 'idle' ? 'Not checked yet' : status === 'running' ? 'Checking release…' : 'Check complete'}</p>
       <details className="card-tool-detail">
         <summary>What Studio checks</summary>

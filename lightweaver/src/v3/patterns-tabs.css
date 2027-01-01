@@ -67,8 +67,15 @@
   font-size: var(--text-small);
   overflow-wrap: anywhere;
 }
+.pt-preview-scope .pl-target-layer { display: inline; white-space: normal; }
 .pt-preview-scope strong { color: var(--control-selected-ink); font-weight: 600; }
 .pt-preview-scope span + span { text-align: right; }
+@media (max-width: 640px) {
+  .pt-tiles.is-ideas {
+    --pl-tile-shape-h: var(--pl-tile-h);
+    --pl-tile-shape-led-h: var(--pl-tile-led-h);
+  }
+}
 .pt-suggestions .pt-chip { flex: 1 1 auto; justify-content: center; }
 .pt-suggestions .pt-tile { border-radius: var(--r-lg); }
 .pt-suggestions .pt-tile-name { align-self: stretch; padding: 0 var(--space-2); text-align: left; color: var(--text-hi); }

@@ -166,8 +166,8 @@ export function IdeasPanel({ groupings, groupingId, refs, place, arrangement, pi
       <div className="pt-scroll">
         <div className="pt-group">
           <h3 className="pt-title" data-testid="ideas-title">{from.recipe && way !== 'surprise' ? `More like ${from.label}` : 'New patterns'}</h3>
-          <div className="pt-preview-scope">
-            <span>Preview on <strong>{place || 'the piece'}</strong></span>
+          <div className="pt-preview-scope" data-testid="patterns-target">
+            <span>Preview on <strong className="pl-target-layer">{place || 'Whole piece'}</strong></span>
             {arrangement && <span>{arrangement}</span>}
           </div>
         </div>
