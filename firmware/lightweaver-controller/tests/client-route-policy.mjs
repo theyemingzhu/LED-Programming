@@ -20,6 +20,8 @@ try {
     '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
   const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
     '/api/reboot', '/api/clear-project', '/api/card-name', '/api/stream/start', '/api/media/begin', '/api/rename'];
+  POST.push('/api/controller');
+  probes.push('/api/controller/', '/api/controller/take', '/api/exact/v1/controller', '/api/factory-reset', '/api/wiring/activate');
   const all = [...new Set([...GET, ...POST, ...probes])];
   const lines = [];
   for (const method of ['GET', 'POST', 'OPTIONS', 'PUT']) for (const uri of all) lines.push([method, uri]);

@@ -12,6 +12,9 @@ inline bool clientStreamRouteAllowed(const char* uri) {
       !strcmp(uri, "/api/stream/frame") || !strcmp(uri, "/api/stream/stop");
 }
 inline bool clientHttpRouteAllowed(const char* method, const char* uri) {
+  // A player can claim a free card, renew and release it. The bounded
+  // controller handler also checks the action before issuing a lease.
+  if (!strcmp(uri, "/api/controller")) return !strcmp(method, "POST") || !strcmp(method, "OPTIONS");
   // The phone player may write a project: POST /api/config and its preflight, never a read.
   if (!strcmp(uri, "/api/config")) return !strcmp(method, "POST") || !strcmp(method, "OPTIONS");
   if (!strcmp(method, "OPTIONS")) return clientHttpRouteAllowed("GET", uri) || clientHttpRouteAllowed("POST", uri);

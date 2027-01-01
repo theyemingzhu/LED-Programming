@@ -157,7 +157,7 @@ void sendCors() {
   if (corsOriginAllowed(origin)) {
     g_server->sendHeader("Access-Control-Allow-Origin", origin);
     g_server->sendHeader("Vary", "Origin");
-    g_server->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");
+    g_server->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     g_server->sendHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
     g_server->sendHeader("Access-Control-Allow-Private-Network", "true");
   }
@@ -725,14 +725,14 @@ void handleRaw(HTTPRaw& raw) {
     }
   } else if (raw.status == RAW_WRITE && !g_bodyRejected) {
     if (g_bodyLength + raw.currentSize > g_expectedLength || g_bodyLength + raw.currentSize > LW_SEQUENCE_MEDIA_HTTP_MAX_BODY_BYTES) {
-      g_bodyRejected = true; lightweaverOwnerCapability().revoke(); g_server->client().stop();
+      g_bodyRejected = true; g_server->client().stop();
     } else { memcpy(g_body + g_bodyLength, raw.buf, raw.currentSize); g_bodyLength += raw.currentSize; }
   } else if (raw.status == RAW_END && !g_bodyRejected) {
-    if (g_bodyLength != g_expectedLength) { g_bodyRejected = true; lightweaverOwnerCapability().revoke(); }
+    if (g_bodyLength != g_expectedLength) { g_bodyRejected = true; }
     else { g_body[g_bodyLength] = 0; g_bodyReady = true; }
   } else if (raw.status == RAW_ABORTED) {
     g_bodyLength = 0; g_bodyReady = false; g_bodyRejected = false;
-    lightweaverOwnerCapability().revoke();
+    // An incomplete packet is not an authenticated batch abort.
   }
 }
 
@@ -869,6 +869,17 @@ void lightweaverReportRecordedMedia(JsonObject capabilities) {
   }
 }
 
+bool lightweaverMediaControllerBusy(uint32_t now) {
+  const uint32_t epoch = lightweaverOwnerCapability().leaseEpoch();
+  if (g_transfer.uploadId.length() && g_transfer.ownerEpoch == epoch
+      && now - g_transfer.lastTouched < LW_OWNER_CAPABILITY_TTL_MS
+      && now - g_transfer.startedAt <= LW_MEDIA_LEASE_MS) return true;
+  if (!g_batch.id.length() || g_batch.ownerEpoch != epoch
+      || now - g_batch.startedAt >= LW_OWNER_CAPABILITY_TTL_MS) return false;
+  for (size_t i = 0; i < g_batch.count; ++i) if (!g_batch.assets[i].committed) return true;
+  return false;
+}
+
 void registerLightweaverMedia(WebServer& server) {
   g_server = &server;
   for (const char* route : {"/api/media/begin", "/api/media/chunk", "/api/media/commit",
@@ -876,5 +887,6 @@ void registerLightweaverMedia(WebServer& server) {
   server.addHandler(new BoundedMediaRequestHandler());
 }
 #else
+bool lightweaverMediaControllerBusy(uint32_t) { return false; }
 void registerLightweaverMedia(WebServer&) {}
 #endif
