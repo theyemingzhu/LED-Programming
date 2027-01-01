@@ -74,6 +74,12 @@ export function departingTabPickup(link, project, lifecycle, records) {
   return { record, status: { cardId, bootId, buildId, firmwareVersion, projectId, projectRevision, projectFingerprint, projectHead } };
 }
 
+// The recent-project reader rechecks storage before returning an immutable
+// record. If anything in the library changed, compare the full saved copy.
+function sameSavedCopy(record, current) {
+  return (record === current && Object.isFrozen(record)) || sameProjectLibraryRecordSnapshot(record, current);
+}
+
 export function returningTabPickup(readLink, { status, record }, records) {
   const unchanged = opened => {
     const link = readLink();
@@ -81,7 +87,7 @@ export function returningTabPickup(readLink, { status, record }, records) {
     return readyForRecovery(link) && !link.requiresStableRevalidation && !link.missedPings
       && sameCardProjectEvidence(status, live) && live.bootId === status.bootId && live.projectHead === status.projectHead
       && !readKeepOwed().includes(status.projectId)
-      && sameProjectLibraryRecordSnapshot(record, records().find(row => row.id === record.id))
+      && sameSavedCopy(record, records().find(row => row.id === record.id))
       && (!opened || matchingPickupRecords(opened, [record]).length === 1);
   };
   return unchanged() ? { project: record.project, projectId: status.projectId, head: status.projectHead, unchanged } : null;
@@ -118,6 +124,6 @@ export async function verifiedTabRecovery({ link, backup, records, inspect, curr
     const read = await inspect({ strategy: 'reconstruct', inspectPickup: true, isCurrent: current });
     if (!provesReadback(read, status, record, saved)) return null;
   }
-  return { project: record.project, unchanged: opened => sameProjectLibraryRecordSnapshot(record, find())
+  return { project: record.project, unchanged: opened => sameSavedCopy(record, find())
     && (!opened || matchingPickupRecords(opened, [record]).length === 1) };
 }

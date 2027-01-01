@@ -465,6 +465,40 @@ export function listProjectLibraryRecords(options = {}) {
   return sortedRecords(readEnvelope({ storage }).records);
 }
 
+// One read-only snapshot per mounted library session. Always check the actual
+// bytes: another tab can replace artwork without changing the ID or timestamp.
+// Writers and project opens keep their own independent, guarded reads.
+export function createRecentProjectReader(current = () => true) {
+  const empty = Object.freeze([]);
+  let last;
+  return (options = {}) => {
+    let storage;
+    try { if (current()) storage = storageFromOptions(options); } catch { /* storage denied */ }
+    if (storage) for (const key of [PROJECT_LIBRARY_STORAGE_KEY, PROJECT_LIBRARY_BACKUP_STORAGE_KEY]) {
+      let raw, payload;
+      try {
+        raw = storage.getItem(key);
+        if (!raw) continue;
+        if (last?.storage === storage && last.key === key && last.raw === raw) return last.records;
+        payload = JSON.parse(raw);
+      } catch { continue; }
+      // Match readStorageJsonWithBackup: any parseable primary takes precedence.
+      last = null;
+      const rows = parseEnvelopePayload(payload)?.records;
+      if (!rows?.length) return empty;
+      // Don't clone large libraries at startup or pin generated IDs and dates.
+      if (raw.length > 128 * 1024 || rows.length > PROJECT_LIBRARY_LIMIT
+        || !rows.every(row => row?.createdAt && row.updatedAt && row.project?.version === PROJECT_VERSION
+          && /^[a-z0-9_][a-z0-9_-]*$/.test(row.project.id || ''))) return sortedRecords(rows);
+      const records = deepFreeze(structuredClone(sortedRecords(rows)));
+      last = { storage, key, raw, records };
+      return records;
+    }
+    last = null;
+    return empty;
+  };
+}
+
 export function readActiveProjectLibraryRecordId(options = {}) {
   const storage = storageFromOptions(options);
   if (!storage) return '';

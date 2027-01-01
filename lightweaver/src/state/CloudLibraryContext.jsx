@@ -25,6 +25,7 @@ import {
   PROJECT_LIBRARY_SAVE_LOCK,
   PROJECT_LIBRARY_STORAGE_KEY,
   createProjectLibraryRecord,
+  createRecentProjectReader,
   isProjectLibrarySaveBlocked,
   listProjectLibraryRecords,
   readProjectLibraryRecordSnapshot,
@@ -2726,8 +2727,17 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return { ok: false, reason: 'unknown-action' };
   }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, conflict, handleLibraryError, projectName, refreshProjects, setCurrentConflict]);
 
-  const claimedBrowserIds = readClaimedBrowserProjectIds();
-  const browserProjects = listProjectLibraryRecords().filter(record => !claimedBrowserIds.has(record.id));
+  // Preload the device list once for the quick switcher and card tabs. Keep
+  // account-specific filtering separate from this browser's full list.
+  const browserEpoch = authEpochRef.current;
+  const readRecentBrowserProjects = useMemo(() => createRecentProjectReader(() =>
+    mountedRef.current && sessionRef.current === session && authEpochRef.current === browserEpoch), [session, browserEpoch]);
+  const recentBrowserProjects = readRecentBrowserProjects();
+  const claims = JSON.stringify([...readClaimedBrowserProjectIds()]);
+  const browserProjects = useMemo(() => {
+    const claimed = new Set(JSON.parse(claims));
+    return recentBrowserProjects.filter(record => !claimed.has(record.id));
+  }, [recentBrowserProjects, claims]);
   const login = useCallback(async credentials => {
     const loginEpoch = beginAuthTransition();
     try {
@@ -2992,6 +3002,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     syncState,
     workspaceAssets,
     browserProjects,
+    recentBrowserProjects,
+    readRecentBrowserProjects,
     ...artworkState,
     cards: accountCardList,
     cardsLoaded,
@@ -3053,6 +3065,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     resolveConflict,
   }), [
     accountAction, accountCardList, cardsLoaded, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
+    recentBrowserProjects, readRecentBrowserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, listDeletedProjects, changeDeletedProject, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     listAccessLinks, createAccessLink, cancelAccessLink,
