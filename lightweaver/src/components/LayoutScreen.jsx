@@ -1386,6 +1386,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
             onClick={() => {
               setSpecsOpen(false);
               setShapesOpen(false);
+              setStartOpen(true);
               if (state.starterLayoutActive) {
                 // An empty piece starts from the first-shape picker.
                 requestAnimationFrame(() => {
@@ -1442,6 +1443,16 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const [drawer, setDrawer] = useState('looks'); // 'looks' | 'timeline' | 'layers' | null: PhoneDrawer.jsx
   const [drawerHeight, setDrawerHeight] = useState(0);
   const drawerOn = phone && !legacyDefault && !installerSetup && !stageOpen && !specsOpen && showLayers;
+  // Before there is a strip to arrange (an empty piece, a strip being drawn) and for
+  // Specs, the same drawer holds that one thing, under its own name.
+  const startOn = phone && !legacyDefault && !installerSetup && !stageOpen && !drawerOn;
+  const [startOpen, setStartOpen] = useState(true);
+  const starting = startOn && !specsOpen && !drawMode && !state.pendingDraw && strips.length === 0 || (startOn && !specsOpen && state.starterLayoutActive && !drawMode);
+  const startName = specsOpen ? 'Specs' : drawMode ? 'Draw your strip' : state.pendingDraw ? 'Name your new strip'
+    : starting ? 'Start your layout' : detailsFlow;
+  useEffect(() => { setStartOpen(true); }, [startName]);
+  // Comps are shown while arranging; in Wiring their tab would open on nothing.
+  const drawerNow = drawer === 'looks' && layersMode !== 'arrange' ? 'layers' : drawer;
   const drawerOnRef = useRef(drawerOn);
   drawerOnRef.current = drawerOn;
   const openDrawer = id => {
@@ -1521,8 +1532,8 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
 
   return (
     <div className="screen">
-      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${sideLeft && !phone ? ' la--side-left' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed && !drawerOn ? ' inspector-collapsed' : ''}${drawerOn ? ' la--drawer' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
-           data-fly={sideRail.flyId || undefined} data-drawer={drawerOn ? drawer || '' : undefined}
+      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${sideLeft && !phone ? ' la--side-left' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed && !drawerOn && !startOn ? ' inspector-collapsed' : ''}${drawerOn ? ' la--drawer' : startOn ? ' la--drawer la--start' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+           data-fly={sideRail.flyId || undefined} data-drawer={drawerOn ? drawerNow || '' : startOn ? (startOpen ? 'layers' : '') : undefined}
            style={drawerOn && drawerHeight ? { '--drawer-h': `${drawerHeight}px` } : !phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
@@ -1597,7 +1608,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           previewTrigger.current?.focus();
         }}>
           <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
-            {importButton(compactRow && phone)}
+            {!starting && importButton(compactRow && phone)}
             {addStripButton(compactRow)}
             {drawButton(compactRow)}
             {shapesButton(compactRow)}
@@ -1628,12 +1639,19 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
                     onUse={makeShow.use} onClose={makeShow.closeChooser}/>
         )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
-        {drawerOn && <PhoneDrawerTabs open={drawer} height={drawerHeight} onOpen={openDrawer} onHeight={setDrawerHeight}>{renderSave('text')}</PhoneDrawerTabs>}
+        {drawerOn && <PhoneDrawerTabs open={drawerNow} height={drawerHeight} onOpen={openDrawer} onHeight={setDrawerHeight}>{renderSave('text')}</PhoneDrawerTabs>}
+        {startOn && (
+          <PhoneDrawerTabs tabs={[['start', startName]]} open={startOpen ? 'start' : null} onOpen={id => setStartOpen(id === 'start')}>
+            {starting ? <button type="button" className="btn" data-testid="phone-start-import" onClick={() => fileRef.current?.click()}>Import SVG</button>
+              : specsOpen ? <button type="button" className="btn" onClick={closeSpecs}>Done</button>
+                : canLeaveFlow ? <button type="button" className="btn" onClick={() => { leaveDetailsFlow(); chooseLayersMode(layersMode); }}>Done</button> : null}
+          </PhoneDrawerTabs>
+        )}
         {drawerOn && showCard && <div className="la-drawer-card">{showCard}</div>}
-        <div className="la-bottom" data-testid="layout-bottom" data-drawer-room={drawerOn && drawer && drawer !== 'layers' ? '' : undefined}>
+        <div className="la-bottom" data-testid="layout-bottom" data-drawer-room={drawerOn && drawerNow && drawerNow !== 'layers' ? '' : undefined}>
           <div className="ovm-place" ref={setDrawerSlot}/>
           {layersMode === 'arrange' && <CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={state} pinOpen={drawerOn}/>}
-          <TimelineBar state={state} shown={drawerOn ? drawer === 'timeline' : null} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
+          <TimelineBar state={state} shown={drawerOn ? drawerNow === 'timeline' : startOn ? false : null} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
         </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
@@ -1645,7 +1663,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
              onPointerDown={startSideResize} onKeyDown={onSideResizeKey}
              onMouseDown={event => event.stopPropagation()} onDoubleClick={() => saveSideWidth(0)}/>}
       {!phone && !stageOpen && !installerSetup && <LayoutSides/>}
-      <aside data-drawer-room={drawerOn && drawer === 'layers' ? '' : undefined} className={`side${inspectorCollapsed && !drawerOn ? ' is-collapsed' : ''}`}>
+      <aside data-drawer-room={(drawerOn && drawerNow === 'layers') || (startOn && startOpen) ? '' : undefined} className={`side${inspectorCollapsed && !drawerOn && !startOn ? ' is-collapsed' : ''}`}>
         {!phone && sideRail.rail}
         {!phone && sideSwitch}
         {!phone && layersAvailable && detailsPressed && (
@@ -1707,6 +1725,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
                          installerSetup={installerSetup}
                          showStarterImport={toolStrip || compactRow || installerSetup}
                          legacyInspector={legacyDefault}
+                         phone={startOn}
                          selectionInPanel={selectionInPanel}
                          addChooserOpen={shapesOpen}
                          setAddChooserOpen={setShapesOpen}
