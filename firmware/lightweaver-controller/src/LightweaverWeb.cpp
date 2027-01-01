@@ -1858,6 +1858,7 @@ void sendRuntimeNotReady(const char* error) {
 // The legacy config path still restarts. Only an explicit current fingerprint
 // plus the same exact owner binding as the editable project can opt in.
 bool liveLookAuthorized() {
+  if (!controllerProofCurrent(server)) return false;
   LightweaverOwnerBinding owner;
   owner.cardId = server.header("X-Lightweaver-Card-Id");
   owner.bootId = server.header("X-Lightweaver-Boot-Id");
@@ -2974,7 +2975,8 @@ void handleLookWithClockControl(JsonDocument& doc) {
     }
   }
   uint32_t appliedAt = 0;
-  if (out.overflowed() || !runtimePlayLookWithClock(id, clockMs, appliedAt)) {
+  if (out.overflowed() || !controllerProofCurrent(server) ||
+      !runtimePlayLookWithClock(id, clockMs, appliedAt)) {
     server.send(409, "application/json", "{\"ok\":false,\"error\":\"clocked look unavailable\"}");
     return;
   }

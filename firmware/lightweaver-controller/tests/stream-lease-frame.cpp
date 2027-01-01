@@ -45,6 +45,10 @@ uint32_t millis() { return now; }
 uint32_t esp_random() { return 123; }
 bool runtimeLiveLookAvailable() { return ready; }
 bool runtimeCanContinueStudioFrame() { return ready; }
+bool controllerProofCurrent(WebServer& web) {
+  return web.header("X-Lightweaver-Controller") == "studio-controller-123" &&
+         web.header("X-Lightweaver-Controller-Generation") == "5";
+}
 bool lightweaverFirmwareBootProbationActive() { return probation; }
 bool lightweaverFirmwareUpdateActive() { return updating; }
 bool lightweaverCardStudioMutationsEnabled() { return true; }
@@ -78,7 +82,9 @@ static JsonDocument lease(uint16_t pixels = 12, const String& head = "head") {
   g_streamExpiresAtMs = 0;
   server.host = "card.local";
   server.headers = {{"Origin", "origin"}, {"X-Lightweaver-Card-Id", "card"},
-                    {"X-Lightweaver-Boot-Id", "boot"}};
+                    {"X-Lightweaver-Boot-Id", "boot"},
+                    {"X-Lightweaver-Controller", "studio-controller-123"},
+                    {"X-Lightweaver-Controller-Generation", "5"}};
   repo = {true, head, false};
   now = 10;
   ready = canWrite = true;
@@ -213,6 +219,8 @@ static void checkSolid() {
   solidRefused([](JsonDocument&) { lightweaverOwnerCapability().revoke(); });
   solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Card-Id"] = "other"; });
   solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Boot-Id"] = "other"; });
+  solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Controller"].clear(); });
+  solidRefused([](JsonDocument&) { server.headers["X-Lightweaver-Controller-Generation"] = "4"; });
   solidRefused([](JsonDocument&) { ready = false; });
   solidRefused([](JsonDocument&) { updating = true; });
   solidRefused([](JsonDocument&) { probation = true; });
@@ -306,6 +314,10 @@ int main() {
   refused([](JsonDocument&) { now = 61000; });
   refused([](JsonDocument&) { server.headers["X-Lightweaver-Card-Id"] = "other"; });
   refused([](JsonDocument&) { server.headers["X-Lightweaver-Boot-Id"].clear(); });
+  refused([](JsonDocument&) { server.headers["X-Lightweaver-Controller"] = "other"; });
+  refused([](JsonDocument&) { server.headers["X-Lightweaver-Controller-Generation"].clear(); });
+  refused([](JsonDocument& d) { d["windowId"] = "studio-controller-123"; });
+  refused([](JsonDocument& d) { d["screen"] = "test-studio-controller-123"; });
   refused([](JsonDocument&) { server.headers["Origin"] = "other"; });
   refused([](JsonDocument&) { server.host = "other"; });
   auto legacy = lease();
@@ -315,4 +327,8 @@ int main() {
   assert(server.status == 200 && !writes && !stops && g_streamLeaseActive);
   assert(server.reply["nextSequence"] == 1 && server.reply["acceptedSequence"].isNull());
   assert(server.reply["solidFrameVersion"] == 1);
+  legacy["windowId"] = "studio-controller-123";
+  legacy["screen"] = "test-studio-controller-123";
+  send(legacy);
+  assert(server.status == 200 && g_streamWindowId.empty() && g_streamScreen.empty());
 }

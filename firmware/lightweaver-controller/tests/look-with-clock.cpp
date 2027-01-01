@@ -12,7 +12,9 @@
 
 struct Server {
   std::map<String, String> headers = {{"Origin", "studio"}, {"X-Lightweaver-Card-Id", "card"},
-                                      {"X-Lightweaver-Boot-Id", "boot"}};
+                                      {"X-Lightweaver-Boot-Id", "boot"},
+                                      {"X-Lightweaver-Controller", "control"},
+                                      {"X-Lightweaver-Controller-Generation", "5"}};
   JsonDocument reply;
   int status = 0, arguments = 0;
   String header(const char* key) { return headers.at(key); }
@@ -56,6 +58,10 @@ Repo& lightweaverProjectRepository() { return repo; }
 uint32_t millis() { return now; }
 uint32_t timelinePatternClockNow(uint32_t t) { return t; }
 uint32_t runtimeStateRevision() { return cardStateRevision; }
+bool controllerProofCurrent(Server& web) {
+  return web.header("X-Lightweaver-Controller") == "control" &&
+         web.header("X-Lightweaver-Controller-Generation") == "5";
+}
 bool runtimeLiveLookAvailable() { return ready && !calibration; }
 bool lightweaverCardStudioMutationsEnabled() { return writable; }
 bool lightweaverFirmwareBootProbationActive() { return bootProbation; }

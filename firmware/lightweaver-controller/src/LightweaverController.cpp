@@ -101,6 +101,12 @@ bool generationHeader(const String& value, uint32_t& result) {
   }
   return true;
 }
+
+bool exactControllerHeaders(WebServer& web, uint32_t& generation) {
+  return generationHeader(web.header("X-Lightweaver-Controller-Generation"), generation)
+      && web.header("X-Lightweaver-Card-Id") == runtimeCardId()
+      && web.header("X-Lightweaver-Boot-Id") == runtimeBootId();
+}
 }  // namespace
 
 // A USB cable is not a takeover. A passive browser may already have a
@@ -172,15 +178,23 @@ void changeController(WebServer& web, JsonDocument& doc) {
   reply(web, result, now, job);
 }
 
+bool controllerProofCurrent(WebServer& web) {
+  const uint32_t now = millis();
+  if (web.method() != HTTP_POST || !lease.remaining(now) || jobAt(now) != ControllerJob::None ||
+      runtimeWiringDiscoveryActive()) return false;
+  uint32_t generation = 0;
+  if (!exactControllerHeaders(web, generation)) return false;
+  return lease.admit(true, web.header("X-Lightweaver-Controller").c_str(),
+                     generation, true, false, false) == ControllerResult::Accepted;
+}
+
 bool admitControllerMutation(WebServer& web) {
   if (web.method() != HTTP_POST || web.uri() == "/api/controller" || web.uri() == "/api/media/read") return true;
   const uint32_t now = millis();
   const ControllerJob job = refresh(now);
   const bool fenced = web.hasHeader("X-Lightweaver-Controller") || web.hasHeader("X-Lightweaver-Controller-Generation");
   uint32_t generation = 0;
-  const bool exact = fenced && generationHeader(web.header("X-Lightweaver-Controller-Generation"), generation)
-      && web.header("X-Lightweaver-Card-Id") == runtimeCardId()
-      && web.header("X-Lightweaver-Boot-Id") == runtimeBootId();
+  const bool exact = fenced && exactControllerHeaders(web, generation);
   const auto result = lease.admit(fenced, web.header("X-Lightweaver-Controller").c_str(),
       generation, exact, job != ControllerJob::None, continuation(job, web.uri()));
   if (result == ControllerResult::Accepted) return true;

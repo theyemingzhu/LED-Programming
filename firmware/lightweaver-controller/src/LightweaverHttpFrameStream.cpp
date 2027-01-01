@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "LightweaverOwnerCapability.h"
+#include "LightweaverController.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
@@ -146,7 +147,9 @@ void handleLeaseFrame(JsonObjectConst doc, LightweaverHttpStreamBinding& request
   }
   String window = optionalLabel(doc["windowId"]);
   String screen = optionalLabel(doc["screen"]);
-  if (!window.length() || !screen.length()) {
+  const String controller = g_streamServer->header("X-Lightweaver-Controller");
+  if (!window.length() || !screen.length() || !controller.length() ||
+      strstr(window.c_str(), controller.c_str()) || strstr(screen.c_str(), controller.c_str())) {
     streamError(400, "first frame requires a window and screen"); return;
   }
   if (requested.cardId != runtimeCardId() || requested.bootId != runtimeBootId() ||
@@ -190,7 +193,8 @@ void handleLeaseFrame(JsonObjectConst doc, LightweaverHttpStreamBinding& request
       serializeJson(response, body) != receiptBytes || body.length() != receiptBytes) {
     streamError(503, "first frame reply unavailable"); return;
   }
-  if (lightweaverOwnerCapability().validate(String(doc["capability"].as<const char*>()),
+  if (!controllerProofCurrent(*g_streamServer) ||
+      lightweaverOwnerCapability().validate(String(doc["capability"].as<const char*>()),
                                             owner, millis()) != LightweaverOwnerValidation::Accepted) {
     streamError(403, "owner capability rejected for stream lease"); return;
   }
@@ -251,8 +255,8 @@ void handleLease() {
   // become part of the card's public streaming status, even by mistake.
   const String controller = g_streamServer->header("X-Lightweaver-Controller");
   if (controller.length()) {
-    if (g_streamWindowId.indexOf(controller) >= 0) g_streamWindowId = String();
-    if (g_streamScreen.indexOf(controller) >= 0) g_streamScreen = String();
+    if (strstr(g_streamWindowId.c_str(), controller.c_str())) g_streamWindowId = String();
+    if (strstr(g_streamScreen.c_str(), controller.c_str())) g_streamScreen = String();
   }
   g_streamLeaseId = makeLeaseId();
   g_streamExpiresAtMs = millis() + LW_HTTP_STREAM_LEASE_TTL_MS;
@@ -342,7 +346,8 @@ bool prepareSolidFrame(JsonObjectConst doc, uint32_t sequence, size_t& pixels, S
     streamError(503, "solid frame reply unavailable"); return false;
   }
   const uint32_t now = millis();
-  if (static_cast<int32_t>(now - g_streamExpiresAtMs) > 0 ||
+  if (!controllerProofCurrent(*g_streamServer) ||
+      static_cast<int32_t>(now - g_streamExpiresAtMs) > 0 ||
       lightweaverOwnerCapability().validate(String(doc["capability"].as<const char*>()),
                                              owner, now) != LightweaverOwnerValidation::Accepted) {
     streamError(403, "owner capability rejected for solid frame"); return false;

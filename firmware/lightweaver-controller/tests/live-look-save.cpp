@@ -17,6 +17,10 @@ struct Server {
   String header(const char* key) const { return headers.at(key); }
   String hostHeader() const { return "station.local"; }
 } server;
+bool controllerProofCurrent(Server& web) {
+  return web.header("X-Lightweaver-Controller") == "control" &&
+         web.header("X-Lightweaver-Controller-Generation") == "5";
+}
 struct Project {
   bool staged = false;
   bool available() const { return true; }
@@ -51,7 +55,8 @@ static void checkAuthority() {
   server.headers = {{"X-Lightweaver-Card-Id", "card"}, {"X-Lightweaver-Boot-Id", "boot"},
     {"Origin", "origin"}, {"X-Lightweaver-Owner-Session", "session"},
     {"X-Lightweaver-Operation-Generation", "2"}, {"X-Lightweaver-Expected-Head", "head"},
-    {"X-Lightweaver-Live-Look", "before"}, {"X-Lightweaver-Capability", "grant"}};
+    {"X-Lightweaver-Live-Look", "before"}, {"X-Lightweaver-Capability", "grant"},
+    {"X-Lightweaver-Controller", "control"}, {"X-Lightweaver-Controller-Generation", "5"}};
   for (auto& entry : server.headers) {
     assert(lightweaverOwnerCapability().issue(binding, "grant", now));
     assert(liveLookAuthorized());
