@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './overlay-library.css';
 import { MAX_OVERLAYS, OVERLAY_BLEND_WORDS, overlayDefaultName } from '../../../lib/overlays.js';
 import { OVERLAY_TONES, overlayEffectValues, toneText } from '../../../lib/overlayEffects.js';
 import { OVERLAY_MEDIA_ACCEPT } from '../../../lib/overlayMediaLoad.js';
-import { PLACED_SWATCHES, placedLookGradient } from '../../../lib/placedSwatches.js';
+import { PLACED_SWATCHES, placedLookGradient, loopTileSwatches } from '../../../lib/placedSwatches.js';
 
 // Pictures over the artwork, in two parts. The drawer under the canvas
 // (PictureDrawer) holds everything that can play: your videos, loops, sweeps
@@ -79,7 +79,9 @@ export function PictureDrawer({ placed, suppressClickRef, onClose }) {
   const [words, setWords] = useState('');
   const [trying, setTrying] = useState('');
   const timer = useRef(0);
-  const { clips, loops, takes, presets, clipState, onFiles, onTry, draggingId } = placed;
+  // Sample the built-in loops only when shown. Reopening reuses their cached stills.
+  const loops = useMemo(loopTileSwatches, []);
+  const { clips, takes, presets, clipState, onFiles, onTry, draggingId } = placed;
   const unrest = () => { window.clearTimeout(timer.current); setTrying(''); onTry(null); };
   const rest = (swatch, name) => {
     window.clearTimeout(timer.current);
