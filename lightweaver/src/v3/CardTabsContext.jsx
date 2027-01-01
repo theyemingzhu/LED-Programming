@@ -82,10 +82,12 @@ function sameInstallation(before, after) {
 // the scheduled check. Older cards omit identity fields on that reply.
 function completePoll(before, { piece, status, patterns }, station) {
   return sameInstallation(before, piece) && station?.exactWrites && station.id === piece.cardId
-    && status.ok !== false && status.cardId === piece.cardId && status.bootId === piece.bootId
-    && status.knownGoodProject && status.commandReady && status.outputReady
+    && status.cardId === piece.cardId && status.bootId === piece.bootId
+    && (status.ok === undefined || status.ok === true) && (status.errorCode === undefined || status.errorCode === 0)
+    && status.knownGoodProject === true && status.commandReady === true && status.outputReady === true
     && !status.safeMode && !status.provisionalSetup && !status.wiringProbation?.active && !status.hasCandidate
-    && patterns?.ok !== false && patterns?.currentId === (status.currentLookId || status.currentPatternId) && !piece.lookConflict
+    && (patterns?.ok === undefined || patterns.ok === true)
+    && patterns?.currentId === (status.currentLookId || status.currentPatternId) && !piece.lookConflict
     && piece.looks.some(look => look.id === patterns.currentId)
     && ['cardId', 'bootId', 'projectId', 'projectRevision', 'projectFingerprint', 'projectHead']
       .every(field => patterns[field] === undefined || patterns[field] === piece[field]);

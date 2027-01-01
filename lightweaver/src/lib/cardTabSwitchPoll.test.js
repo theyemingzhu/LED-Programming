@@ -123,6 +123,28 @@ for (const [name, alter] of Object.entries({
   assert.equal(calls.length, name === 'all exact' ? immediate : 2 * immediate);
 });
 
+for (const [name, status, patterns, keepTimer] of [
+  ['legacy optional fields omitted', {}, {}, false],
+  ['explicit success', { ok: true, errorCode: 0 }, { ok: true }, false],
+  ['malformed project readiness', { knownGoodProject: 1 }, {}, true],
+  ['malformed command readiness', { commandReady: 'false' }, {}, true],
+  ['malformed output readiness', { outputReady: 'true' }, {}, true],
+  ['malformed status result', { ok: 'false' }, {}, true],
+  ['malformed patterns result', {}, { ok: 1 }, true],
+  ['reported error', { ok: true, errorCode: 1 }, {}, true],
+  ['malformed error code', { errorCode: '0' }, {}, true],
+]) test('a tab poll needs explicit readiness · ' + name, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { calls, look, switched } = afterSwitch(t, {
+    reply: (body, path) => ({ ...body, ...(path === '/api/status' ? status : patterns) }),
+  });
+  await look(switched);
+  assert.equal(calls.length, 2);
+  t.mock.timers.tick(400);
+  await flush();
+  assert.equal(calls.length, keepTimer ? 4 : 2);
+});
+
 test('a slow first read cannot hold off a scheduled check or retire a newer one', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let release;
