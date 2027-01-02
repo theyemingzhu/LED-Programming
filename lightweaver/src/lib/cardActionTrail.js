@@ -40,6 +40,20 @@ const saveReasons = {
   'wiring-check': 'The wiring needs a check before saving',
 };
 export const saveReasonText = key => typeof key === 'string' && Object.hasOwn(saveReasons, key) ? saveReasons[key] : '';
+const tabReasons = {
+  'proof-gate': 'Installed copy could not be verified',
+  'online-check': 'Online drawing could not be confirmed',
+  'layout-read': 'No verified layout returned',
+  'layout-empty': 'No saved layout on the card',
+  'layout-project': 'Saved layout does not identify this installation',
+  'layout-differs': 'Saved layout differs from playback',
+  'view-unconfirmed': 'Studio could not confirm the opened layout',
+};
+export function tabReasonText(event) {
+  if (event.kind !== 'switch' || event.step !== 'draft' || !Object.hasOwn(tabReasons, event.tabReason)) return '';
+  return [tabReasons[event.tabReason], event.tabCopies != null && 'Browser copies ' + event.tabCopies,
+    event.tabMatches != null && 'Playback matches ' + event.tabMatches].filter(Boolean).join(' · ');
+}
 const timerResets = values('timer-restart new-stream stream-reset preview-permission timer-ended hidden frame-unverified frame-limit renderer-limit pause-limit');
 // Only the bounded time excluded from this countdown. Never store the
 // delivery receipt or the timer scope in the log.
@@ -246,6 +260,7 @@ const fields = {
   layoutStage: new Set(Object.keys(layoutStages)),
   layoutResult: new Set(Object.keys(layoutResults)),
   saveReason: new Set(Object.keys(saveReasons)),
+  tabReason: new Set(Object.keys(tabReasons)),
   screen: values('card cards install pattern patterns layout group discovery setup'),
   transport: values('usb direct bridge wifi local direct-lna'),
   // The common built-ins can be named. Never include a custom pattern name.
@@ -289,6 +304,11 @@ function allowed(source, windowId) {
     }
     const revision = source?.revision;
     if (number(revision) && revision <= 0xffffffff) result.revision = revision;
+    if (result.tabReason) {
+      for (const key of ['tabCopies', 'tabMatches']) {
+        if (number(source[key]) && source[key] <= 24) result[key] = source[key];
+      }
+    }
   } catch { /* diagnostics must never interrupt the caller */ }
   return result;
 }
@@ -495,7 +515,7 @@ function describe(event) {
   return [new Date(at).toISOString(), '#' + click, kind, step, '+' + elapsed + 'ms', screen, transport,
     event.studioBuild && 'Studio ' + event.studioBuild,
     cardId && 'card ' + cardId, bootId && 'boot ' + bootId, projectId && 'project ' + projectId,
-    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason),
+    revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason), tabReasonText(event),
     event.pausedMs && (event.pausedMs / 1000).toFixed(1) + ' s paused', layoutSummary(event)].filter(Boolean).join(' · ');
 }
 

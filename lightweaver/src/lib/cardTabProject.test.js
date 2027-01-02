@@ -203,6 +203,94 @@ function repeatedPartials() {
   return fixture;
 }
 
+function editedCopies() {
+  const fixture = repeatedPartials();
+  const { options, records } = fixture;
+  options.tabView = {};
+  records[1].project.layout.svgText = '<svg width="100"/>';
+  records[2].project.layout.svgText = '<svg width="200"/>';
+  records[1].updatedAt++;
+  records[2].updatedAt++;
+  records[3].project.cardBinding.projectRevision = 18;
+  records[3].project.devices.standaloneController.defaultLook.patternId = 'fire';
+  return fixture;
+}
+
+test('a pressed tab can view the exact independent layout despite conflicting local edits', async () => {
+  for (const receipt of [null, 18, 20]) {
+    const { options, records, calls, copy } = editedCopies();
+    if (receipt !== null) copy.project.cardBinding = { cardId: options.link.card.id, projectRevision: receipt, at: 1 };
+    const before = structuredClone({ records, remote: options.remote, copy });
+    assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].head, copy.head);
+    assert.equal(calls[0].project.cardBinding, undefined);
+    assert.deepEqual({ records, remote: options.remote, copy }, before);
+  }
+});
+
+test('an exact installed layout can omit a binding or predate a revision reset and shared local metadata', async () => {
+  for (const rows of ['none', 'pair', 'repeated']) {
+    const { options, records, copy, calls } = repeatedPartials();
+    options.tabView = {};
+    options.link.readiness.projectRevision = 0;
+    copy.project.cardBinding = { cardId: options.link.card.id, projectRevision: 18, at: 1 };
+    delete copy.project.origin;
+    if (rows === 'none') records.splice(1);
+    if (rows === 'pair') {
+      records.splice(3);
+      records[2].project.origin.at = records[1].project.origin.at;
+      delete records[2].project.cardBinding;
+    }
+    for (const { project } of records.slice(1)) {
+      project.layout.migrationWarnings = ['browser only'];
+      if (project.cardBinding) project.cardBinding.projectRevision = 0;
+    }
+    const before = structuredClone({ records, copy });
+    assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+    assert.equal(calls[0].project.cardBinding, undefined);
+    assert.deepEqual(calls[0].project.layout.migrationWarnings, copy.project.layout.migrationWarnings);
+    assert.deepEqual({ records, copy }, before);
+  }
+});
+
+test('a passive layout cannot contradict the present light count or other installed evidence', async () => {
+  for (const change of [
+    ({ options }) => { options.link.readiness.requestedPixels = 41; },
+    ({ copy }) => { copy.project.cardBinding = { cardId: 'other', projectRevision: 20 }; },
+    ({ copy }) => { copy.project.devices.standaloneController.led.brightnessLimit = 0.45; },
+    ({ copy }) => { copy.head = 'f'.repeat(64); },
+    ({ copy }) => { copy.project.id = 'other'; },
+    ({ copy }) => { copy.project.layout.svgText = '<svg/>'; },
+    ({ options }) => { options.readLayout = async () => null; },
+    ({ options }) => { options.link.readiness.projectRevision = null; },
+    ({ options }) => { options.link.validatedBootId = 'prior'; },
+    ({ options }) => { options.link.readiness.projectHead = ''; },
+    ({ options }) => { options.saved.ok = false; },
+    ({ options }) => { options.readBrowserProjects = () => null; },
+  ]) {
+    const fixture = editedCopies();
+    change(fixture);
+    assert.equal(await openVerifiedTabCopy(fixture.options), null, String(change));
+    assert.deepEqual(fixture.calls, []);
+  }
+});
+
+test('a rival controller stops the passive view before reading', async () => {
+  const { options, calls } = editedCopies();
+  options.link.readiness.controller = { active: true };
+  options.readLayout = () => assert.fail('must not start a layout read');
+  assert.deepEqual(await openVerifiedTabCopy(options), { ok: false, reason: 'card-project-mismatch' });
+  assert.deepEqual(calls, []);
+});
+
+test('a change even in a stale local row stops a pending passive view', async () => {
+  const { options, records, copy, calls } = editedCopies();
+  options.readLayout = async () => { records[3].updatedAt++; return copy; };
+  assert.equal((await openVerifiedTabCopy(options))?.reason, 'card-project-mismatch');
+  assert.deepEqual(calls, []);
+});
+
 test('repeated clean partials open only the independently verified layout on a new boot', async () => {
   for (const reverse of [false, true]) {
     const { options, records, calls, copy } = repeatedPartials();

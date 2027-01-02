@@ -266,7 +266,7 @@ export function CardTabs({
     if (current && matches) opened.confirm();
     if (!current || !ready) finishCardAction(opened.actionId, 'cancelled', { code: 'superseded' });
     else finishCardAction(opened.actionId, matches ? 'ok' : 'draft', {
-      ...opened.details, code: matches ? 'opened' : session.draft.relationship === 'differs' ? 'mismatch' : 'unverified',
+      ...opened.details, ...(!matches && opened.tabView), code: matches ? 'opened' : session.draft.relationship === 'differs' ? 'mismatch' : 'unverified',
     });
     setOpened(null);
   }, [opened, link, session, isProjectLifecycleMarkerCurrent]);
@@ -288,7 +288,8 @@ export function CardTabs({
     let failure = '';
     let switched;
     try {
-      const pending = openPiece(tab.record, { preferInstalled: true });
+      const tabView = {};
+      const pending = openPiece(tab.record, { preferInstalled: true, tabView });
       const opening = currentCardSwitch();
       const result = await pending;
       const now = getCardLinkState();
@@ -305,7 +306,7 @@ export function CardTabs({
             && isProjectLifecycleMarkerCurrent(marker) && target === switchTargetKey(getCardLinkState())
             && Date.now() >= tab.poll.checkedAt && Date.now() - tab.poll.checkedAt < CARD_LOOK_MS };
         }
-        setOpened({ actionId, target, marker, confirm: () => { confirmed = true; },
+        setOpened({ actionId, target, marker, tabView, confirm: () => { confirmed = true; },
           details: { bootId: reading.bootId, projectId: reading.projectId, revision: reading.projectRevision, transport: now.transport } });
       } else if (result?.ok || result?.reason === 'cancelled') {
         finishCardAction(actionId, 'cancelled', { code: 'superseded' });

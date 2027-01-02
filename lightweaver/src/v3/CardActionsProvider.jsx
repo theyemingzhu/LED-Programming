@@ -193,6 +193,7 @@ export function CardActionsProvider({ deps, children }) {
     const openInstalledCopy = preferInstalled && !cloudId && switchCheck
       ? (remote, beforeReplace, sessionCurrent, online) => openVerifiedTabCopy({
         remote, link, saved, online, readLayout, openLayout, readBrowserProjects: app.readBrowserProjects,
+        tabView: switchCheck.tabView,
         openPieceItem: app.openPieceItem, onMatchedProjectVerified: app.onMatchedProjectVerified,
         canApply: () => beforeReplace() && (starterCurrent ? true : Boolean(saved?.snapshot && app.isProjectSwitchSnapshotCurrent(saved.snapshot))),
         stillCurrent: () => sessionCurrent() && switchCheck.current() && isCardLinkConnected(getCardLinkState()),
