@@ -39,13 +39,15 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
         : find.usbBusy ? 'Reading the cable…' : hasUsbCard ? 'Choose another USB cable' : 'It is on a USB cable'}
     </button>
   );
-  const connectedSearch = find.connected && !find.elsewhere && offerUsb;
+  // Keep Find mounted before an explicit search makes USB available. Stop
+  // returns focus to this same button before opening connection options.
+  const searchFirst = canUseUsb && !pair;
   return (
     <div className="find-card">
       {/* Keep both inputs ahead of arriving results. Options that appear
           after the last answer stay below Open so it cannot move either. */}
-      {connectedSearch && !working && (
-        <div className="find-card-search">
+      {searchFirst && !working && (
+        <div className={offerUsb ? (find.connected ? 'find-card-search' : 'find-card-search is-reconnect') : undefined}>
           <div className="find-card-actions">{search}</div>
           {cable}
         </div>
@@ -73,10 +75,10 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
         <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{find.message}</p>
       )}
       {ended && cards.length > 0 && !chosen && find.message && <p role="status" data-testid="find-card-no-other">{find.message}</p>}
-      {!working && (!connectedSearch || ended || find.usbReload) && (
+      {!working && (!searchFirst || ended || find.usbReload) && (
         <div className="find-card-actions">
-          {!connectedSearch && search}
-          {!connectedSearch && cable}
+          {!searchFirst && search}
+          {!searchFirst && cable}
           {find.usbReload && <button type="button" className="btn primary" data-testid="find-usb-reload" onClick={() => window.location.reload()}>Reload the page</button>}
           {ended && find.pageHost && (
             <button type="button" className="btn" data-testid="setup-open-card-page" onClick={() => onLook({ cardPage: true })}>Open the card’s own page</button>

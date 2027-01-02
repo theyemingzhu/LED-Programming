@@ -531,6 +531,50 @@ for (const width of [1386, 390, 320]) {
   });
 }
 
+for (const elsewhere of [false, true]) {
+  test(`USB stays in place while finding ${elsewhere ? 'the open design on another card' : 'a disconnected card'}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: elsewhere ? 1386 : 320, height: 1050 });
+    const ring = await cable(page, { granted: false, holdChooser: true });
+    ring.state.stationIp = '192.168.18.22';
+    if (elsewhere) await page.addInitScript(project => {
+      if (window === window.top) localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    }, { ...tree, cardBinding: { cardId: TREE_CARD, at: 1, projectRevision: 1 } });
+    const { card } = await studio(page, baseURL!, elsewhere ? {
+      cardId: 'lw-0a0b0c0d0e0f', priorPiece: piece('Lotus', 40, 'ring'),
+      beforeOpen: async () => { await ring.install(page, ['192.168.18.22', 'lightweaver-ee68.local']); },
+    } : {});
+    const panel = page.getByTestId(elsewhere ? 'design-card-elsewhere' : 'setup-active-task');
+    if (elsewhere) await expect(panel).toContainText('Tree plays on another card.', { timeout: 12_000 });
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    await page.route('http://192.168.18.70/api/status*', async route => { await held; await route.fallback(); });
+    const find = panel.getByTestId('setup-connect-card');
+    const usb = panel.getByTestId('find-usb-card');
+    if (!elsewhere) await page.clock.install();
+    await find.press('Enter');
+    await expect(usb).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(panel.getByRole('button', { name: elsewhere ? 'Stop' : 'Stop and open connection options', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(usb).toBeFocused();
+    const start = (await usb.boundingBox())!;
+    answer();
+    await expect(panel.getByTestId('found-card')).toContainText(elsewhere ? 'Lotus' : 'Tree', { timeout: 20_000 });
+    expect(await usb.boundingBox(), 'Another card answered first').toEqual(start);
+    // The disconnected path keeps looking for its original card for up to four minutes.
+    if (!elsewhere) await page.clock.fastForward(245_000);
+    await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
+    expect(await usb.boundingBox(), 'The original card did not answer').toEqual(start);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
+    await expect(usb).toHaveText('Waiting for a port…', { timeout: 2000 });
+    expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(1);
+    await page.evaluate(() => (window as any).__releaseChooser());
+    await expect.poll(() => page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+    expect([...changes(card), ...changes(ring)]).toEqual([]);
+  });
+}
+
 test('Find another card checks the station that answered even if the saved tab address is stale', async ({ page, baseURL }) => {
   const ring = await cable(page);
   const station = '192.168.18.201';
