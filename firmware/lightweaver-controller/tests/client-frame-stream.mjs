@@ -9,14 +9,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const here = new URL('.', import.meta.url);
+const policyHeader = fileURLToPath(new URL('../src/LightweaverClientPolicy.h', here)).split(sep).join('/');
 const read = path => readFileSync(new URL(path, here), 'utf8');
 const dir = mkdtempSync(join(tmpdir(), 'client-stream-'));
 try {
   writeFileSync(join(dir, 'p.cpp'), `#include <cstdio>
-#include "${new URL('../src/LightweaverClientPolicy.h', import.meta.url).pathname}"
+#include "${policyHeader}"
 int main() {
   const char* origins[] = {"https://light.mandalacodes.com", "https://light.mandalacodes.com.evil.example", "http://light.mandalacodes.com",
     "https://evil.light.mandalacodes.com", "https://led.mandalacodes.com", "", "null"};
@@ -29,7 +31,7 @@ int main() {
 }
 `);
   execFileSync('g++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-o', join(dir, 'p'), join(dir, 'p.cpp')]);
-  const lines = execFileSync(join(dir, 'p'), { encoding: 'utf8' }).trim().split('\n');
+  const lines = execFileSync(join(dir, 'p'), { encoding: 'utf8' }).trim().split(/\r?\n/);
   const origin = Object.fromEntries(lines.filter(l => l.startsWith('origin ')).map(l => [l.slice(7, l.lastIndexOf(' ')), l.endsWith(' 1')]));
   assert.deepEqual(Object.entries(origin).filter(([, ok]) => ok).map(([name]) => name), ['https://light.mandalacodes.com']);
   const allowed = new Set(lines.filter(l => !l.startsWith('origin ') && l.endsWith(' 1')).map(l => l.slice(0, -2)));

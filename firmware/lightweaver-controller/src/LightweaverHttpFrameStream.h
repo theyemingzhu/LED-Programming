@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 class WebServer;
+struct LightweaverOwnerBinding;
 
 // How long a Live stream holds the card without a frame. A busy card (a slow
 // status reply, a Wi-Fi hiccup) can delay frames by a few seconds; 1.5 s let
@@ -30,6 +31,8 @@ struct LightweaverHttpStreamBinding {
 void registerLightweaverHttpFrameStream(WebServer& server);
 void handleLightweaverHttpFrameStream();
 bool lightweaverHttpFrameStreamActive();
+// Read-only. A save must never steal the canvas or end someone else's lease.
+bool lightweaverHttpFrameStreamMatches(const LightweaverOwnerBinding& owner);
 void stopLightweaverHttpFrameStream();
 // Who holds the lease, as the window sent it with the lease request: an opaque
 // window id and the Studio screen name (each at most 40 printable ASCII bytes).

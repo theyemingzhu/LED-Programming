@@ -20,6 +20,11 @@ class WebServer {
   RequestHandler* handler = nullptr;
   int status = 0;
   String body;
+  std::map<std::string, String> requestHeaders;
+  HTTPMethod verb = HTTP_POST;
+  HTTPMethod method() const { return verb; }
+  void route(const char* uri) { uri_ = uri; }
+  bool hasHeader(const char* name) const { return requestHeaders.count(name) != 0; }
   // One POST exactly as the card's web server delivers it: raw start, raw
   // write, raw end, then the handler.
   void post(const String& uri, const std::string& request) {
@@ -36,7 +41,11 @@ class WebServer {
   void addHandler(RequestHandler* value) { handler = value; }
   void on(const char*, HTTPMethod, void (*)()) {}
   String uri() const { return uri_; }
-  String header(const char* name) const { return std::string(name) == "Origin" ? "https://led.mandalacodes.com" : ""; }
+  String header(const char* name) const {
+    const auto found = requestHeaders.find(name);
+    if (found != requestHeaders.end()) return found->second;
+    return std::string(name) == "Origin" ? "https://led.mandalacodes.com" : "";
+  }
   String hostHeader() const { return "lightweaver.local"; }
   size_t clientContentLength() const { return contentLength_; }
   HostClient client() { return HostClient(); }

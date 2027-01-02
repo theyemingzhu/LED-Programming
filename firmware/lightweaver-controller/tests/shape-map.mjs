@@ -7,6 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { resolve } from 'node:path';
+import { buildShapeMap } from '../../../lightweaver/src/lib/cardShapeMap.js';
+import { compileWiring } from '../../../lightweaver/src/lib/wiringCompiler.js';
+import { makeDefaultWiring } from '../../../lightweaver/src/lib/wiringModel.js';
 
 const here = import.meta.dirname;
 const root = resolve(here, '..');
@@ -16,10 +19,6 @@ const storage = read('LightweaverStorage.cpp');
 const main = read('main.cpp');
 const web = read('LightweaverWeb.cpp');
 const code = (source) => source.replace(/\/\/[^\n]*/g, '');
-
-const { buildShapeMap } = await import(resolve(root, '../../lightweaver/src/lib/cardShapeMap.js'));
-const { compileWiring } = await import(resolve(root, '../../lightweaver/src/lib/wiringCompiler.js'));
-const { makeDefaultWiring } = await import(resolve(root, '../../lightweaver/src/lib/wiringModel.js'));
 
 const temp = mkdtempSync(resolve(os.tmpdir(), 'lw-shape-map-'));
 try {

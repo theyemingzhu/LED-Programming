@@ -7,6 +7,7 @@
 #include <mbedtls/sha256.h>
 
 #include "LightweaverOwnerCapability.h"
+#include "LightweaverController.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverRuntimeApi.h"
 #include "LightweaverWeb.h"
@@ -420,7 +421,7 @@ void sendProjectCors() {
   if (corsOriginAllowed(origin)) {
     g_projectServer->sendHeader("Access-Control-Allow-Origin", origin);
     g_projectServer->sendHeader("Vary", "Origin");
-    g_projectServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");
+    g_projectServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     g_projectServer->sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     g_projectServer->sendHeader("Access-Control-Allow-Private-Network", "true");
   }
@@ -543,6 +544,9 @@ void handleProjectMutation(const String& uri) {
   } else if (uri == "/api/projects/delete") {
     ok = lightweaverProjectRepository().remove(projectId, expectedHead, message);
   }
+  if (ok && (uri == "/api/projects/begin" || uri == "/api/projects/chunk" || uri == "/api/projects/commit")) {
+    noteControllerJob(ControllerJob::Project, uri == "/api/projects/commit");
+  }
   response["ok"] = ok; response[ok ? "message" : "error"] = message;
   response["projectHead"] = lightweaverProjectRepository().currentHead();
   String body; serializeJson(response, body);
@@ -558,14 +562,14 @@ void handleProjectRaw(HTTPRaw& raw) {
     }
   } else if (raw.status == RAW_WRITE && !g_projectBodyRejected) {
     if (g_projectBodyLength + raw.currentSize > g_projectExpectedLength || g_projectBodyLength + raw.currentSize > LW_PROJECT_HTTP_MAX_BODY_BYTES) {
-      g_projectBodyRejected = true; lightweaverOwnerCapability().revoke(); g_projectServer->client().stop();
+      g_projectBodyRejected = true; g_projectServer->client().stop();
     } else { memcpy(g_projectBody + g_projectBodyLength, raw.buf, raw.currentSize); g_projectBodyLength += raw.currentSize; }
   } else if (raw.status == RAW_END && !g_projectBodyRejected) {
-    if (g_projectBodyLength != g_projectExpectedLength) { g_projectBodyRejected = true; lightweaverOwnerCapability().revoke(); }
+    if (g_projectBodyLength != g_projectExpectedLength) { g_projectBodyRejected = true; }
     else { g_projectBody[g_projectBodyLength] = 0; g_projectBodyReady = true; }
   } else if (raw.status == RAW_ABORTED) {
     g_projectBodyLength = 0; g_projectBodyReady = false; g_projectBodyRejected = false;
-    lightweaverOwnerCapability().revoke(); lightweaverProjectRepository().cleanupAbandonedStaging();
+    // Only a verified mutation may replace an in-progress transfer.
   }
 }
 

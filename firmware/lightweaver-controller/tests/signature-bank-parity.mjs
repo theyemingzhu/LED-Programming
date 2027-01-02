@@ -61,7 +61,7 @@ function compare(pattern, cases, stops) {
   const input = cases.map(({ ms, shape }) => [
     `${pattern.id} ${ms} ${shape.spanX} ${shape.spanY} ${shape.placed ? 1 : 0} ${shape.lights.length}${colours}`,
     ...shape.lights.map(l => `${l.x} ${l.y} ${l.along} ${l.index}`)].join('\n')).join('\n');
-  const out = run(['--cases'], `${input}\n`).trim().split('\n');
+  const out = run(['--cases'], `${input}\n`).trim().split(/\r?\n/);
   assert.equal(out.length, cases.length);
   const row = { id: pattern.id, samples: 0, within: 0, max: 0, worst: '' };
   cases.forEach(({ ms, shape }, n) => {
@@ -94,7 +94,7 @@ try {
     '-o', binary,
   ], { stdio: 'inherit' });
 
-  assert.deepEqual(run(['--ids']).trim().split('\n'), SIGNATURE_PATTERNS.map(pattern => pattern.id), 'card ids match Studio ids, in order');
+  assert.deepEqual(run(['--ids']).trim().split(/\r?\n/), SIGNATURE_PATTERNS.map(pattern => pattern.id), 'card ids match Studio ids, in order');
   process.stdout.write(run(['--render']));
 
   const everything = TIMES.flatMap(ms => PIECES.map(shape => ({ ms, shape })));

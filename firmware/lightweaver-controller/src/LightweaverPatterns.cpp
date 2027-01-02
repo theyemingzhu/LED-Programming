@@ -9,6 +9,7 @@
 #include "LightweaverShapeMap.h"
 #include "LightweaverShapePatterns.h"
 #include "LightweaverSoundLevels.h"
+#include "LightweaverSoundMotion.h"
 
 #include <cmath>
 #include "LightweaverBreathe.h"
@@ -211,6 +212,57 @@ void applyGlobalColorModifiers(CRGB* leds, uint16_t totalPixels, uint32_t now, c
     }
     if (breatheScale < 255) leds[i].nscale8(breatheScale);
     if (reactScale < 255) leds[i].nscale8(reactScale);
+  }
+}
+
+// How bright a colour looks, not how large its numbers are.
+static inline float seenLight(float r, float g, float b) {
+  return 0.21f * r * r + 0.72f * g * g + 0.07f * b * b;
+}
+
+// The twin of applyMotion in Studio's lib/previewColorModifiers.js.
+void applySoundMotion(CRGB* leds, uint16_t start, uint16_t count, uint16_t totalPixels,
+                      uint8_t style, uint8_t ceiling) {
+  const lightweaver::SoundMotionState& motion = lightweaver::soundMotion();
+  if (!leds || ceiling == 0 || !(motion.presence > 0.0f)) return;
+  const lightweaver::MotionPlaces& places = lightweaver::motionPlaces();
+  for (uint16_t i = 0; i < count; i++) {
+    CRGB& led = leds[start + i];
+    const lightweaver::MotionEffect effect = lightweaver::motionAt(
+        style, motion, places.at(static_cast<uint16_t>(start + i), totalPixels));
+    float r = led.r, g = led.g, b = led.b;
+    if (led.r || led.g || led.b) {
+      LwExactHsv hsv = rgbToExactHsv(led);
+      const float top = hsv.value;
+      const float value = lightweaver::motionValue(top, effect.light, ceiling);
+      const bool turned = effect.hue != 0 || effect.rich > 0.0f;
+      if (turned) {
+        hsv.hue = static_cast<uint8_t>(int(hsv.hue) + effect.hue);  // wraps round the wheel
+        hsv.saturation = static_cast<uint8_t>(hsv.saturation + (255 - hsv.saturation) * effect.rich + 0.5f);
+      }
+      hsv.value = static_cast<uint8_t>(value + 0.5f);
+      const CRGB color = exactHsvToRgb(hsv);
+      r = color.r; g = color.g; b = color.b;
+      if (turned) {
+        // A turned colour is never brighter to the eye than the same light
+        // unturned, or a swing past yellow would read as a flash of its own.
+        const float k = value / top;
+        const float asked = seenLight(led.r * k, led.g * k, led.b * k);
+        const float got = seenLight(r, g, b);
+        if (got > asked) {
+          const float down = sqrtf(asked / got);
+          r *= down; g *= down; b *= down;
+        }
+      }
+    }
+    if (effect.spark > 0.0f) {
+      r += (ceiling - r) * effect.spark;
+      g += (ceiling * 0.94f - g) * effect.spark;
+      b += (ceiling * 0.84f - b) * effect.spark;
+    }
+    led.r = static_cast<uint8_t>(led.r + (r - led.r) * motion.presence + 0.5f);
+    led.g = static_cast<uint8_t>(led.g + (g - led.g) * motion.presence + 0.5f);
+    led.b = static_cast<uint8_t>(led.b + (b - led.b) * motion.presence + 0.5f);
   }
 }
 
