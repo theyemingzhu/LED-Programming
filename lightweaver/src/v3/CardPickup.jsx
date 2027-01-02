@@ -272,7 +272,7 @@ export function useOpenCardProject() {
           recordInstallation(replacement, selected.readiness, selected.readiness, true);
           return { ok: true, source: 'browser' };
         }
-        noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker);
+        noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker, passiveView);
       }
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };

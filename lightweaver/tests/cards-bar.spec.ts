@@ -466,7 +466,7 @@ test('the installed partial survives a reload and return when an old binding lef
   expect(cards.tree.frames.length + cards.mandala.frames.length).toBe(0);
 });
 
-test('a deliberate card switch views the installed layout without choosing among edited same-ID copies', async ({ page, baseURL }) => {
+for (const clean of [true, false]) test('a deliberate card switch views the installed layout without choosing among edited same-ID copies, clean=' + clean, async ({ page, baseURL }) => {
   if (physicalCardAllowed || !baseURL || !isLoopbackHost(new URL(baseURL).hostname)) throw Error('Local practice cards only');
   await page.context().route('**/*', route => route.abort('connectionrefused'));
   await page.context().routeWebSocket('**/*', socket => socket.close());
@@ -483,19 +483,23 @@ test('a deliberate card switch views the installed layout without choosing among
   installed.devices.standaloneController.led.brightnessLimit = 0.53;
   installed.origin = { kind: 'card-partial', cardId: MANDALA_CARD, at: 1 };
   installed.cardBinding = { cardId: MANDALA_CARD, projectRevision: 18, at: 1 };
-  const copies = [3, 2, 1].map(index => {
+  const copies = [5, 4, 3, 2, 1].map(index => {
     const local = structuredClone(installed);
-    if (index === 3) local.devices.standaloneController.defaultLook.patternId = 'fire';
+    if (index >= 4) {
+      delete local.cardBinding;
+      local.origin.at = index;
+      if (index === 5) local.layout.svgText = '';
+    } else if (index === 3) local.devices.standaloneController.defaultLook.patternId = 'fire';
     else {
       local.cardBinding.projectRevision = 20;
       local.layout.svgText = drawing.layout.svgText.replace('25', String(index));
     }
-    return { id: 'browser-' + index, name: local.name, createdAt: 1, updatedAt: index + 1,
+    return { id: 'browser-' + index, name: local.name, createdAt: index === 5 && clean ? index + 1 : 1, updatedAt: index + 1,
       projectVersion: local.version, project: migrateProject(local) };
   });
   const fingerprint = cardProjectFingerprint(installed);
   expect(fingerprint).toBeTruthy();
-  expect(copies.map(row => cardProjectFingerprint(row.project) === fingerprint)).toEqual([false, true, true]);
+  expect(copies.map(row => cardProjectFingerprint(row.project) === fingerprint)).toEqual([true, true, false, true, true]);
   await page.addInitScript(rows => {
     if (window.top === window && !localStorage.getItem('lw_project_library_v1')) {
       localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records: rows }));
@@ -511,7 +515,7 @@ test('a deliberate card switch views the installed layout without choosing among
     .filter((row: any) => row.project.id === id), installed.id);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const before = await local();
-  expect(before).toHaveLength(3);
+  expect(before).toHaveLength(5);
   await press(page, MANDALA_CARD);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
   await expect.poll(() => openId(page)).toBe(installed.id);
@@ -521,6 +525,21 @@ test('a deliberate card switch views the installed layout without choosing among
     .toEqual(['card-partial', MANDALA_CARD, false, 'plasma', 0.53]);
   await expect(page.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
   expect(await local()).toEqual(before);
+  const leave = async () => {
+    await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+    await press(page, TREE_CARD);
+    await expect.poll(() => openId(page)).toBe(tree.id);
+    const rows = await local();
+    expect(rows).toHaveLength(clean ? 5 : 6);
+    for (const saved of before) expect(rows.find((r: any) => r.id === saved.id)).toEqual(saved);
+    return rows;
+  };
+  const first = await leave();
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await press(page, MANDALA_CARD);
+  await expect.poll(() => openId(page)).toBe(installed.id);
+  await expect(page.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
+  expect(await leave()).toEqual(first);
   expect(library.projects.get('c-mandala')).toEqual(online);
   expect(cards.mandala.state.projectStore).toEqual(stored);
   expect([cards.tree, cards.mandala].flatMap(card => card.requests.filter(r =>
