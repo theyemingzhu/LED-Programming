@@ -358,7 +358,7 @@ test('falls back to the Mandala with an inline explanation when no connected pix
 
   await expect(page.getByTestId('show-stage')).toHaveAttribute('data-template', 'mandala');
   await expect(page.getByTestId('show-template-connected')).toBeDisabled();
-  await expect(page.getByText(/connected layout.*no visible pixels/i)).toBeVisible();
+  await expect(page.getByText(/piece layout.*no visible pixels/i)).toBeVisible();
 });
 
 test('connected preview and frames follow split, reversed, and off physical chain addresses', async ({ page }) => {
@@ -439,6 +439,15 @@ test('a rejected microphone request preserves a paused song and its selected sou
   await expect(page.getByText(/couldn't use the microphone: permission denied/i)).toBeVisible();
   await expect(page.getByTestId('show-pause')).toHaveText('Resume song');
   await expect(page.getByText(/paused · still-playing\.wav/i)).toBeVisible();
+  const recovery = page.getByTestId('show-audio-recovery');
+  await expect(recovery).toBeVisible();
+  await recovery.getByRole('button', { name: 'Retry mic' }).press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as any).__micRequests.length)).toBe(2);
+  await page.evaluate(() => (window as any).__rejectMic('permission denied', 1));
+  await recovery.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(recovery).toBeHidden();
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Paused');
+  await expect(page.getByText(/paused · still-playing\.wav/i)).toBeVisible();
 });
 
 test('a late microphone result cannot replace a newer song selection', async ({ page }) => {
@@ -462,7 +471,7 @@ test('a late microphone result cannot leave Quiet mode', async ({ page }) => {
   await page.getByRole('button', { name: 'Quiet' }).click();
   await page.evaluate(() => (window as any).__resolveMic());
 
-  await expect(page.getByText('Quiet · dim glow, no audio input', { exact: true })).toBeVisible();
+  await expect(page.getByText('Quiet · no audio input', { exact: true })).toBeVisible();
   await expect(page.getByTestId('show-section-sound').locator('.sec-h .m')).toHaveText('Quiet');
   await expect(page.getByTestId('show-pause')).toHaveCount(0);
   await expect.poll(async () => page.evaluate(() => (window as any).__stoppedMicTracks)).toBe(1);
@@ -546,7 +555,19 @@ test('pausing with lights active atomically pushes the displayed frame and freez
   await expect(stop).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('paused · fixture.wav')).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Streaming from Studio · keep this tab visible')).toBeInViewport({ ratio: 1 });
+  await page.getByText('How sound works', { exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('show-destination')).toBeInViewport({ ratio: 1 });
+  await expect(stop).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('show-streaming-phone.png') });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const destination = page.getByTestId('show-destination').locator('strong');
+    await expect(destination).toContainText('Whole piece');
+    await expect.poll(() => destination.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await expect(stop).toBeEnabled();
+  }
   await stop.click();
   await expect(page.getByText('Keep this Studio tab visible during playback')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__showControls)).toContainEqual({ cancelStream: true });
@@ -556,7 +577,7 @@ test('mobile Show uses one document column with the inspector below the canvas',
   await page.setViewportSize({ width: 390, height: 844 });
   await openShow(page);
 
-  await expect(page.locator('.room-body').getByText('Live sound', { exact: true })).toBeVisible();
+  await expect(page.locator('.room-body').getByText('Studio preview', { exact: true })).toBeVisible();
   await expect(page.getByText('Keep this Studio tab visible during playback')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Play on the lights' })).toBeInViewport({ ratio: 1 });
   await page.mouse.move(5, 75);
@@ -717,6 +738,7 @@ test('one strip of the design can be sent to the card while the screen shows the
 
   // One strip: its two lights move to the front, the rest of the card goes dark.
   await page.getByTestId(`show-bench-strip-${innerId}`).click();
+  await expect(page.getByTestId('show-strip-note')).toContainText(/Inner circle.*LED 1.*whole piece/i);
   await expect(page.getByTestId('show-bench-whole')).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => {
     const frame = await page.evaluate(() => (window as any).__streamedFrames().at(-1));
@@ -733,6 +755,7 @@ test('one strip of the design can be sent to the card while the screen shows the
 
   // Back to the whole design.
   await page.getByTestId('show-bench-whole').click();
+  await expect(page.getByTestId('show-strip-note')).toBeHidden();
   await expect.poll(async () => {
     const frame = await page.evaluate(() => (window as any).__streamedFrames().at(-1));
     return frame.filter((pixel: string) => pixel !== '000000').length;

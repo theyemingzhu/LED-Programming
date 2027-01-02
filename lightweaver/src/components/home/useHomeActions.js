@@ -1,3 +1,4 @@
+import { copyProblem } from './projectFeedback.js';
 import { useEffect, useState } from 'react';
 import { canManageStudio } from '../../lib/studioAccess.js';
 import { isLibraryBackup } from '../../lib/libraryBackup.js';
@@ -302,6 +303,13 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
 
   // The ⋯ menu of one project card, as plain data. Names are the ones the
   // old Projects panel used, so a screen reader hears the same words.
+  const saveRecordCopy = async record => {
+    setNotice('');
+    const saved = await onSaveRecordCopy?.(record.project);
+    const problem = copyProblem(saved, true);
+    if (problem) setNotice(problem);
+  };
+
   const menuFor = item => {
     if (item.source === 'file') {
       return [{ id: 'forget', label: 'Remove from this list', onSelect: () => void forgetFile(item) }];
@@ -315,7 +323,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
           title: atCapacity ? `This browser keeps at most ${PROJECT_LIBRARY_LIMIT} projects. Delete one first.` : undefined,
           onSelect: () => duplicateRecord(record),
         },
-        { id: 'copy', label: 'Save a copy to computer', onSelect: () => void onSaveRecordCopy?.(record.project) },
+        { id: 'copy', label: 'Save a copy to computer', onSelect: () => void saveRecordCopy(record) },
         { id: 'delete', label: 'Delete', danger: true, onSelect: () => deleteRecord(record) },
       ];
     }

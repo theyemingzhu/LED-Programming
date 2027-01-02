@@ -161,3 +161,15 @@ export function IconGrip(props) {
     </Icon>
   );
 }
+
+/** Keep the text beside the mark. Shape distinguishes each state without colour. */
+export function CardStatusIcon({ tone = 'idle' }) {
+  return (
+    <Icon size={16} className="lw-icon card-status-icon" data-tone={tone}>
+      {tone === 'warning' ? <path d="M10 2 19 18H1ZM10 8v4m0 3v.1" /> : <>
+        <circle cx="10" cy="10" r="8" />
+        <path d={tone === 'ok' ? 'm6 10 3 3 5-6' : tone === 'waiting' ? 'M10 5v5l3 2' : 'M7 10h6'} />
+      </>}
+    </Icon>
+  );
+}

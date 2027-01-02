@@ -55,7 +55,7 @@ function compatibility(classification, reasons = []) {
     classification,
     reasons,
     actions: classification === 'bake-to-card'
-      ? [{ id: 'bake', label: 'Bake to card', kind: 'bake' }]
+      ? [{ id: 'bake', label: 'Record for card', kind: 'bake' }]
       : [],
   });
 }

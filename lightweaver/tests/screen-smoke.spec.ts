@@ -938,7 +938,8 @@ test('settings screen prioritizes card setup and keeps raw config advanced', asy
   const routingSummary = page.getByTestId('output-routing-summary');
   await expect(routingSummary).toContainText(/\d+\s*LEDs/);
   await expect(routingSummary).toContainText(/\d+\s*sections/);
-  await expect(routingSummary).toContainText(/\d+\s*outputs? · \d+ LEDs routed/);
+  await expect(routingSummary.locator('.set-stat').filter({hasText: /outputs?/})).toContainText(/\d+\s*outputs?/);
+  await expect(routingSummary.locator('.set-routing-count')).toContainText(/\d+ LEDs routed/);
   await expect(page.locator('[data-testid="output-summary-row"] input')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Single output' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Split by sections' })).toHaveCount(0);
@@ -989,7 +990,7 @@ test('settings rows stack readable labels above controls at 390px without overfl
   // section there) — the Card address row lives in Card settings.
   await page.goto('/#screen=card&section=settings', { waitUntil: 'domcontentloaded' });
 
-  const row = page.locator('.set-row', { hasText: "The card's name on your WiFi" }).first();
+  const row = page.locator('.set-row', { has: page.getByTestId('card-address-summary') });
   await expect(row).toBeVisible();
 
   const metrics = await row.evaluate((element) => {
@@ -1097,7 +1098,7 @@ test('settings text and number boxes accept direct typing', async ({ page }) => 
   await projectNameInput.fill('Typed Piece');
   await expect(projectNameInput).toHaveValue('Typed Piece');
 
-  const bpmInput = page.locator('.set-row', { hasText: 'Default BPM' }).locator('input');
+  const bpmInput = page.locator('.set-row', { hasText: 'Tempo (BPM)' }).locator('input');
   await bpmInput.fill('96');
   await expect(bpmInput).toHaveValue('96');
 });
@@ -1129,10 +1130,10 @@ test('installer screen gives a worker the full chip setup checklist', async ({ p
   await expect(page.locator('.inst-wire', { hasText: 'Dial A' })).toContainText('GPIO 4');
   await expect(page.locator('.inst-wire', { hasText: 'Dial press' })).toContainText('GPIO 6');
   await expect(page.locator('.inst-wire', { hasText: 'Shared ground' })).toBeVisible();
-  // "Flash chip" is now a `go()`-callback button (client-side view switch),
+  // "Open installer" is now a `go()`-callback button (client-side view switch),
   // not an <a href="#screen=flash">, so verify the click actually navigates
   // instead of checking a static href.
-  await page.getByRole('button', { name: 'Flash chip' }).click();
+  await page.getByRole('button', { name: 'Open installer' }).click();
   await expect(page).toHaveURL(/#screen=card&section=install$/);
 });
 

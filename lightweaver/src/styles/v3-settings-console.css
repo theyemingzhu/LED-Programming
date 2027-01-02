@@ -322,13 +322,27 @@
 .set .set-outputs { gap: var(--space-3); }
 .set .set-outputs-toolbar { align-items: flex-start; gap: var(--space-4); }
 .set .set-outputs-toolbar [data-testid="output-routing-summary"] {
-  flex: 1;
-  flex-direction: row;
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
+.set .set-routing-count {
+  grid-column: 1 / 4;
+  color: var(--text-mid);
+}
+.set .set-outputs-toolbar .btn {
+  grid-column: 4 / -1;
+  min-height: var(--lw-tap, 44px);
+  max-width: 100%;
+  white-space: normal;
+  justify-self: end;
+}
 .set .set-stat {
-  flex: 1;
+  grid-column: span 2;
+  align-self: stretch;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--r-lg);
@@ -354,6 +368,7 @@
 }
 /* the unavailable-wiring fallback keeps the plain sentence */
 .set .set-outputs-toolbar [data-testid="output-routing-summary"] > strong {
+  grid-column: 1 / -1;
   font-size: var(--text-small);
   color: var(--text-mid);
 }
@@ -593,8 +608,7 @@
   .set .card.set-card > .sec-h .m { margin-left: 0; flex-basis: 100%; }
 
   .set .set-outputs-toolbar { flex-direction: column; align-items: stretch; }
-  .set .set-outputs-toolbar [data-testid="output-routing-summary"] { flex-wrap: wrap; }
-  .set .set-stat { flex-basis: calc(50% - 5px); }
+  .set .set-stat { padding: var(--space-2); overflow-wrap: anywhere; }
   /* Three columns stop fitting: the output name takes its own line and the two
      readings sit side by side under it. (An earlier attempt hid `.set-outfield
      span`, which also hid the NUMBERS — they are spans too. Never hide these.) */
@@ -638,7 +652,7 @@
      "Sequence" gets cut in half. Hold each key to its text and let the group
      wrap onto a second line instead. */
   .set .mini-seg button { flex: 1 1 auto; min-width: max-content; justify-content: center; padding: 0 var(--space-2); }
-  .set .set-stat { flex-basis: 100%; }
+  .set .set-stat b { font-size: var(--text-body); }
   .set .set-ring-stage { width: 150px; height: 150px; }
   .set .set-ring-orbit.outer { width: 134px; height: 134px; }
   .set .set-ring-orbit.inner { width: 90px; height: 90px; }

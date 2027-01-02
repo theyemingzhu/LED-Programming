@@ -119,3 +119,14 @@ test('remembers being done, and survives storage that throws', () => {
   assert.equal(readFirstRunGuideDone(broken), false);
   assert.doesNotThrow(() => markFirstRunGuideDone(broken));
 });
+
+test('First use shows a supported connection method, not a cable diagram on Wi-Fi only browsers', () => {
+  for (const canUseUsb of [true, false]) {
+    const [card] = deriveFirstRunGuide({ starterPending: true, canUseUsb }).steps;
+    assert.equal(card.art, canUseUsb ? 'plug' : 'wifi');
+    assert.equal(card.headline, canUseUsb ? 'Connect by USB' : 'Connect by Wi-Fi');
+    assert.match(card.line, canUseUsb ? /USB data cable/ : /same Wi-Fi/);
+    assert.ok(startStepWords(card) < MAX_START_WORDS);
+    assert.equal(card.door, 'Find my card');
+  }
+});

@@ -1,3 +1,4 @@
+import { IconSavedWork } from '../components/card/CardIcons.jsx';
 import { BackChevron } from '../components/ui/BackChevron.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadJsonFile } from '../lib/downloadFile.js';
@@ -87,14 +88,14 @@ import './pattern-lab.css';
 import './pattern-lab-workbench.css';
 
 const WORKFLOW = [
-  ['Choose', 'Pick the pattern you want to begin with.', 'Choose a starting pattern', <svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/><path d="M12 12v4M10 14h4"/></svg>],
-  ['Edit', 'Shape it with controls that apply to this pattern.', 'Edit color, movement, brightness, and speed', <svg viewBox="0 0 24 24"><path d="M4 7h7M15 7h5M4 12h3M11 12h9M4 17h10M18 17h2"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>],
-  ['Evolve', 'Build a five-to-fifteen-minute journey.', 'Build a long-changing journey', <svg viewBox="0 0 24 24"><path d="M4 14c2-5 4-5 6 0s4 5 6 0 3-4 4-2"/><path d="M4 8h16"/></svg>],
+  ['Choose', 'Start from a built-in pattern.', 'Choose a starting pattern', <svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/><path d="M12 12v4M10 14h4"/></svg>],
+  ['Edit', 'Adjust the colors and motion.', 'Edit color, movement, brightness, and speed', <svg viewBox="0 0 24 24"><path d="M4 7h7M15 7h5M4 12h3M11 12h9M4 17h10M18 17h2"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>],
+  ['Evolve', 'Set how the pattern changes over 5 to 15 minutes.', 'Build a long-changing journey', <svg viewBox="0 0 24 24"><path d="M4 14c2-5 4-5 6 0s4 5 6 0 3-4 4-2"/><path d="M4 8h16"/></svg>],
   ['Add to Looks', 'Add or update this look in the project.', 'Finish in Patterns', <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 15h8v6H8z"/></svg>],
 ];
 const COMPATIBILITY_OUTCOMES = [
   ['live-on-card', 'Live on card'],
-  ['bake-to-card', 'Bake to card'],
+  ['bake-to-card', 'Record for card'],
   ['simplify-for-card', 'Simplify for card'],
   ['studio-only', 'Studio only'],
 ];
@@ -113,7 +114,7 @@ const COMPATIBILITY_OUTCOMES = [
 //     or streaming will save it.
 const COMPATIBILITY_BADGES = {
   'live-on-card': 'Plays on the piece as-is',
-  'bake-to-card': 'Can be recorded to the piece',
+  'bake-to-card': 'Card playback needs a recording',
   'simplify-for-card': 'Too complex for the piece as designed. Simplify it to continue',
   'studio-only': "Can't reach the piece yet. Plays only in Studio",
 };
@@ -121,8 +122,8 @@ const COMPATIBILITY_BADGES = {
 // next to the badge copy so the two can never drift out of sync with each
 // other or with createPatternLabHandoff's real behavior.
 const PROMOTED_ACTION_HINTS = {
-  'live-on-card': 'Adds a new saved look to your project right now.',
-  'bake-to-card': 'Opens the recording step below. It renders a video of light the card can replay.',
+  'live-on-card': 'Saves this look in the project. Sending it to a card is a separate step.',
+  'bake-to-card': 'Record for card downloads a light sequence and its details. Add the recording to your project before installing it.',
   'simplify-for-card': 'Opens a simplified copy you can create below. Your current design stays unchanged.',
   'studio-only': 'This design can’t reach the piece yet. See Card compatibility & diagnostics below for why.',
 };
@@ -141,10 +142,10 @@ function promotedActionLabel(compatibility, updating = false) {
 function promotedActionHint(compatibility, recipe = null) {
   if (!compatibility) return '';
   if (recipe?.base?.kind === 'color-journey' && compatibility.classification === 'live-on-card') {
-    return 'Install on a card with Color Journey support; starts at the first color when selected or powered on.';
+    return 'Saves the look in your project. A card with Color Journey support starts at the first color when selected or powered on.';
   }
   if (compatibility.classification !== 'live-on-card') {
-    return `Keeps this editable design in Patterns. ${COMPATIBILITY_BADGES[compatibility.classification]} and it will stay out of card installs until it has a safe card route.`;
+    return `Saves an editable copy in Patterns. ${COMPATIBILITY_BADGES[compatibility.classification]}. This version stays off the card.`;
   }
   return PROMOTED_ACTION_HINTS[compatibility.classification] || '';
 }
@@ -1862,7 +1863,7 @@ export default function PatternLabScreen({
     if (!draft) throw new TypeError('Choose a Pattern Lab recipe before baking.');
     if (sectionState?.supported === false) throw new TypeError(sectionState.message);
     if (!layerTargetValidation.valid) throw new TypeError(layerTargetValidation.message);
-    if (sectionState?.scoped) throw new TypeError('Section designs use the existing Patterns preview route and cannot be baked from Lab yet.');
+    if (sectionState?.scoped) throw new TypeError('Section designs use the existing Patterns preview route and cannot be recorded from Lab yet.');
     return bakePatternLabRecipe({
       recipe: draft,
       strips: project.strips,
@@ -1891,7 +1892,7 @@ export default function PatternLabScreen({
     if (sectionState?.supported === false) return { ok: false, message: sectionState.message };
     if (!layerTargetValidation.valid) return { ok: false, message: layerTargetValidation.message };
     if (sectionState?.scoped && compatibility.classification !== 'live-on-card' && !projectLibraryOnly) {
-      return { ok: false, message: 'This section design cannot be flattened or baked safely. Return to a simple pattern or edit the whole piece.' };
+      return { ok: false, message: 'This section design cannot be flattened or recorded safely. Return to a simple pattern or edit the whole piece.' };
     }
     const result = await createPatternLabHandoff({
       recipe: draft,
@@ -2286,7 +2287,7 @@ export default function PatternLabScreen({
                     <span className="plab-empty-rule" aria-hidden="true" />
                     <h2>{previewBaseSupport.supported ? 'Begin with a pattern' : 'Layer preview unavailable'}</h2>
                     <p>{previewBaseSupport.supported
-                      ? 'Choose a built-in look. Try changes on a copy before adding it to your project.'
+                      ? 'Edit a copy without changing the original.'
                       : previewBaseSupport.message}</p>
                     <button type="button" className="btn primary" onClick={() => {
                       setActiveWorkflowStep(0);
@@ -2559,7 +2560,9 @@ export default function PatternLabScreen({
               {draftState === 'loading' && <p>Loading drafts…</p>}
               {draftState === 'unavailable' && <p role="alert">Draft storage is unavailable in this browser.</p>}
               {draftState === 'unrecoverable' && <p role="alert">Drafts could not be recovered. Existing data was left untouched.</p>}
-              {draftState === 'ready' && drafts.length === 0 && <p>No saved drafts yet.</p>}
+              {draftState === 'ready' && drafts.length === 0 && <p className="plab-draft-empty">
+                <IconSavedWork size={16}/>{draft ? 'Save a draft to keep editing later.' : 'Choose a pattern to start a draft.'}
+              </p>}
               {drafts.length > 0 && (
                 <ul>
                   {drafts.map((saved, index) => (
@@ -2633,7 +2636,7 @@ export default function PatternLabScreen({
                     hidden
                   >{compatibilityBadge(compatibility, draft)}</span>
                   <details className="plab-footer-help">
-                    <summary>What happens?</summary>
+                    <summary title="How this look is saved">How this look is saved</summary>
                     <p>{promotedActionHint(compatibility, draft)}</p>
                   </details>
                 </div>

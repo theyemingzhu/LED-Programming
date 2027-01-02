@@ -92,12 +92,12 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
       <section className="front-stage" data-stage="hero">
         <div className="front-text">
           <h1 id="front-door-title" tabIndex={-1}>Light an artwork from within.</h1>
-          <p>Draw the lights into a piece and choose how they move. A small card behind it plays them, with no computer and no internet.</p>
+          <p>Draw a layout and try patterns without a card or account. Add a card to play your finished piece offline.</p>
           <div className="front-actions" role="group" aria-label="Get started">
             <button type="button" className="btn primary" data-testid="front-door-studio" disabled={opening} onClick={openStudio}>
               {opening ? 'Opening Studio…' : 'Open the Studio'}
             </button>
-            <button type="button" className="btn" onClick={() => goTo(signIn)}>I have a piece</button>
+            <button type="button" className="btn" onClick={() => goTo(signIn)}>{signedIn ? 'Control my piece' : 'Sign in to control my piece'}</button>
             <button type="button" className="front-more" onClick={() => goTo('[data-stage="draw"]')}>See how a piece is made</button>
           </div>
         </div>
@@ -156,13 +156,13 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
 
       <div className="front-ways">
         <section ref={signIn} tabIndex={-1} className="open-lights-card" aria-labelledby="front-piece-title">
-          <h2 id="front-piece-title">{requestingAccess ? 'Studio access' : 'You have a piece'}</h2>
+          <h2 id="front-piece-title">{requestingAccess ? 'Studio access' : 'Control your piece'}</h2>
           {!requestingAccess && <>
-            <p>Turn its lights on, choose a look and set how bright it is.</p>
+            <p>Choose a look and adjust the brightness.</p>
             {!signedIn && <p className="open-lights-account">Sign in to save online or control your artwork.</p>}
           </>}
           {signedIn ? (
-            <button type="button" className="btn primary" onClick={openStudio}>Continue, you are signed in</button>
+            <button type="button" className="btn primary" onClick={openStudio}>Continue to Studio</button>
           ) : checkingAccount ? (
             <p className="open-lights-loading" role="status">Checking sign-in…</p>
           ) : sessionFailed ? (
@@ -182,11 +182,10 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
           )}
         </section>
         <section className="open-lights-card front-maker" aria-labelledby="front-maker-title">
-          <h2 id="front-maker-title">You make things</h2>
-          <p>The Studio opens in this browser, with nothing to install. Connect a card or design without signing in.</p>
+          <h2 id="front-maker-title">Design your own piece</h2>
+          <p>Design in your browser or connect a card. No installation or sign-in needed.</p>
           <button type="button" className="btn" disabled={opening} onClick={openStudio}>Look around the Studio</button>
-          <p className="open-lights-account">Want to light a piece of your own?</p>
-          <p>Write and say what you are making: <a href={`mailto:${OWNER_HELP_CONTACT}?subject=${encodeURIComponent('Lighting my own piece')}`}>{OWNER_HELP_CONTACT}</a></p>
+          <p><a href={`mailto:${OWNER_HELP_CONTACT}?subject=${encodeURIComponent('Lighting my own piece')}`}>Email us about your piece</a></p>
         </section>
         <footer className="front-foot">
           <b>Lightweaver</b>

@@ -577,48 +577,53 @@ input[type=number]::-webkit-outer-spin-button {
   cursor: pointer;
 }
 .pmcard-wrap > .pmcard-pl .pmcard-pl-pill {
-  display: flex;
-  /* Reversed so the star sits at the pinned right edge and the label grows
-     out to its left: the star is the thing you aim at, and it must not move
-     when the label appears. Horizontal padding stays constant for the same
-     reason — a 2px shift on hover reads as a twitch. */
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: var(--space-2);
-  height: 22px;
-  max-width: 22px;
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: 99px;
-  background: transparent;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: calc(var(--pl-star) + var(--space-2));
+  height: calc(var(--pl-star) + var(--space-2));
   color: var(--text-faint);
   font-size: var(--text-caption);
   font-weight: 600;
   line-height: 1;
+  transition: color var(--dur-in) var(--ease-out);
+}
+.pmcard-wrap > .pmcard-pl .plstar { width: var(--pl-star); height: var(--pl-star); }
+/* Paint the whole chip behind the fixed star. Its label sits over the picture
+   without turning the picture into a second target for the timeline action. */
+.pmcard-wrap > .pmcard-pl .pmcard-pl-lab {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset-block: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(var(--pl-tile-min-w) - var(--space-1));
+  padding-inline: var(--space-1) calc(100% + var(--hair));
   white-space: nowrap;
-  overflow: hidden;
-  transition: max-width .18s ease, color .12s, background .12s, border-color .12s;
-}
-.pmcard-wrap > .pmcard-pl .plstar { width: 14px; height: 14px; flex: none; }
-.pmcard-wrap > .pmcard-pl .pmcard-pl-lab { flex: none; padding-left: 2px; }
-/* Hover reveals the label over the tail of the name — the card background is
-   solid there, so it reads as an inline chip rather than a floating overlay.
-   Keyboard focus expands it too, but a mouse click does not (:focus-visible,
-   not :focus-within), or the label would stay parked after every tap. */
-.pmcard-wrap:hover > .pmcard-pl .pmcard-pl-pill,
-.pmcard-wrap > .pmcard-pl:focus-visible .pmcard-pl-pill {
-  max-width: 112px;
-  border-color: var(--border-soft);
+  border: var(--hair) solid var(--border-soft);
+  border-radius: 99px;
   background: var(--bg-elev);
+  opacity: 0;
+  transition: opacity var(--dur-out) var(--ease-out);
 }
-.pmcard-wrap > .pmcard-pl:hover .pmcard-pl-pill { color: var(--text-hi); border-color: var(--border); }
+.pmcard-wrap:hover > .pmcard-pl .pmcard-pl-lab,
+.pmcard-wrap > .pmcard-pl:focus-visible .pmcard-pl-lab {
+  opacity: 1;
+  transition-duration: var(--dur-in);
+}
+.pmcard-wrap > .pmcard-pl:hover .pmcard-pl-pill { color: var(--text-hi); }
+.pmcard-wrap > .pmcard-pl:hover .pmcard-pl-lab { border-color: var(--border); }
 .pmcard-wrap > .pmcard-pl.on .pmcard-pl-pill { color: var(--accent); }
-.pmcard-wrap:hover > .pmcard-pl.on .pmcard-pl-pill,
-.pmcard-wrap > .pmcard-pl.on:focus-visible .pmcard-pl-pill { border-color: var(--accent-line); }
+.pmcard-wrap > .pmcard-pl.on .pmcard-pl-lab { border-color: var(--accent-line); }
 .pmcard-wrap > .pmcard-pl.on .plstar { fill: var(--accent); stroke: var(--accent); }
 .pmcard-wrap > .pmcard-pl:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 99px; }
 @media (prefers-reduced-motion: reduce) {
-  .pmcard-wrap > .pmcard-pl .pmcard-pl-pill { transition: none; }
+  .pmcard-wrap > .pmcard-pl,
+  .pmcard-wrap > .pmcard-pl :is(.pmcard-pl-pill, .pmcard-pl-lab, .plstar) { transition: none; }
 }
 
 /* ============================================================
@@ -815,7 +820,6 @@ input[type=number]::-webkit-outer-spin-button {
   font-size: var(--text-small); font-weight: 500; letter-spacing: 0.005em;
   background: var(--bg-elev); color: var(--text-hi);
   border: 1px solid var(--border-soft);
-  transition: background .12s, border-color .12s;
 }
 .btn:hover { background: var(--bg-elev-2); border-color: var(--border); }
 .btn.primary {
@@ -898,7 +902,6 @@ input[type=number]::-webkit-outer-spin-button {
   height: var(--control-h); padding: 0 var(--space-3); border-radius: var(--r-sm);
   font-size: var(--text-small); font-weight: 500; color: var(--text-mid);
   border: 1px solid transparent;
-  transition: background .12s, color .12s, border-color .12s;
 }
 .tb-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.6; }
 .tb-btn:hover { background: var(--bg-elev); color: var(--text-hi); }
@@ -916,7 +919,6 @@ input[type=number]::-webkit-outer-spin-button {
   height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--r-md);
   font-size: var(--text-small); font-weight: 500; color: var(--text-lo);
   font-variant-numeric: tabular-nums;
-  transition: background .12s, color .12s;
 }
 .seg button:hover { color: var(--text-hi); }
 .seg button.on { background: var(--control-selected); color: var(--control-selected-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--control-selected-edge); }
@@ -1052,7 +1054,7 @@ input[type=number]::-webkit-outer-spin-button {
 .num-input:focus { outline: none; border-color: var(--accent); }
 
 .mini-seg { display: inline-flex; background: var(--bg-elev); border: 1px solid var(--border-soft); border-radius: var(--r-sm); padding: 2px; gap: 2px; }
-.mini-seg button { height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--r-md); font-size: var(--text-caption); font-weight: 500; color: var(--text-lo); font-variant-numeric: tabular-nums; transition: background .12s, color .12s; }
+.mini-seg button { height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--r-md); font-size: var(--text-caption); font-weight: 500; color: var(--text-lo); font-variant-numeric: tabular-nums; }
 .mini-seg button:hover { color: var(--text-hi); }
 .mini-seg button.on { background: var(--control-selected); color: var(--control-selected-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--control-selected-edge); }
 
@@ -1937,6 +1939,55 @@ a:is(.btn, .btn-lg, .tb-btn, .piece-cta) { text-decoration: none; }
 }
 .app .lw-back:hover, [role="dialog"] .lw-back:hover, .lw-back:hover { background: var(--bg-elev-2); color: var(--text-hi); }
 .lw-back svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Studio control feedback. Light changes inside the existing edge, so a
+   press cannot move a hit target or disturb a neighbouring control. */
+:is(.btn, .tb-btn, .seg button, .mini-seg button, .geo-seg button, .pt-chip, .la-primitive-grid button, .ct-panel-title button) {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: var(--dur-out);
+  transition-timing-function: var(--ease-out);
+}
+@media (hover: hover) {
+  :is(.btn, .tb-btn, .seg button, .mini-seg button, .geo-seg button, .pt-chip, .la-primitive-grid button, .ct-panel-title button):hover:not(:disabled, [aria-disabled="true"]) {
+    transition-duration: var(--dur-in);
+  }
+  :is(.seg, .mini-seg, .geo-seg) button:hover:not(.on, :disabled, [aria-disabled="true"], [aria-pressed="true"]) {
+    background-color: var(--control-hover);
+  }
+}
+:is(.seg, .mini-seg, .geo-seg) button:where(.on, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
+  box-shadow: inset 0 0 0 var(--hair) var(--control-selected-edge);
+}
+:is(.btn, .tb-btn, .seg button, .mini-seg button, .geo-seg button, .pt-chip, .la-primitive-grid button, .ct-panel-title button):active:not(:disabled, [aria-disabled="true"]) {
+  transition: none;
+  box-shadow: inset 0 0 0 var(--hair) color-mix(in oklch, currentColor 42%, transparent),
+              inset 0 calc(2 * var(--hair)) var(--space-1) color-mix(in oklch, var(--bg-canvas) 36%, transparent);
+}
+:is(.btn, .tb-btn, .seg button, .mini-seg button, .geo-seg button, .pt-chip, .la-primitive-grid button, .ct-panel-title button):focus-visible {
+  outline: calc(2 * var(--hair)) solid var(--focus-ring);
+  outline-offset: var(--hair);
+}
+
+/* The controller card is a group. Only its actual controls respond to a press. */
+.ct-control-panel .ct-device {
+  transition: border-color var(--dur-out) var(--ease-out);
+}
+.ct-control-panel .ct-device:focus-within {
+  transition-duration: var(--dur-in);
+  border-color: color-mix(in oklch, var(--focus-ring) 65%, var(--control-edge));
+}
+
+/* The settings screen sets is-ok only after verifying the project copy. */
+.set .set-status.is-ok {
+  box-shadow: inset var(--space-1) 0 0 var(--ok);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set .set-status.is-ok { animation: verified-save var(--dur-out) var(--ease-out); }
+}
+@keyframes verified-save {
+  from { box-shadow: inset 0 0 0 transparent; }
+}
+/* End control feedback */
 
 /* iPhone and iPad zoom the whole page into any field with smaller type and leave it zoomed. */
 @supports (-webkit-touch-callout: none) {

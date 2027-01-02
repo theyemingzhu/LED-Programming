@@ -60,7 +60,7 @@ export function classifyFooterFirmwareStatus(installed, verifiedRelease, { check
     }
     return release
       ? result('disconnected', null, release.buildNumber, `Card firmware unknown · latest ${release.buildNumber}`, false)
-      : result('disconnected', null, null, 'Card firmware unknown · latest unknown', false);
+      : result('disconnected', null, null, 'Connect a card to check firmware', false);
   }
 
   const card = validInstalledCard(installed);

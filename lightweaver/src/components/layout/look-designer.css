@@ -12,8 +12,7 @@
   line-height: var(--leading-body);
 }
 .ld-start-guide p { margin: 0; }
-.ld-start-guide :is(strong, b) { color: var(--text-hi); font-weight: 600; }
-.ld-start-guide strong { font-size: var(--text-control); }
+.ld-start-guide b { color: var(--text-hi); font-weight: 600; }
 
 .ld-body { display: grid; gap: var(--space-4); margin-top: 4px; min-width: 0; }
 .ld-field { display: grid; gap: var(--space-2); min-width: 0; }

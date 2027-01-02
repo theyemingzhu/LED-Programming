@@ -43,7 +43,7 @@ async function openBeforePairingCompletes(page: Page) {
     await expect(origin).toBeFocused();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Find my strips' });
-    await expect(dialog.getByRole('heading', { name: /^(Watch your strip|Pick the LED pin)\.$/ })).toBeFocused();
+    await expect(dialog.getByRole('heading', { name: 'Connect your card to test its pins.' })).toBeFocused();
     return { origin, dialog, releaseStatus };
   } catch (error) {
     releaseStatus();
@@ -55,6 +55,8 @@ test('ordinary light check starts on the chooser, wraps Tab, and returns to Chan
   const { origin, dialog, releaseStatus } = await openBeforePairingCompletes(page);
   releaseStatus();
   const title = dialog.getByRole('heading', { name: 'Configured pins', exact: true });
+  // The chooser can appear before card readiness enables its test actions.
+  await expect(dialog.getByRole('button', { name: 'Test GPIO 15', exact: true })).toBeEnabled();
   await expect(title).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Test GPIO 15', exact: true })).toBeFocused();

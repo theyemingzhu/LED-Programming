@@ -2084,7 +2084,8 @@ test('unsupported browser and mobile get a computer handoff with no Bridge actio
   const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
   const page = await context.newPage();
   await page.goto('/#screen=production');
-  await expect(page.getByRole('heading', { name: 'Continue on a workshop computer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'USB required' })).toBeVisible();
+  await expect(page.getByText('Open this link in Chrome or Edge on a computer.')).toBeVisible();
   await expect(page.getByText('led.mandalacodes.com/#screen=production')).toBeVisible();
   await expect(page.getByRole('button', { name: /Bridge/i })).toHaveCount(0);
   await context.close();
@@ -2093,7 +2094,8 @@ test('unsupported browser and mobile get a computer handoff with no Bridge actio
 test('desktop without the supported browser USB lane gets a direct handoff, never Bridge', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined }));
   await page.goto('/#screen=production&job=moon-batch-7');
-  await expect(page.getByRole('heading', { name: 'Open this page in Chrome or Edge' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'USB required' })).toBeVisible();
+  await expect(page.getByText('Open this link in Chrome or Edge on a computer.')).toBeVisible();
   await expect(page.getByText(/job code.*moon-batch-7/i)).toBeVisible();
   await expect(page.getByRole('button', { name: /Bridge/i })).toHaveCount(0);
 });

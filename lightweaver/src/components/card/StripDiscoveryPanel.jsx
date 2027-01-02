@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './strip-discovery.css';
+import { discoveryConnectionHelp, pinSelectionState } from './cardPresentation.js';
+import { currentPlatformCapabilities } from '../../lib/platformCapabilities.js';
 import {
   BENCH_DEFAULT_PORT_PIXELS,
   BENCH_MAX_MILLIAMPS,
@@ -298,6 +300,8 @@ export function StripDiscoveryPanel({
   go = null,
   embedded = false,
   minimized = false,
+  focusedHeadingRef,
+  onConnect = null,
   onLifecycleChange = null,
   onComplete = null,
   onSaveToCard = null,
@@ -1820,15 +1824,14 @@ export function StripDiscoveryPanel({
   const phase = session?.phase || 'idle';
   const pinQuestionRef = useRef(null);
   const panelRef = useRef(null);
-  const focusedHeadingRef = useRef(null);
   const replacementReturnPin = useRef(null);
   const pinoutBackRef = useRef(null);
   const pinoutButtonRef = useRef(null);
 
   useLayoutEffect(() => {
-    const previous = focusedHeadingRef.current;
-    // Pairing can replace the focused watch heading with the configured
-    // chooser. Restore focus only if the heading disappeared under the user.
+    const previous = focusedHeadingRef?.current;
+    // Pairing may replace the whole panel or just its heading. If the
+    // chooser is not present yet, keep the ref until it renders.
     if (!minimized && previous && !previous.isConnected && document.activeElement === document.body) {
       panelRef.current?.querySelector('[data-light-check-heading]')?.focus();
     }
@@ -2123,7 +2126,9 @@ export function StripDiscoveryPanel({
   const shownConfiguredPins = new Set(cardConnected && !observedCard?.provisionalSetup
     ? cardLink?.readiness?.outputs?.map(output => output.pin) : []);
   const eligiblePins = sweepPins.filter(pin => !shownConfiguredPins.has(pin)).sort((a, b) => pinPriority(b) - pinPriority(a));
-  const choosingSparePin = shownConfiguredPins.size > 0 && selectedPort === null && findMode === 'pick';
+  const selection = pinSelectionState(testTarget, portsKnown);
+  const offerConnection = !testTarget && selectedPort === null && findMode === 'pick' && Boolean(onConnect);
+  const choosingSparePin = selection.showPins && shownConfiguredPins.size > 0 && selectedPort === null && findMode === 'pick';
   const fullPinoutButton = <button type="button" className="btn btn-ghost" ref={pinoutButtonRef}
     onClick={() => showPinout(true)}>Full pinout</button>;
   const pinList = eligiblePins.length > 0 && (
@@ -2150,10 +2155,7 @@ export function StripDiscoveryPanel({
   );
 
   return (
-    <div className={`${embedded ? '' : 'screen '}strip-discovery${embedded ? ' is-embedded' : ''}`} data-testid="strip-discovery" ref={panelRef}
-      onFocus={event => {
-        focusedHeadingRef.current = event.target.matches('[data-light-check-heading]') ? event.target : null;
-      }}>
+    <div className={`${embedded ? '' : 'screen '}strip-discovery${embedded ? ' is-embedded' : ''}`} data-testid="strip-discovery" ref={panelRef}>
       {installerSetup && <InstallerSetupProgress step="strips" />}
       {/* Whether Studio is actually driving the strip right now. Without this a
           strip receiving nothing looks exactly like a strip that ends where the
@@ -2280,12 +2282,12 @@ export function StripDiscoveryPanel({
                         : configuredOutputs.length >= cardMaxOutputs ? 'Spare pins for a move' : 'Spare pins to test'}</h3>
                       {fullPinoutButton}
                     </div>
-                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>{testTarget ? 'Pick the LED pin.' : 'Connect your card first.'}</h3>}
+                  ) : <h3 ref={pinQuestionRef} tabIndex={-1} data-light-check-heading>{selection.heading}</h3>}
                   {pinnedPort !== null && <p>Testing {formatGpio(pinnedPort)} until you pick another pin or stop the lights.</p>}
                   {suggestedPinUnavailable && <p className="strip-discovery-note" role="status">
                     {formatGpio(preferredPin)} is unavailable for LED data. Pick another pin.
                   </p>}
-                  {!portsKnown && <p role="status">{testTarget ? 'Checking the available pins.' : 'Connect the card to test its pins.'}</p>}
+                  {selection.status && <p role="status">{selection.status}</p>}
                   {canSweep && countNote}
                   {canSweep && pinnedPort === null && (
                     <div className="strip-discovery-actions">
@@ -2295,8 +2297,22 @@ export function StripDiscoveryPanel({
                 </>
               )}
               {notices}
-              {!choosingSparePin && <div className="strip-discovery-actions">{fullPinoutButton}</div>}
-              {selectedPort === null && findMode !== 'quiet' && (
+              {offerConnection && (
+                <p id="discovery-connection-help" data-testid="discovery-connection-help">
+                  {discoveryConnectionHelp(currentPlatformCapabilities().canWebSerialInstall)}
+                </p>
+              )}
+              {!choosingSparePin && (
+                <div className="strip-discovery-actions">
+                  {offerConnection && (
+                    <button type="button" className="btn primary" data-testid="discovery-connect" aria-describedby="discovery-connection-help" onClick={onConnect}>
+                      Connect a card
+                    </button>
+                  )}
+                  {fullPinoutButton}
+                </div>
+              )}
+              {selection.showPins && selectedPort === null && findMode !== 'quiet' && (
                 <>
                   {choosingSparePin
                     ? !profile && <p className="strip-discovery-pin-caption">Board model unconfirmed</p>

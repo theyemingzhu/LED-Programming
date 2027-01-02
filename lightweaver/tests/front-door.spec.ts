@@ -431,7 +431,9 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
   await strangerAt(page);
   const door = page.getByTestId('front-door');
   await expect(door.getByRole('heading', { name: 'Light an artwork from within.' })).toBeVisible();
-  await expect(door).toContainText('Connect a card or design without signing in.');
+  await expect(door.getByRole('heading', { name: 'Design your own piece' })).toBeVisible();
+  await expect(door).toContainText('Design in your browser or connect a card. No installation or sign-in needed.');
+  await expect(door.getByRole('link', { name: 'Email us about your piece' })).toHaveAttribute('href', 'mailto:hello@mandalacodes.com?subject=Lighting%20my%20own%20piece');
   await expect(door).toContainText('Sign in to save online or control your artwork.');
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(door.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
@@ -905,7 +907,7 @@ test.describe('the introduction page', () => {
       await strangerAt(page);
       const door = page.getByTestId('front-door');
       await expect(door.getByTestId('front-door-studio')).toBeInViewport({ ratio: 1 });
-      await expect(door.getByRole('button', { name: 'I have a piece' })).toBeInViewport({ ratio: 1 });
+      await expect(door.getByRole('button', { name: 'Sign in to control my piece' })).toBeInViewport({ ratio: 1 });
       expect(await door.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       for (const [stage, title] of [
         ['draw', 'It starts as the drawing you cut from.'],
@@ -920,7 +922,7 @@ test.describe('the introduction page', () => {
     });
   }
 
-  test('Sign in and I have a piece both lead to the sign-in panel', async ({ page }) => {
+  test('Sign in and Sign in to control my piece both lead to the sign-in panel', async ({ page }) => {
     await strangerAt(page);
     const door = page.getByTestId('front-door');
     const google = door.getByRole('button', { name: 'Continue with Google' });
@@ -929,7 +931,7 @@ test.describe('the introduction page', () => {
     await door.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(google).toBeInViewport({ ratio: 1 });
     await door.evaluate(el => { el.scrollTop = 0; });
-    await door.getByRole('button', { name: 'I have a piece' }).click();
+    await door.getByRole('button', { name: 'Sign in to control my piece' }).click();
     await expect(google).toBeInViewport({ ratio: 1 });
   });
 
@@ -1049,7 +1051,7 @@ test('someone already signed in can open the welcome page by its own link and go
   await strangerAt(page, '#screen=welcome', { role: 'owner', storage: { lw_setup_skip_v1: '1' } });
   const door = page.getByTestId('front-door');
   await expect(door).toBeVisible();
-  await expect(door.getByRole('button', { name: 'Continue, you are signed in' })).toBeVisible();
+  await expect(door.getByRole('button', { name: 'Continue to Studio' })).toBeVisible();
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
   await expect(door.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
   await door.getByTestId('front-door-studio').click();

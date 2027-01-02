@@ -120,6 +120,11 @@
 
 /* ── Combined Find my strips (2026-11-23): one short line, a picture, one primary. ── */
 .strip-discovery-step > h3 { font-size: var(--text-page-title); line-height: 1.25; margin: 0 0 var(--space-3); text-wrap: balance; }
+.strip-discovery-step > #discovery-connection-help {
+  margin: var(--space-3) 0;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
+}
 .strip-discovery-actions.is-quiet { margin-top: var(--space-2); }
 .strip-discovery-strip { display: block; width: 100%; max-width: 520px; height: auto; margin: var(--space-3) auto; }
 .strip-discovery-strip-tape { fill: var(--bg-canvas, rgba(0, 0, 0, 0.3)); stroke: var(--border-soft, rgba(255, 255, 255, 0.16)); }

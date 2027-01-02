@@ -10,6 +10,7 @@ import {
   START_SIGN_IN, START_SUCCESS, deriveFirstRunGuide, markFirstRunGuideActive, markFirstRunGuideDone,
   readFirstRunGuideActive, readFirstRunGuideDone,
 } from '../../lib/firstRunGuide.js';
+import { currentPlatformCapabilities } from '../../lib/platformCapabilities.js';
 import { getCardPatternFingerprint } from '../../lib/cardPatternBank.js';
 import { deriveCardLifecycle } from '../../lib/cardLifecycle.js';
 import { deriveCardSessionView } from '../../lib/cardSessionView.js';
@@ -140,9 +141,9 @@ function WifiRetryButton({ onClick }) {
 function Step({ step, deviceRef, children, networkQuestion, wifiCheck }) {
   return (
     <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
-      <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
+      <div className="sh-art-wrap"><StartHereArt id={networkQuestion || wifiCheck?.station ? 'wifi' : step.art} /></div>
       <div className="sh-copy">
-        <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{deviceRef ? 'Lightweaver card' : step.headline}</h3>
+        <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{networkQuestion || wifiCheck?.station ? 'Check Wi-Fi' : step.headline}</h3>
         {!step.done && <p id={wifiCheck?.station ? 'first-card-socket' : undefined} aria-live="polite">
           {networkQuestion ? NETWORK_LINE : wifiCheck?.station ? wifiRetryLine(wifiCheck.station) : step.line}
         </p>}
@@ -161,7 +162,7 @@ function Step({ step, deviceRef, children, networkQuestion, wifiCheck }) {
 
 // Before a card or a project exists, only the first step needs to mount.
 export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation, onRetryWifi, finding, networkQuestion, onCancelFind, onShowControls, problem, choosePort, children }) {
-  const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
+  const [step] = deriveFirstRunGuide({ starterPending: true, canUseUsb }).steps;
   const firstButton = useRef(null);
   const explanation = useRef(null);
   const offerInspection = Boolean(onInspect && !finding);
@@ -180,17 +181,11 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
         if (finding && event.key === 'Escape') { event.stopPropagation(); onCancelFind?.(); }
       }}>
       <div className="sh-intro-plug" data-testid="first-run-card" data-current="true">
-        {!canUseUsb || offerWifi || networkQuestion ? (
-          <svg viewBox="0 0 24 24" className="sh-intro-wifi" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-            <path d="M2 8a15 15 0 0 1 20 0M5 11a11 11 0 0 1 14 0M8 14a6 6 0 0 1 8 0" />
-            <circle cx="12" cy="18" r="1.5" fill="currentColor" stroke="none" />
-          </svg>
-        ) : <StartHereArt id={step.art} />}
+        <StartHereArt id={offerWifi || networkQuestion ? 'wifi' : step.art} />
         <div>
-          <h1 id="first-card-title">{step.headline}</h1>
+          <h1 id="first-card-title">{offerWifi || networkQuestion ? 'Check Wi-Fi' : canUseUsb ? step.headline : 'Connect your card'}</h1>
           <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE
-            : offerWifi ? wifiRetryLine(retryStation)
-            : canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
+            : offerWifi ? wifiRetryLine(retryStation) : step.line}</p>
         </div>
       </div>
       {problem && !finding && <p ref={explanation} tabIndex={-1} className="sh-intro-problem" id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{problem.message}</p>}
@@ -207,6 +202,9 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation,
         onClick={finding ? undefined : onFindCard}>
         {finding ? 'Checking the card…' : !canUseUsb ? 'Connect over Wi-Fi' : choosePort ? 'Choose USB port' : step.door}
       </button>
+      {!canUseUsb && !networkQuestion && !offerWifi && (
+        <p className="sh-usb-help">For USB, use Chrome or Edge on a computer.</p>
+      )}
       {children}
       <button type="button" className="sh-intro-more" onClick={finding ? onCancelFind : onShowControls}>
         {finding ? 'Stop looking' : 'Show all card controls'}
@@ -280,6 +278,7 @@ function GuideBody({ deviceRef, onFindCard, finding, networkQuestion, wifiCheck,
     starterPending: starterPending === true || readFirstRunGuideActive(),
     signedIn: library?.session?.status === 'authenticated',
     cardAnswering: answering,
+    canUseUsb: currentPlatformCapabilities().canWebSerialInstall,
     projectState: link?.state === 'matches' ? 'matches' : blank ? 'blank' : link ? 'other' : '',
     projectDoor,
     canPlay,
@@ -316,7 +315,7 @@ function GuideBody({ deviceRef, onFindCard, finding, networkQuestion, wifiCheck,
 
   if (lightsOn) {
     return (
-      <section className="first-run-guide sh-guide sh-success" data-testid="first-run-guide" aria-label="Start here">
+      <section className="first-run-guide sh-guide sh-success" data-testid="first-run-guide" aria-label="Setup guide">
         <div className="sh-success-body" data-testid="first-run-success" role="status">
           <div className="sh-art-wrap"><StartHereArt id="done" /></div>
           <h2>{START_SUCCESS.headline}</h2>
@@ -334,9 +333,9 @@ function GuideBody({ deviceRef, onFindCard, finding, networkQuestion, wifiCheck,
   const tiles = (view?.patterns || []).slice(0, MAX_TILES);
 
   return (
-    <section className="first-run-guide sh-guide" data-testid="first-run-guide" aria-label="Start here">
+    <section className="first-run-guide sh-guide" data-testid="first-run-guide" aria-labelledby="setup-guide-title">
       <div className="sh-head">
-        <h2>Start here</h2>
+        <h2 id="setup-guide-title">Setup guide</h2>
         <ol className="sh-progress" aria-label="Progress">
           {guide.steps.map(step => (
             <li key={step.id} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'} aria-current={step.current ? 'step' : undefined}

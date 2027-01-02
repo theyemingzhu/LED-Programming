@@ -12,13 +12,14 @@
    native, not bolted on. */
 import { OLD_CARD_TOUCH_SENTENCE, cardNeedsTouch } from '../lib/cardNeedsTouch.js';
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { IconBoard, IconHardware, IconLayout, IconPlay, IconSavedWork, IconTogether } from '../components/card/CardIcons.jsx';
+import { CardStatusIcon, IconBoard, IconHardware, IconLayout, IconPlay, IconSavedWork, IconTogether } from '../components/card/CardIcons.jsx';
 import { I, SWATCHES } from './lw-shared.jsx';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
 import { useTweaks } from '../components/Tweaks.jsx';
 import { MOTION_SMOOTHING_MODES } from '../lib/motionSmoothing.js';
-import { STANDALONE_RUNTIME_MODES, DEFAULT_STANDALONE_OUTPUTS } from '../lib/standaloneController.js';
+import { DIAL_VALUE, RUNTIME_VALUE, routingTotals } from './settingsDisplay.js';
+import { DEFAULT_STANDALONE_OUTPUTS } from '../lib/standaloneController.js';
 import { patchBoardToZones } from '../lib/cardRuntimeContract.js';
 import { getCardPatternById } from '../lib/cardPatternBank.js';
 import {
@@ -30,7 +31,6 @@ import { cardStorageRoom, cardStorageRoomLine } from '../lib/cardStoragePayload.
 import { normalizePatchBoard } from '../lib/patchBoard.js';
 import { DEFAULT_CIRCLE_SECTION_COUNT } from '../lib/defaultCircleLayout.js';
 import {
-  cardLoadMethodForProtocol,
   readStoredCardHost,
   writeStoredCardHost,
 } from '../lib/cardConnection.js';
@@ -48,12 +48,16 @@ import { WorkspacePrefsSection } from './lw-workspace-prefs.jsx';
 
 const SettingsFieldContext = createContext(null);
 
-  function Row({ label, hint, stack, children }) {
+  function Row({ label, shortLabel, hint, stack, children }) {
     const reactId = useId();
     const field = { controlId: `${reactId}-control`, labelId: `${reactId}-label`, label };
     return (
       <div className={"set-row" + (stack ? " stack" : "")}>
-        <div className="set-k"><span className="kk" id={field.labelId}>{label}</span>{hint && <span className="hh">{hint}</span>}</div>
+        <div className="set-k">
+          {shortLabel && <span className="kk" aria-hidden="true">{shortLabel}</span>}
+          <span className={shortLabel ? 'lw-sr-only' : 'kk'} id={field.labelId}>{label}</span>
+          {hint && <span className="hh">{hint}</span>}
+        </div>
         <div className="set-v"><SettingsFieldContext.Provider value={field}>{children}</SettingsFieldContext.Provider></div>
       </div>
     );
@@ -114,10 +118,8 @@ const SettingsFieldContext = createContext(null);
 
   const FPS_LABELS = ['15', '25', '30', '40'];
 
-  const RUNTIME_LABELS = ['Timeline', 'Single', 'Sequence'];
-  // real STANDALONE_RUNTIME_MODES = ['sequence','procedural','preset']
-  const RUNTIME_VALUE = { Timeline: 'sequence', Single: 'procedural', Sequence: 'preset' };
-  const RUNTIME_LABEL = { sequence: 'Timeline', procedural: 'Single', preset: 'Sequence' };
+  const DIAL_LABELS = Object.keys(DIAL_VALUE);
+  const RUNTIME_LABELS = Object.keys(RUNTIME_VALUE);
 
 
   // ── Ring hardware summary (live RingSummary visual) ──────────────────
@@ -172,7 +174,7 @@ const SettingsFieldContext = createContext(null);
     return (
       <section className="card set-card" data-testid="install-app-area">
         <div className="sec-h"><span className="t">App</span></div>
-        <Row label="Studio as an app" hint="Its own window and Dock icon, opens project files from Finder, works without internet" stack>
+        <Row label="Studio as an app" hint="Open Studio in its own window and work offline" stack>
           {offer.status === 'installed' ? (
             <p className="set-app-note" data-testid="install-app-status">Studio is running as an app. Here {duplicateKey} duplicates the selected strips.</p>
           ) : offer.status === 'available' ? (
@@ -183,7 +185,7 @@ const SettingsFieldContext = createContext(null);
             <p className="set-app-note" data-testid="install-app-status">{offer.applePhone ? 'Tap Share, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.'}</p>
           ) : (
             <p className="set-app-note" data-testid="install-app-status">{offer.chromium
-              ? 'Already installed? Open Lightweaver from the Dock. If not, use the install icon at the right of the address bar.'
+              ? 'Open Lightweaver from your installed apps, or look for the install icon in the address bar.'
               : 'Open Studio in Chrome or Edge to install it as an app.'}</p>
           )}
           {note && <p className="set-app-note" role="status">{note}</p>}
@@ -293,8 +295,9 @@ const SettingsFieldContext = createContext(null);
     // Outputs that actually carry pixels — what the read-only summary lists.
     const routedOutputs = staleLooks.length ? [] : controllerOutputs.filter(output => (output.pixels || 0) > 0);
 
+    const routing = routingTotals(config.led.outputs);
     const encoder = standaloneController?.controls?.encoder || {};
-    const encoderDir = encoder.rotateDirection === 'clockwise-dimmer' ? 'clockwise-dimmer' : 'clockwise-brighter';
+    const dialLabel = DIAL_LABELS.find(label => DIAL_VALUE[label] === encoder.rotateDirection) || 'Brighten';
     const encoderStep = Number.isFinite(+encoder.brightnessStep) ? +encoder.brightnessStep : 18;
 
     // ── Controller mutators (card-specific calibration only) ───────────
@@ -327,8 +330,6 @@ const SettingsFieldContext = createContext(null);
     // Setup owns every question this panel only reports on.
     const openSetupLadder = () => { window.location.hash = '#screen=card&section=setup'; };
 
-    const loadMethod = cardLoadMethodForProtocol(typeof window !== 'undefined' ? window.location.protocol : 'https:');
-    const directPushAvailable = loadMethod.directPush;
     const copyTarget = projectCopyTarget(cardLink, getActiveCardTransportAuthority(cardHost));
 
     const saveProjectToCard = async () => {
@@ -408,7 +409,7 @@ const SettingsFieldContext = createContext(null);
     const smoothLabel = SMOOTH_LABEL[motionSmoothing] || 'Soft';
     const resLabel = RES_LABEL(tweaks.dpr || 1);
     const fpsLabel = FPS_LABELS.includes(String(tweaks.wledFps)) ? String(tweaks.wledFps) : '25';
-    const runtimeLabel = RUNTIME_LABEL[standaloneController?.runtimeMode] || 'Timeline';
+    const runtimeLabel = RUNTIME_LABELS.find(label => RUNTIME_VALUE[label] === standaloneController?.runtimeMode) || 'Timeline';
     const addPaletteColor = () => {
       // pick the next wheel swatch not already in the palette, else the first
       const next = SWATCHES.find(s => !palette.includes(s)) || SWATCHES[palette.length % SWATCHES.length];
@@ -447,20 +448,24 @@ const SettingsFieldContext = createContext(null);
                       recovery path in card-workspace's "reachable recovering
                       factory card uses URL IP". Same words, different jobs, so
                       the hint says which job this one is. */}
-                  <Row label="Card address" hint="The card's name on your WiFi: where Studio looks for it">
+                  <Row label="Card address" hint="Enter the name Studio uses to find your card.">
                     <div data-testid="card-address-summary">
-                      <FieldInput className="pm-input" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
+                      <FieldInput className="pm-input" aria-describedby="card-address-help" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
+                      <p id="card-address-help" className="hh">If the name fails, try the card’s IP address.</p>
                     </div>
                   </Row>
                 </section>
               </div>
               <div className="set-col">
                 <section className="card set-card">
-                  <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span><span className="m">{directPushAvailable ? 'local card write' : 'copy or download'}</span></div>
-                  <Row label="Editable project" hint="A full project copy; separate from the installed configuration" stack>
-                    <div>
-                      <div className="set-actions copy-destination" data-testid="copy-destination">
-                        <p className="copy-target">Destination <strong>{copyTarget || 'No card selected'}</strong></p>
+                  <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span></div>
+                  <Row label="Save an editable copy on a card. Installed settings stay unchanged." stack>
+                    <div data-testid="copy-destination">
+                      <dl className="copy-target">
+                        <dt>Open copy</dt><dd>{projectCopySource}</dd>
+                        <dt>Destination</dt><dd>{copyTarget || 'No card selected'}</dd>
+                      </dl>
+                      <div className="set-actions copy-destination">
                         {copyTarget || cardProjectSave.status === 'pending' ? <button
                           className="btn primary"
                           type="button"
@@ -477,11 +482,11 @@ const SettingsFieldContext = createContext(null);
                       {copyTarget && <p className="hh">{cardNeedsTouch(cardLink?.readiness)
                         ? 'When prompted, touch a physical control on the card. The card must confirm that gesture before Studio can save.'
                         : 'Studio saves to this exact card. Nothing needs pressing on the card.'}</p>}
-                      <p className="hh">Open copy: <strong>{projectCopySource}</strong>{cardProjectSave.progress ? ` · ${cardProjectSave.progress}` : ''}</p>
+                      {cardProjectSave.progress && <p className="hh" role="status">{cardProjectSave.progress}</p>}
                     </div>
                   </Row>
                   {status && (
-                    <div className={`set-status${statusKind ? ` is-${statusKind}` : ''}`} data-testid="settings-card-status">{status}</div>
+                    <div className={`set-status card-signal${statusKind ? ` is-${statusKind}` : ''}`} role="status" data-testid="settings-card-status"><CardStatusIcon tone={statusKind === 'err' ? 'warning' : statusKind === 'ok' ? 'ok' : 'idle'} />{status}</div>
                   )}
                 </section>
               </div>
@@ -490,10 +495,10 @@ const SettingsFieldContext = createContext(null);
             <div className="set-cols">
               <div className="set-col">
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><IconLayout /><span className="t">Project</span><span className="m">Name and timing</span></div>
-                  <Row label="Project name"><FieldInput className="pm-input" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></Row>
-                  <Row label="Default BPM" hint="Used for beat-quantized clip recording"><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
-                  <Row label="Show duration" hint="Total timeline length"><div className="set-v-inline"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /><span className="set-u">sec</span></div></Row>
+                  <div className="sec-h"><IconLayout /><span className="t">Project</span></div>
+                  <Row label="Project name" shortLabel="Name"><FieldInput className="pm-input" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></Row>
+                  <Row label="Tempo (BPM)" hint="Sets the beat for clip recording."><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
+                  <Row label="Show duration (sec)"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /></Row>
                 </section>}
 
                 {showPreferences && <section className="card set-card">
@@ -519,16 +524,12 @@ const SettingsFieldContext = createContext(null);
                   </Row>
                 </section>}
 
-                {/* Dial / encoder — relocated here from Patterns.
-                    It sits in this column, beside Card & hardware, because in
-                    card mode the preferences sections above are hidden and
-                    this column would otherwise be empty — leaving one very
-                    wide module with its controls marooned at the far right
-                    instead of two readable columns. */}
                 {showCard && <section className="card set-card">
-                  <div className="sec-h"><IconBoard /><span className="t">Dial / encoder</span><span className="m">Physical controls</span></div>
-                  <Row label="Rotate direction" hint="Which way turns the brightness up"><Seg opts={["CW brighter", "CW dimmer"]} val={encoderDir === 'clockwise-dimmer' ? 'CW dimmer' : 'CW brighter'} set={(o) => updateController({ controls: { encoder: { rotateDirection: o === 'CW dimmer' ? 'clockwise-dimmer' : 'clockwise-brighter' } } })} /></Row>
-                  <Row label="Brightness step" hint="How much each click changes brightness"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
+                  <div className="sec-h"><IconBoard /><span className="t">Dial</span></div>
+                  <Row label="Turn clockwise to">
+                    <Seg opts={DIAL_LABELS} val={dialLabel} set={(choice) => updateController({ controls: { encoder: { rotateDirection: DIAL_VALUE[choice] } } })} />
+                  </Row>
+                  <Row label="Brightness step" hint="Brightness change per dial click"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
                 </section>}
               </div>
 
@@ -539,14 +540,14 @@ const SettingsFieldContext = createContext(null);
 
                 {showPreferences && <section className="card set-card">
                   <div className="sec-h"><IconBoard /><span className="t">Rendering</span><span className="m">Preview and output</span></div>
-                  <Row label="Gamma correction" hint="Corrects LED brightness curve"><button type="button" aria-label="Gamma correction" aria-pressed={gammaEnabled} className={"ex-toggle" + (gammaEnabled ? " on" : "")} onClick={() => setGammaEnabled(!gammaEnabled)} /></Row>
-                  <Row label="Canvas resolution" hint="Lower = faster rendering"><Seg opts={RES_LABELS} val={resLabel} set={(o) => setTweak('dpr', RES_VALUE[o])} /></Row>
-                  <Row label="Card push fps" hint="Max frames per second sent to the card"><Seg opts={FPS_LABELS} val={fpsLabel} set={(o) => setTweak('wledFps', +o)} /></Row>
+                  <Row label="Gamma correction" hint="Adjusts how the LEDs show brightness changes"><button type="button" aria-label="Gamma correction" aria-pressed={gammaEnabled} className={"ex-toggle" + (gammaEnabled ? " on" : "")} onClick={() => setGammaEnabled(!gammaEnabled)} /></Row>
+                  <Row label="Canvas resolution" hint="Lower resolution speeds up the preview"><Seg opts={RES_LABELS} val={resLabel} set={(o) => setTweak('dpr', RES_VALUE[o])} /></Row>
+                  <Row label="Card frame rate" hint="Maximum frames per second"><Seg opts={FPS_LABELS} val={fpsLabel} set={(o) => setTweak('wledFps', +o)} /></Row>
                 </section>}
 
                 {showCard && <section className="card set-card is-live">
-                  <div className="sec-h"><IconHardware /><span className="t">Card &amp; hardware</span><span className="m">ESP32-S3 · Playback</span></div>
-                  <Row label="Runtime mode" hint="What the card plays from on boot"><Seg opts={RUNTIME_LABELS} val={runtimeLabel} set={(o) => updateController({ runtimeMode: RUNTIME_VALUE[o] })} /></Row>
+                  <div className="sec-h"><IconHardware /><span className="t">Playback</span><span className="m">ESP32-S3</span></div>
+                  <Row label="At startup"><Seg opts={RUNTIME_LABELS} val={runtimeLabel} set={(o) => updateController({ runtimeMode: RUNTIME_VALUE[o] })} /></Row>
                   {/* The colour order itself is set on Card Home's Color
                       order row (three keys, pushed live and read back). The
                       check confirms the physical colors. */}
@@ -559,7 +560,7 @@ const SettingsFieldContext = createContext(null);
                       facts rows now (a fader and the supply amps, in place);
                       Hardware settings keeps the colour check, runtime mode, the
                       dial and the card address. */}
-                  <Row label="Layout & outputs" hint="Read-only. Layout owns structure and routing" stack>
+                  <Row label="Layout & outputs" stack>
                     <div className="set-outputs">
                       <div className="set-outputs-toolbar">
                         {/* When the project could not be packaged, `config` is
@@ -568,12 +569,6 @@ const SettingsFieldContext = createContext(null);
                             pixels here would be a confident wrong number
                             sitting under an alert that says the values are
                             unavailable, which is worse than no number. */}
-                        {/* The same four numbers the sentence used to carry —
-                            LEDs, sections, outputs, routed — read as three
-                            tiles now so the totals are legible at a glance
-                            from the far side of the room. The wording of each
-                            label is unchanged, and screen-smoke still asserts
-                            all four. */}
                         <div data-testid="output-routing-summary">
                           {staleLooks.length ? (
                             <strong>Card configuration totals are unavailable until the saved looks are updated</strong>
@@ -583,11 +578,10 @@ const SettingsFieldContext = createContext(null);
                             <>
                               <span className="set-stat is-live"><b>{config.led.pixels}</b><i>LEDs</i></span>
                               <span className="set-stat"><b>{hardwareSections.length || hardwareSectionCount}</b><i>sections</i></span>
-                              <span className="set-stat"><b>{routedOutputs.length || 1}</b><i>{routedOutputs.length === 1 ? 'output' : 'outputs'} · {config.led.outputs.reduce((sum, output) => sum + (output.pixels || 0), 0)} LEDs routed</i></span>
+                              <span className="set-stat"><b>{routing.count}</b><i>{routing.count === 1 ? 'output' : 'outputs'}</i></span>
+                              <span className="set-routing-count">{routing.pixels} LEDs routed</span>
                             </>
                           )}
-                        </div>
-                        <div className="set-actions">
                           <button className="btn" type="button" onClick={openLayoutWire}>Edit in Layout</button>
                         </div>
                       </div>
@@ -618,7 +612,7 @@ const SettingsFieldContext = createContext(null);
                     Preferences keeps only the doorway. */}
                 {showPreferences && <section className="card set-card" data-testid="projects-area">
                   <div className="sec-h"><IconSavedWork /><span className="t">Projects</span></div>
-                  <Row label="Saved projects" hint="Browser library, online library, import & export, recovery copy" stack>
+                  <Row label="Saved projects" hint="Open, import, export or recover a project" stack>
                     <div className="set-actions">
                       <button className="btn" data-testid="manage-projects" onClick={() => requestProjectsPanel()}>{I.doc}Manage projects</button>
                     </div>

@@ -40,6 +40,11 @@
   min-height: var(--control-h);
   padding-block: var(--space-1);
 }
+.home :is(.home-file, .home-card-actions) .btn.btn-ghost:not(:hover, :focus-visible, :active) {
+  background: transparent;
+  border-color: var(--border-soft);
+  color: var(--text-mid);
+}
 .home .home-open-now-actions:empty { display: none; }
 .home .home-open-now-association { color: var(--text-mid); overflow-wrap: anywhere; }
 .home-working-title,
@@ -51,14 +56,27 @@
 .home-working-title { color: var(--accent-hi); }
 .home-saved-title { color: var(--text-hi); padding-top: var(--space-2); }
 .home-saved-title + .home-empty { padding-block: 0 var(--space-4); }
-.home[data-page="cards"] .home-open-now {
-  border: 0;
-  border-top: 1px solid var(--border-soft);
-  border-radius: 0;
-  background: none;
-  padding: var(--space-4) 0;
+.home[data-page="cards"] .home-working-title {
+  flex-basis: 100%;
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: var(--space-3);
 }
-.home[data-page="cards"] .home-working-title { color: var(--text-mid); }
+@media (min-width: 641px) {
+  .home[data-page="cards"] #project-save-options { order: -1; }
+}
+.home[data-page="cards"] .home-open-now-actions span,
+.home-devices .home-card-empty span {
+  color: var(--text-mid);
+  font-size: var(--text-small);
+}
+.home-devices .home-card-empty p {
+  color: var(--text-hi);
+  font-weight: 600;
+}
+.home-devices .home-card-empty {
+  display: grid;
+  gap: var(--space-1);
+}
 .home[data-page="cards"] .home-open-now-name strong { font-size: var(--text-section); }
 .home[data-page="cards"] .home-body { padding-bottom: 0; }
 .home .home-recovery,
@@ -67,6 +85,35 @@
   min-width: 0;
   border-top: 1px solid var(--border-soft);
   padding-top: var(--space-2);
+}
+.home .home-recovery .set-recovery {
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}
+.home .home-open-now-association[data-unsaved="true"] {
+  color: var(--warn);
+  font-weight: 600;
+}
+.home .home-recovery-time,
+.home .home-empty-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-mid);
+}
+.home :is(.home-empty-state, .home-recovery-time, .home-file .btn, .set-recovery-warn .btn) svg {
+  flex: none;
+}
+.home .home-recovery-detail { white-space: nowrap; }
+.home .home-file .btn { gap: var(--space-2); }
+.home .home-copy-error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .home-file-title {
   margin: 0 auto 0 0;
@@ -163,6 +210,18 @@
 }
 @media (max-width: 640px) {
   .home .home-open-now-actions { width: 100%; }
+  .home[data-page="cards"] .home-open-now-actions {
+    display: grid;
+    gap: var(--space-1);
+    text-align: center;
+  }
+  .home-devices .home-card-actions { width: 100%; }
+  .home-devices .home-card-actions .btn {
+    flex: 1 1 auto;
+    min-height: var(--control-h-touch);
+    height: auto;
+    white-space: normal;
+  }
   .home .home-open-now .btn { min-height: var(--control-h-touch); }
   .home .home-open-now-info { flex-basis: 0; }
   .home .home-open-now-actions .btn, .home .home-file .btn { flex: 1 1 auto; }

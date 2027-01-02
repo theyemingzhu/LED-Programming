@@ -13,8 +13,8 @@ const CLASSIFICATION_COPY = {
     detail: 'This recipe and its current budgets are supported by the connected card descriptor.',
   },
   'bake-to-card': {
-    title: 'Bake to card',
-    detail: 'The card cannot run every feature live, but it can play a baked LWSEQ file.',
+    title: 'Record for card',
+    detail: 'Studio downloads the recorded light sequence and its details as two files. Card playback stays unchanged until you install it.',
   },
   'simplify-for-card': {
     title: 'Simplify for card',
@@ -33,7 +33,7 @@ const BUDGET_LABELS = {
   stateBytes: 'State memory',
   framebufferBytes: 'Framebuffer',
   nativeConfigBytes: 'Native config',
-  lwseqBytes: 'Baked sequence',
+  lwseqBytes: 'Recorded sequence',
   microSdBytes: 'microSD capacity',
 };
 
@@ -108,8 +108,8 @@ export default function PatternLabExport({
     && recordingSideModeMatches(completedBakeSideMode, project));
   const staleSideModeMessage = completedBakeResult && !completedBakeCurrent
     ? (completedBakeSideMode
-      ? `This recording uses ${completedBakeSideMode} sides. Bake again to use the current choice.`
-      : 'This recording was baked without symmetry. Bake again to use the current choice.') : '';
+      ? `This recording uses ${completedBakeSideMode} sides. Record again to use the current choice.`
+      : 'This recording has no symmetry. Record again to use the current choice.') : '';
   if (!compatibility) return null;
 
   const copy = CLASSIFICATION_COPY[compatibility.classification] || {
@@ -165,7 +165,7 @@ export default function PatternLabExport({
     const bakedSideMode = recordingSideMode(project);
     const controller = new AbortController();
     bakeAbortRef.current = controller;
-    setBakeStatus({ state: 'rendering', message: 'Baking deterministic frames…' });
+    setBakeStatus({ state: 'rendering', message: 'Recording light sequence…' });
     try {
       const result = await onBake(compatibility, { signal: controller.signal });
       if (!result?.bytes || !result?.sidecarJson) {
@@ -185,8 +185,8 @@ export default function PatternLabExport({
       setBakeStatus({
         state: error?.name === 'AbortError' ? 'canceled' : 'error',
         message: error?.name === 'AbortError'
-          ? 'Bake canceled. No partial file was exported.'
-          : (error instanceof Error ? error.message : 'Pattern Lab bake failed.'),
+          ? 'Recording canceled. No partial file was exported.'
+          : (error instanceof Error ? error.message : 'Recording failed.'),
       });
     } finally {
       if (bakeAbortRef.current === controller) bakeAbortRef.current = null;
@@ -226,9 +226,9 @@ export default function PatternLabExport({
     : compatibility.classification === 'bake-to-card'
       ? (completedBakeCurrent
           ? (updatingSequence
-              ? `Update the saved recording “${recipe?.name || 'Untitled pattern'}” and download its new verified controller package, or save this bake as a separate recording. Card playback changes only after the package is loaded.`
+              ? `Update the saved recording “${recipe?.name || 'Untitled pattern'}” and download its new verified controller package, or save a separate recording. Card playback changes only after the package is loaded.`
               : `A new sequence asset named “${recipe?.name || 'Untitled pattern'}” and a verified controller package will be added. Card playback changes only after the package is loaded.`)
-          : (staleSideModeMessage || 'Bake this exact recipe first. The completed sequence will be verified again before anything is added.'))
+          : (staleSideModeMessage || 'Record this version first. Studio checks the recording again before adding it to the project.'))
       : 'This recipe is not ready to add. Use the compatibility guidance above to create a card-safe version.';
 
   return (
@@ -246,7 +246,7 @@ export default function PatternLabExport({
       </div>
 
       {recipe?.offlineAudio && (
-        <p className="plab-export-audio-status">Offline audio lanes included · Bake only</p>
+        <p className="plab-export-audio-status">Offline audio lanes included · Recording only</p>
       )}
 
       <dl className="plab-export-budgets" aria-label="Card compatibility budgets">
@@ -302,11 +302,11 @@ export default function PatternLabExport({
                 else runAction(action, compatibility, { onSimplify, onRemoveFeature });
               }}
             >
-              {action.id === 'bake' && bakeStatus?.state === 'rendering' ? 'Baking…' : action.label}
+              {action.id === 'bake' && bakeStatus?.state === 'rendering' ? 'Recording…' : action.label}
             </button>
           ))}
           {bakeStatus?.state === 'rendering' && (
-            <button type="button" className="btn" onClick={() => bakeAbortRef.current?.abort()}>Cancel bake</button>
+            <button type="button" className="btn" onClick={() => bakeAbortRef.current?.abort()}>Cancel recording</button>
           )}
         </div>
       )}

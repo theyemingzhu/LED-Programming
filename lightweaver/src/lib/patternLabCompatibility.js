@@ -486,7 +486,7 @@ export function classifyPatternLabCompatibility(recipe, options = {}) {
       : 'studio-only';
 
   const actions = [];
-  if (bakeEligible && !nativeEligible) actions.push({ id: 'bake', label: 'Bake to card', kind: 'bake' });
+  if (bakeEligible && !nativeEligible) actions.push({ id: 'bake', label: 'Record for card', kind: 'bake' });
   if (simplificationResolves) {
     actions.push({ id: 'simplify', label: 'Create simplified variant', kind: 'simplify' });
   }

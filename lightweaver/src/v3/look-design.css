@@ -21,7 +21,7 @@
 }
 .look-design-svg { inline-size: 100%; block-size: 100%; display: block; }
 .look-design-empty { display: grid; gap: var(--space-3); justify-items: center; max-width: 36ch; text-align: center; color: var(--text-mid); font-size: var(--text-body); }
-.look-design-empty p { margin: 0; }
+.look-design-empty h2 { margin: 0; color: var(--text-hi); font-size: var(--text-title); }
 .look-design .look-design-side {
   grid-area: side;
   min-width: 0;

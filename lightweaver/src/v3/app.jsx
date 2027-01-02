@@ -4085,6 +4085,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {cardSetupOpen && (
         <Suspense fallback={<div className="card-setup-backdrop"><div className="card-setup-loading" role="status">Opening the light check…</div></div>}>
           <CardSetupOverlay
+            connectionCenterOpen={connectionCenterOpen}
             cardHost={cardLink.host || cardStatus.host}
             cardLink={cardLink}
             discoveryHash={view === 'discovery' ? routeHash : cardSetupHashRef.current}
@@ -4276,7 +4277,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onSaveToFile={saveToRememberedFile}
           onSaveCopyToComputer={async () => {
             // Like Save project: once the copy is written, Home steps aside.
-            if (await saveCopyToComputer()) closeHomeInPlace();
+            const saved = await saveCopyToComputer();
+            if (saved) closeHomeInPlace();
+            return saved;
           }}
           onSaveRecordCopy={project => saveCopyToComputer(project)}
           onOpenFile={onOpenFile}

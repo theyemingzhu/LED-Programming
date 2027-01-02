@@ -1821,7 +1821,7 @@ export function DrawModePanel({
                 list and editor below stay out of it. */}
             {!legacyInspector && firstLedPicker && (
               <div className="la-first-light-flow" data-testid="first-light-flow">
-                <p className="hint">Click the LED on the strip that should be number 1.</p>
+                <p className="hint">Select the first LED on the strip.</p>
                 <button type="button" className="btn" aria-label="Cancel first LED selection"
                         onClick={() => onCancelFirstLedPicker()}>Cancel first light</button>
                 {firstLedError && <div className="la-gpio-error" role="alert">{firstLedError.message}</div>}
@@ -2866,14 +2866,14 @@ export function DrawModePanel({
         {/* ── Empty state ── */}
         {!svgText && !error && !starterLayoutActive && strips.length === 0 && !(phone && (drawMode || pendingDraw)) && (
           <div className="la-empty">
-            <svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="1.4">
               <rect x="6" y="4" width="32" height="36" rx="3"/>
               <path d="M14 14h16M14 22h16M14 30h10"/>
               <path d="M28 28l8 8M32 28h4v4" strokeLinecap="round"/>
             </svg>
-            <div style={{ fontSize: 13, color: 'var(--text-hi)' }}>Import an SVG to map LED strips</div>
+            <div style={{ fontSize: 13, color: 'var(--text-hi)' }}>Map LED strips on your artwork</div>
             <div style={{ fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.5 }}>
-              Works with Illustrator CC, Inkscape,<br/>and any SVG with layer groups.<br/>Drag and drop onto the canvas.
+              Drop an SVG with layer groups here or choose a file.
             </div>
             <button className="cta" onClick={() => fileRef.current?.click()}>
               {TbIcon.import}Import SVG

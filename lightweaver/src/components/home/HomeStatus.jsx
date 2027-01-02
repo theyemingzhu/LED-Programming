@@ -30,7 +30,7 @@ export function useOnline() {
 
 // The quiet corner, like "Connected" in a design app: who is signed in,
 // whether the network is there, and which card is on the line.
-export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false }) {
+export function HomeStatus({ onOpenCards, showCard = true, showSignIn = true, compactName = false }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const online = useOnline();
@@ -70,12 +70,12 @@ export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false
         <span className={`home-status-dot${online && !libraryUnavailable ? ' is-on' : ''}`} aria-hidden="true" />
         <span className="home-status-text">{networkLabel}{syncLabel ? ` · ${syncLabel}` : ''}</span>
       </p>
-      <p className="home-status-line" data-kind="card">
+      {showCard && <p className="home-status-line" data-kind="card">
         <span className={`home-status-dot${card ? ' is-on' : ''}`} aria-hidden="true" />
         <button type="button" className="home-status-link is-plain" onClick={onOpenCards}>
           {card ? card.label : 'No card connected'}
         </button>
-      </p>
+      </p>}
     </div>
   );
 }

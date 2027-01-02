@@ -18,7 +18,7 @@ import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CardActionTrail } from '../components/card/CardActionTrail.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
-import { IconHardware, IconLayout, IconRecovery, IconSavedWork, IconSupport } from '../components/card/CardIcons.jsx';
+import { CardStatusIcon, IconHardware, IconLayout, IconRecovery, IconSavedWork, IconSupport } from '../components/card/CardIcons.jsx';
 import { deriveStudioArrivalReadiness } from '../lib/studioArrivalReadiness.js';
 import { BoardManager, BoardManagerEntry } from '../components/card/BoardManager.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
@@ -99,13 +99,13 @@ const SECTION_HEADINGS = Object.freeze({
 });
 
 const SUPPORT_TOOLS = [
-  ['recovery', 'Recovery', 'Check the card’s connection and status.'],
-  ['connection-log', 'Connection log', 'Copy a recent check or review connection changes.'],
-  ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
+  ['recovery', 'Recovery', 'Reconnect or check the card without changing the lights.'],
+  ['connection-log', 'Connection log', 'Review disconnects and copy the log.'],
+  ['guide', 'GPIO & install guide', 'Check wiring and test the finished piece.'],
   ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
-  ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
-  ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
-  ['workshop', 'Batch production', 'Signed jobs, card identity, and pass records.'],
+  ['json', 'Designer JSON', 'Preview the settings Studio would send to the card.'],
+  ['deployment', 'Deployment check', 'Check this site’s firmware and release files.'],
+  ['workshop', 'Batch production', 'Set up and test cards for a production job.'],
 ];
 // Keep inspection and repair separate from commands that can write a device.
 const SUPPORT_GROUPS = [
@@ -125,7 +125,7 @@ function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checkin
         {!focused && <IconHardware />}
         <strong>{focused ? 'Wi-Fi or firmware' : checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>}
-      {(focused || showingFind) && <h2 className="sh-intro-local">Work offline</h2>}
+      {(focused || showingFind) && <h2 className="sh-intro-local">Work offline <span>No card needed</span></h2>}
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         {!focused && <IconLayout />}
         <strong>Start a layout</strong>
@@ -936,17 +936,12 @@ function ConnectionLogPanel() {
   return (
     <div className="card-support-panel" data-testid="connection-log-panel">
       <h2>Connection history</h2>
-      <p>
-        Every time Studio&rsquo;s connection to the card changed, with the reason and how long
-        it lasted. It survives a reload, keeps the most recent {CARD_LINK_JOURNAL_LIMIT} changes, and
-        never leaves this browser.
-      </p>
       <p data-testid="connection-log-summary">
         {entries.length === 0
-          ? 'Nothing recorded yet: the connection has not changed since this browser last cleared its data.'
+          ? 'No connection changes recorded in this browser.'
           : `${summary.drops} drop${summary.drops === 1 ? '' : 's'} across ${entries.length} change${entries.length === 1 ? '' : 's'}${summary.spanHours >= 0.05 ? ` over ${summary.spanHours.toFixed(1)} hours` : ''}${summary.lastReason ? ` · most recent reason: ${summary.lastReason}` : ''}`}
       </p>
-      <div className="set-actions">
+      <div className="set-actions log-actions">
         <button type="button" className="btn primary" onClick={copy} disabled={!entries.length}>Copy log</button>
         <button type="button" className="btn" onClick={refresh}>Refresh</button>
         <button
@@ -956,6 +951,7 @@ function ConnectionLogPanel() {
           onClick={() => { clearCardLinkJournal(); refresh(); }}
         >Clear</button>
       </div>
+      <p className="log-retention">This browser keeps the last {CARD_LINK_JOURNAL_LIMIT} connection changes across reloads, including the reason and duration. The log stays local.</p>
       {copied && <p data-testid="connection-log-copied">{copied}</p>}
       <textarea
         className="set-json"
@@ -975,7 +971,7 @@ function RecoverySupport({ cardLink, cardHost, cardLifecycle, onConnectCard, onO
   if (mode === 'ready') {
     return (
       <section className="card-support-panel" aria-label="Reconnect and inspect">
-        <p role="status">Card connected. Installed project controls are available on Card.</p>
+        <p role="status" className="card-signal"><CardStatusIcon tone="ok" />Card connected. Open Card to control the installed project.</p>
       </section>
     );
   }
@@ -993,15 +989,15 @@ function RecoverySupport({ cardLink, cardHost, cardLifecycle, onConnectCard, onO
           setResult({ message: 'The card or its startup changed. Wait for Studio to verify it again.' });
           return;
         }
-        setResult({ message: 'The card answered. If it stays this way, open the connection log.' });
+        setResult({ message: 'The card responded. Open Connection log to review recent changes.' });
       } catch {
         if (check.current()) setResult({ message: 'Studio could not read the card. Check its power and Wi-Fi, then read it again.' });
       }
     };
     return (
       <section className="card-support-panel" aria-label="Reconnect and inspect">
-        <p role="status">Card connected. {reason}</p>
-        {mode === 'read' && <p>{result?.message || 'Reading the card again checks its status without changing the lights or the saved project.'}</p>}
+        <p role="status" className="card-signal"><CardStatusIcon tone="warning" />Card connected. {reason}</p>
+        {mode === 'read' && <p>{result?.message || 'This check leaves the lights and saved project unchanged.'}</p>}
         <div className="set-actions">
           {mode === 'read' && (
             <button type="button" className="btn primary" disabled={result?.busy} onClick={readAgain}>
@@ -1015,7 +1011,7 @@ function RecoverySupport({ cardLink, cardHost, cardLifecycle, onConnectCard, onO
   }
   return (
     <section className="card-support-panel" aria-label="Reconnect and inspect">
-      <p>Reconnect to verify the card’s identity and inspect its current status.</p>
+      <p className="card-signal"><CardStatusIcon />Reconnect to confirm which card is responding.</p>
       <button
         type="button"
         className="btn primary"
@@ -1048,7 +1044,7 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
     case 'deployment':
       return <DeploymentCheckPanel />;
     case 'connection-log':
-      return <div className="card-overview"><CardActionTrail /><ConnectionLogPanel /></div>;
+      return <div className="card-overview"><ConnectionLogPanel /><CardActionTrail /></div>;
     default:
       return (
         <nav className="card-support-groups" aria-label="Support tools">
@@ -1067,7 +1063,7 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
                       : onOpenSection('support', { tool: id, keepBack: true })}
                   >
                     <strong>{label}</strong><span>{description}</span>
-                    {(id === 'technician' || id === 'workshop') && <span className="support-write-note">Can change card software</span>}
+                    {(id === 'technician' || id === 'workshop') && <span className="support-write-note card-signal"><CardStatusIcon tone="warning" />Can change card software</span>}
                   </button>
                 ))}
               </div>

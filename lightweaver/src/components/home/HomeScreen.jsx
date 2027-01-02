@@ -24,11 +24,13 @@ import { HomePeoplePage } from './HomePeoplePage.jsx';
 import { HomeCardsPage } from './HomeCardsPage.jsx';
 import { HomeNav } from './HomeNav.jsx';
 import { HomeStatus, connectedCardOf } from './HomeStatus.jsx';
+import { CopyIcon, EmptyCollection, RecoveryTime } from './ProjectCues.jsx';
 import { HomeGallery } from './HomeGallery.jsx';
 import { HomeDialogs, HomeDraftReview, HomeSharePanel } from './HomeDialogs.jsx';
 import { HomeOnlineFooter, HomeRecentlyDeleted, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
 import { useHomeItems } from './useHomeItems.js';
 import { useHomeActions } from './useHomeActions.js';
+import { copyProblem, openProblem } from './projectFeedback.js';
 import { describeAssociation } from './homeEvents.js';
 import { PaneDock, usePanesFit } from '../../v3/PaneDock.jsx';
 import { HOME_PANES } from '../../lib/panePages.js';
@@ -48,11 +50,6 @@ const TITLES = {
   archived: 'Archived',
 };
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function formatRecoveryTime(lastSaved) {
-  if (!lastSaved) return 'No recovery copy yet';
-  return `Recovery copy ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-}
 
 function readView() {
   try { return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
@@ -116,6 +113,7 @@ export function HomeScreen({
   const [sort, setSort] = useState('recent');
   const [view, setView] = useState(readView);
   const [openingKey, setOpeningKey] = useState('');
+  const [copyError, setCopyError] = useState('');
   const [openErrors, setOpenErrors] = useState({});
   const [findKey, setFindKey] = useState(0);
   const [now] = useState(() => Date.now());
@@ -188,6 +186,7 @@ export function HomeScreen({
   // Page changes clear what belongs to the old page.
   useEffect(() => {
     setQuery('');
+    setCopyError('');
     setOpenErrors({});
     actions.setRenaming(null);
     actions.setNotice('');
@@ -236,8 +235,11 @@ export function HomeScreen({
   const recovered = projectLifecycleLabel === 'New project' && projectLifecycle.generation === 0
     && !openedFromFile && (partialCardCopy || project?.layout?.starterPending === false)
     && ['autosave', 'backup'].includes(autosaveStatus?.restoredFrom);
+  const untouchedDraft = projectLifecycleLabel === 'New project' && !projectHasUnsavedChanges
+    && !recovered && !openedFromFile && !partialCardCopy && !library.activeRemoteProject
+    && !browserRecord && !signedOutOnlineCopyFor(project?.id) && !projectLifecycle.persistence?.destination;
   const lifecycleStatus = recovered ? 'Recovered in this browser'
-    : openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
+    : (untouchedDraft || openedFromFile) && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -264,35 +266,39 @@ export function HomeScreen({
     setOpenErrors({});
     try {
       const result = await onOpenItem(item, { inline: true });
-      if (result?.ok === false && item.source === 'online' && !['cancelled', 'superseded'].includes(result.reason)) {
-        setOpenErrors({ [item.key]: result.error?.message || 'The project could not be opened.' });
-      }
+      const problem = openProblem(item.source, result);
+      if (problem) setOpenErrors({ [item.key]: problem });
     } finally {
       setOpeningKey('');
     }
   };
 
+  const saveCopy = async () => {
+    setCopyError('');
+    const saved = await onSaveCopyToComputer();
+    setCopyError(copyProblem(saved));
+  };
+
   const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
-  const emptyBrowser = 'No projects saved in this browser yet.';
+  const emptyBrowser = <EmptyCollection>No projects saved in this browser yet.</EmptyCollection>;
   const emptyTextFor = () => {
-    if (page === 'files') {
-      return fileSupport
-        ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
-        : 'No files are remembered in this browser.';
-    }
-    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : emptyBrowser;
+    if (page === 'files') return narrowed ? 'No files match.' : <EmptyCollection>No files remembered yet.</EmptyCollection>;
+    if (page === 'device') return narrowed ? 'No browser projects match.' : emptyBrowser;
     if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
       && !library.projects.length && (page === 'online' || page === 'archived')) {
       return <span role="status">Loading online projects…</span>;
     }
-    if (page === 'archived') return 'No archived projects.';
+    if (page === 'archived') {
+      return narrowed ? 'No archived projects match.' : <EmptyCollection>No archived projects.</EmptyCollection>;
+    }
     if (page === 'online') {
       if (narrowed) return 'No projects match this search.';
-      return library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.';
+      return <EmptyCollection>{library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.'}</EmptyCollection>;
     }
     return narrowed ? 'No projects match.' : emptyBrowser;
   };
 
+  const loadingLibrary = (page === 'online' || page === 'archived') && !library.librarySettled;
   const gallery = (
     <HomeGallery
       items={shown}
@@ -309,6 +315,15 @@ export function HomeScreen({
       menuFor={actions.menuFor}
       onOpen={item => void openItem(item)}
       emptyText={emptyTextFor()}
+      emptyAction={narrowed && !loadingLibrary ? (
+        <button type="button" className="btn" onClick={() => {
+          setQuery('');
+          setHasArtwork(false);
+          setOnCard(false);
+          setFilter('all');
+          requestAnimationFrame(() => (searchRef.current || backRef.current)?.focus());
+        }}>Clear filters</button>
+      ) : null}
     />
   );
 
@@ -366,11 +381,10 @@ export function HomeScreen({
         <span className="projects-cap" data-testid="browser-library-cap">{records.length} of {PROJECT_LIBRARY_LIMIT} saved</span>
       )}
       <div className="set-recovery" data-testid="autosave-status">
-        <span>
-          {formatRecoveryTime(lastSaved)}
-          {autosaveStatus?.restoredFrom ? ` · restored from ${autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session` : ''}
-          {' · This browser only'}
-        </span>
+        <RecoveryTime lastSaved={lastSaved} />
+        {autosaveStatus?.restoredFrom && (
+          <span>Work restored from {autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session.</span>
+        )}
         {autosaveStatus?.quarantine && (
           <span className="set-recovery-warn" data-testid="autosave-quarantine">
             A saved copy from a newer or damaged Studio session could not be opened. It was preserved untouched so support can recover it.
@@ -379,8 +393,8 @@ export function HomeScreen({
         )}
         {storageLimited && (
           <span className="set-recovery-warn" data-testid="project-save-limited">
-            This browser is out of storage space, so your latest changes were not saved automatically. Nothing already saved was touched. Save a copy now to keep the newest work.
-            <button type="button" className="btn ghost-sm" onClick={() => void onSaveCopyToComputer()}>Save a copy to computer…</button>
+            Browser storage is full. Automatic recovery missed your latest changes. Save a copy before closing Studio.
+            <button type="button" className="btn ghost-sm" onClick={() => void saveCopy()}><CopyIcon />Save a copy to computer…</button>
           </span>
         )}
       </div>
@@ -505,12 +519,14 @@ export function HomeScreen({
           <div className="home-section">
             <p>{editedDraft && projectName
               ? `To open “${projectName}” on another computer, sign in and save it online.`
-              : 'You can work here and save projects in this browser.'}</p>
+              : 'You can save in this browser without an account.'}</p>
             <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
           </div>
         )}
       </section>
     );
+  } else if (page === 'files' && !fileSupport) {
+    body = notices;
   } else if (page === 'people') {
     body = isOwner ? (
       <HomePeoplePage googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
@@ -529,6 +545,7 @@ export function HomeScreen({
 
   // Keep the selected destination first, including its keyboard order.
   const libraryFirst = page === 'cards' || (!signedIn && (page === 'online' || page === 'artworks'));
+  const workingTitle = <h3 id="home-working-title" className="home-working-title">Open in Studio</h3>;
   const pageBody = <div className="home-body" key={page} id="home-body">{body}</div>;
   return (
     <section {...dialogProps} className="home">
@@ -539,7 +556,7 @@ export function HomeScreen({
           {page !== 'files' && openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
+        <HomeStatus showCard={page !== 'cards'} onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
       </aside>
 
       <div className="home-main">
@@ -549,10 +566,11 @@ export function HomeScreen({
         </header>
         {libraryFirst && pageBody}
 
-        {!pieceArtwork && <div className="home-open-now">
+        {!pieceArtwork && <section className="home-open-now" aria-labelledby="home-working-title">
+          {page === 'cards' && workingTitle}
           <LitPiece className="home-open-now-piece"/>
           <div className="home-open-now-info" data-testid="projects-current">
-            <h3 className="home-working-title">Open in Studio</h3>
+            {page !== 'cards' && workingTitle}
             <div className="home-open-now-name">
               <strong>{projectName || 'Untitled'}</strong>
               {projectHasUnsavedChanges && (
@@ -560,8 +578,8 @@ export function HomeScreen({
               )}
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && lifecycleStatus && <span className="proj-status">{lifecycleStatus}</span>}
             </div>
-            <span className="home-open-now-association" data-testid="projects-association">
-              {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : describeAssociation({
+            <span className="home-open-now-association" data-testid="projects-association" data-unsaved={untouchedDraft && !library.differentDraftAccount}>
+              {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : untouchedDraft ? 'Unsaved' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,
@@ -573,7 +591,14 @@ export function HomeScreen({
             </span>
           </div>
           <div className="home-open-now-actions">
-            {onSave && <button type="button" className={page === 'cards' ? 'btn' : 'btn primary'} onClick={() => void onSave()}>Save project</button>}
+            {onSave && <>
+              <button type="button" className="btn primary" aria-haspopup="dialog"
+                aria-describedby={page === 'cards' ? 'project-save-options' : undefined}
+                onClick={() => void onSave()}>Save project</button>
+              {page === 'cards' && <span id="project-save-options">
+                {library.session.role === 'customer' && !library.activeRemoteProject ? 'This browser' : 'This browser or online'}
+              </span>}
+            </>}
           </div>
           <section className="home-file" aria-labelledby="projects-file-heading">
             <h3 id="projects-file-heading" className={page === 'files' ? 'home-file-title' : 'sr-only'}>Project file</h3>
@@ -583,15 +608,17 @@ export function HomeScreen({
                 Save to {fileEntry.fileName}
               </button>
             )}
-            <button type="button" className="btn" onClick={() => void onSaveCopyToComputer()}>
+            <button type="button" className="btn btn-ghost" onClick={() => void saveCopy()}>
+              <CopyIcon />
               {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
             </button>
+            {copyError && <p className="home-copy-error" role="alert" data-testid="project-copy-error">{copyError}</p>}
             {page === 'files' && !fileSupport && (
-              <p className="home-hint">This browser saves a downloaded copy instead. Chrome and the installed app remember files.</p>
+              <p className="home-hint">This browser downloads copies. Use Chrome or the installed app to remember files.</p>
             )}
           </section>
           {(page === 'device' || page === 'recent') && recovery}
-        </div>}
+        </section>}
 
         {!libraryFirst && pageBody}
       </div>

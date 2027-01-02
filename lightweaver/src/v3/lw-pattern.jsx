@@ -1,3 +1,5 @@
+import { showCompBoards } from './pattern-tabs.js';
+import { LayoutPrompt } from './CreativeStates.jsx';
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
 import { beginCardAction, finishCardAction, noteCardAction, subscribeCardActionTrail } from '../lib/cardActionTrail.js';
 import { actionTarget, beginCompAction, beginCompositionSwitch, beginEditorSave, storedByCard, manualLayoutIssue } from '../lib/editorTrail.js';
@@ -24,7 +26,8 @@ import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { createTilePieceSelector, createTileYield } from '../lib/carvedTile.js';
-import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx';
+import { compactBankContext, PatternCategories, SectionPatternName } from './PatternControls.jsx';
+import { PieceCaption, PreviewMeta, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -609,9 +612,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             <SaveToCardButton connected={connected} disabled data-testid="pattern-install-on-card" />
           </RoomSlot>
           <h1 className="sr-only" tabIndex={-1}>Patterns</h1>
-          <h2>This layout has no lights yet</h2>
-          <p>Add a strip in Layout to preview patterns here.</p>
-          <button type="button" className="btn primary" onClick={() => go('layout')}>Open Layout</button>
+          <LayoutPrompt onOpen={() => go('layout')}/>
         </div>
       </div>
     );
@@ -1879,6 +1880,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? renderedId : '';
     const previewCaption = !previewDiffers ? selectedDisplayLabel
       : captionPatternId ? patternNameFor(captionPatternId) : 'Multiple looks';
+    const showPieceCaption = !shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0;
+    const pieceTitle = !showPieceCaption ? '' : tryingId ? `Trying ${REAL_PATTERN_BY_ID.get(tryingId).label}`
+      : layersMode && targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : previewCaption;
     const tuningScope = selectedTarget?.kind === 'section' ? targetLabel(selectedTarget) : 'All sections';
     const tuningPattern = selectedTarget?.kind === 'section' ? patternNameFor(look.patternId) : selectedDisplayLabel;
     const presentationRows = useMemo(() => deriveSectionPresentationRows({
@@ -1980,6 +1984,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     };
     const sectionRowRefs = useRef(new Map());
     const bankRef = useRef(null);
+    const patternSearchRef = useRef(null);
     const bankOriginRef = useRef(null);
     const cardHoldsLine = useMemo(() => cardSectionSummary(sectionTargets, cardZonesPayload), [sectionTargets, cardZonesPayload]);
     const sectionCount = sectionTargets.filter(target => target.kind === 'section').length;
@@ -3031,6 +3036,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setNewStackResumeMessage('');
       setExpandedStackId(action === 'edit' ? saved.id : null);
       setLibraryTab('stacks');
+    };
+    const boardsOpen = layersMode && showCompBoards(libraryTab, expandedStackId);
+    const toggleCompBoards = shown => {
+      if (shown && expandedStackId !== null) {
+        if (!keepCurrentStackDraft()) return;
+        setExpandedStackId(null);
+      }
+      setLibraryTab(shown ? 'stacks' : 'patterns');
     };
     const closeStackEditor = () => {
       if (!keepCurrentStackDraft()) return;
@@ -4647,6 +4660,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       failure: previewFailure?.code || (uncheckedHere ? previewChecks[selectedTarget.id]?.failure : ''),
     });
     // A whole-project save includes the other sections, too.
+    const foldContext = compactBankContext({
+      connected, held: preview.held, label: preview.label, all: selectedTarget?.kind === 'all',
+      origin: bankOriginId, invalid: handoffInvalid,
+    }) && showPieceCaption && !previewDiffers;
     const holdPreviewSave = preview.held || unchecked.length > 0;
     const pendingTile = useRef(null);
     React.useLayoutEffect(() => {
@@ -5085,7 +5102,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 {layersMode && !paneTab
                   ? <PatternsTarget compName={compNameOpen} layerName={targetName} layerColour={targetLayerColour} spine={compSpine}/>
                   : null}
-                <strong className={`pm-artwork-name${layersMode ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
+                <strong className={`pm-artwork-name${layersMode || !hasNamedProject ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
                 {/* The room tab already says where you are; the h1 stays for screen
                     readers and is named with the room's own word (GLOSSARY.md). */}
                 <h1 tabIndex={-1} className="sr-only">Patterns</h1>
@@ -5228,7 +5245,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
             <nav className="pm-jump" aria-label="Jump to part of Patterns">
               {[['Artwork', '.pm-preview-pane'], ['Sections', '.pm-section-register'], ['Library', '.pm-browse'], ['Tune', '.pm-instrument']].map(([label, selector]) => (
-                <button key={label} type="button" onClick={() => workspaceScrollRef.current?.querySelector(selector)?.scrollIntoView({ block: 'start' })}>{label}</button>
+                <button key={label} type="button" onClick={event => {
+                  const part = workspaceScrollRef.current?.querySelector(selector);
+                  if (!part) return;
+                  part.scrollIntoView({ block: 'start' });
+                  if (!event.detail) part.querySelector('button:enabled, input:enabled, select:enabled')?.focus({ preventScroll: true });
+                }}>{label}</button>
               ))}
             </nav>
             <div className="pm-grid">
@@ -5245,17 +5267,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-target">
                 <div className="card pm-pane pm-preview-pane" ref={previewPaneRef}>
                   <div className="pm-preview-controls" aria-label="Pattern preview controls">
-                    <div className="pm-preview-meta" data-testid="pattern-preview-meta" title={shiftPicture ? shiftLabel : `${previewTargetName} · ${previewCaption}`}>
-                      <span className="t">{shiftPicture ? 'Shift colors' : 'Studio preview'}</span>
-                      <span className="m">{shiftPicture ? shiftLabel : previewCaption}</span>
-                    </div>
+                    <PreviewMeta connected={connected} target={previewTargetName} selection={previewCaption} caption={pieceTitle} shift={shiftPicture ? shiftLabel : null}/>
                     <div className="pm-preview-nav" role="group" aria-label="Preview navigation">
                     <button
                       type="button"
                       className={`pm-piece-toggle${previewMode === 'piece' ? ' on' : ''}`}
                       aria-pressed={previewMode === 'piece'}
                       onClick={togglePatternPiecePreview}
-                    >On my piece</button>
+                    >{connected ? 'On my piece' : 'Piece layout'}</button>
                     <button
                       type="button"
                       className="pm-preview-step"
@@ -5384,12 +5403,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       )}
                     </div>
                     {/* Every comp side by side, playing: click the one you like, double-click to go back to it alone. */}
-                    {layersMode && libraryTab === 'stacks' && !shiftPicture && <AllCompsBoards strips={strips} viewBox={viewBox} onOpen={() => setLibraryTab('patterns')}/>}
+                    {boardsOpen && !shiftPicture && <AllCompsBoards strips={strips} viewBox={viewBox} onOpen={() => setLibraryTab('patterns')}/>}
                     {!shiftPicture && previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
-                  {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={tryingId ? `Trying ${REAL_PATTERN_BY_ID.get(tryingId).label}` : layersMode ? (targetSwatchId ? shortSwatchName(swatchOf(arrangements, targetSwatchId)) : '') : previewCaption}
+                  {showPieceCaption && <PieceCaption
+                    name={pieceTitle}
                     text={tryingId ? `On ${targetPlace}. Click to keep it; move away to go back.` : (REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
@@ -5417,8 +5436,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                      <p className="pm-section-help" data-testid="sides-hint">{sidesHintCopy({ symmetry: layoutSymmetry, sidesMirrored: sidesMirrored !== false })}</p>
                    </>}
                    <span className="sr-only" id="pattern-section-order-help">Drag to reorder, or use the Up and Down keys. Display order only.</span>
-                   <div className="pm-section-list" data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
-                     {(() => { const renderSectionEntry = (row, index, group = null) => {
+                   <div className="pm-section-list" data-shared-pair={sectionGroups.length === 2 && sectionGroups.every(group => group.kind === 'single')
+                     && displayedSectionRows[0]?.id === ALL_SECTIONS_TARGET_ID && Boolean(displayedSectionRows[0].patternId) || undefined} data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
+                     {(() => {
+                     const allRow = displayedSectionRows.find(row => row.id === ALL_SECTIONS_TARGET_ID);
+                     const renderSectionEntry = (row, index, group = null) => {
                        const target = sectionTargets.find(item => item.id === row.id);
                        const sidesMeta = showSides ? sectionMetaCopy({ target, symmetry: layoutSymmetry, strips, ledCount: row.pixelCount }) : null;
                        const rowLabel = showSides ? sectionLabelCopy({ target, symmetry: layoutSymmetry }) || row.label : row.label;
@@ -5457,10 +5479,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                          aria-pressed={selected}
                          onClick={() => chooseSectionLook(target)}
                        >
-                         <span className="pm-section-identity"><strong title={rowLabel}>{labelPrefix && <span className="sr-only">{labelPrefix}</span>}{shortLabel}</strong><small data-testid={sidesMeta ? `section-meta-${row.id}` : undefined}>{sidesMeta || (row.id === ALL_SECTIONS_TARGET_ID ? `${row.pixelCount} LEDs` : `${row.routeLabel || 'Output not mapped'} · ${row.pixelCount} LEDs`)}</small></span>
+                         <span className="pm-section-identity"><strong title={rowLabel}>{labelPrefix && <span className="sr-only">{labelPrefix}</span>}{shortLabel}</strong><small data-testid={sidesMeta ? `section-meta-${row.id}` : undefined}>{sidesMeta || (row.id === ALL_SECTIONS_TARGET_ID ? `${row.pixelCount} LEDs` : <>{row.routeLabel || 'Output not mapped'} · <span className="pm-led-count">{row.pixelCount} LEDs</span></>)}</small></span>
                          <span className="pm-section-look">
                            {paletteFill && <span className="pm-section-palette" data-pattern-id={row.patternId} style={{ background: paletteFill }} title={`${row.lookLabel} palette`} aria-hidden="true" />}
-                           <span className="pm-section-pattern-name" data-testid={`section-pattern-${row.id}`}>{row.lookLabel || 'Choose pattern'}</span>
+                           <SectionPatternName row={row} all={allRow} />
                          </span>
                          {row.routeLabel && <span className="sr-only" data-testid={`section-gpio-${row.id}`}>{row.routeLabel}</span>}
                        </button>{canReorder && sectionCount > 1 && (
@@ -5487,7 +5509,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                        )}</div>;
                      };
                      const positions = new Map(displayedSectionRows.map((row, index) => [row.id, index]));
-                     const allRow = displayedSectionRows.find(row => row.id === ALL_SECTIONS_TARGET_ID);
                      return <>
                        {allRow && renderSectionEntry(allRow, positions.get(allRow.id))}
                        {sectionGroups.map(group => (
@@ -5544,12 +5565,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
                 </div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={toggleCompBoards} allShown={boardsOpen} hasEarlierLooks={shelfLooks.length > 0}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>
                 {onRoomTabChange && <PatternTabs tab={roomTab === 'stacks' ? '' : roomTab} onTab={onRoomTabChange}/>}
-                {paneTab && !layersMode && <p className="pt-empty">Add lights in Layout first. Then this makes patterns for them.</p>}
+                {paneTab && !layersMode && <p className="pt-empty">Add a strip in Layout to get pattern ideas.</p>}
                 {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetName} arrangement={onPhone ? undefined : compNameOpen} piece={pieceOnTiles} playlist={standaloneController?.playlist}
                   update={updateArrangements} onOpenFull={() => { window.location.hash = '#screen=look-design'; }}/>}
                 {expandedStackId !== null && libraryTab === 'stacks' && (
@@ -5627,7 +5648,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     </div>
                   </div> : <div className="pm-pattern-bank" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'patterns')} aria-labelledby={stackLibraryTabId('lighting-library', 'patterns')}>
                   <div className="pm-bank-bar">
-                  <div className="pm-bank-context"><p className="pm-bank-scope" data-testid="pattern-bank-scope">
+                  <div className={foldContext ? 'sr-only' : 'pm-bank-context'}><p className="pm-bank-scope" data-testid="pattern-bank-scope">
                     <strong>{handoffInvalid ? 'Choose a current section' : `Editing: ${selectedTarget?.kind === 'section'
                       ? `${targetLabel(selectedTarget)}${sectionGpioLabels.get(selectedTarget.id) ? ` · ${sectionGpioLabels.get(selectedTarget.id)}` : ''}`
                       : 'All sections'}`}</strong>
@@ -5664,16 +5685,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>
                   <div className="pm-bank-filters">
                   <div className="pl-searchrow">
-                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${filtered.length === 1 ? '1 pattern' : `${filtered.length} patterns`}`} aria-label="Search patterns" /></div>
+                  <div className="search">{I.search}<input ref={patternSearchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${filtered.length === 1 ? '1 pattern' : `${filtered.length} patterns`}`} aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {!layersMode && newLookButton()}
                   </div>
-                  <div className="pt-tools">
-                    <div className="chips">
-                      {PATTERN_CATS.filter(c => c.id !== 'mix').map((c) => <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
-                    </div>
-                  </div>
+                  <PatternCategories categories={PATTERN_CATS.filter(c => c.id !== 'mix')} selected={cat} onSelect={setCat} />
                   </div>
                   {/* This refusal now floats (see the 'pattern-gate-notice'
                       effect above) instead of living in document flow here,
@@ -5683,6 +5700,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     onPick={id => updateArrangements(current => playOnRows(current, compId, targetRefs, id))}/>}
                   <div className={`pm-cards${tileShape === 'square' ? ' is-square' : ''}`}>
                      {filtered.slice(0, shownCount).map((p, index) => {
+                       const selectedTile = layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId;
                        const cardInPlaylist = inPlaylist(p);
                        const savedMix = p.mix ? findSavedLook(p.id) : null;
                        const mixPairs = Object.entries(savedMix?.sectionLooks || {}).map(([id, sectionLook]) => {
@@ -5703,10 +5721,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <div className="pmcard-wrap">
                       <button
                         type="button"
-                        className={"pmcard" + ((layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId) ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
+                        className={"pmcard" + (selectedTile ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
                         data-pattern-id={p.id}
                         data-testid={`pattern-tile-${p.id}`}
-                        aria-pressed={layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId}
+                        aria-pressed={selectedTile}
                         draggable={!p.mix && !editingColorJourney}
                         onDragStart={event => {
                           if (p.mix || editingColorJourney) return;
@@ -5719,6 +5737,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         onPointerLeave={() => tryTile('')}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
+                        {selectedTile && <svg className="pmcard-check" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8 6.5 11.5 13 5" /></svg>}
                         {/* Speed rides the LED window's top-right corner; the
                             playlist star takes the row slot it used to hold.
                             Speed is a property of the preview you are looking
@@ -5764,7 +5783,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     </div>
                     </React.Fragment>);
                     })}
-                    {!filtered.length && <p style={{ color: "var(--text-faint)", fontSize: 13, gridColumn: "1 / -1", padding: 20 }}>No chip patterns match this search.</p>}
+                    {!filtered.length && <div className="pm-no-matches">
+                      <span role="status">No matching patterns</span>
+                      <button type="button" className="btn" onClick={() => {
+                        setQ('');
+                        setCat('all');
+                        setFeelFilters(new Set());
+                        setStarOnly(false);
+                        patternSearchRef.current?.focus();
+                      }}>Clear search and filters</button>
+                    </div>}
                     {/* The sentinel lives inside the scrolling grid, so reaching
                         the end of the patterns is what brings it into view. Left
                         outside, it sat permanently on screen under the grid and

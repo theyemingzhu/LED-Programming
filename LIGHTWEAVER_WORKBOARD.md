@@ -7,6 +7,56 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Studio action clarity · 1 Jan 2027
+
+Done locally from 5989140b. Clarified setup, Projects, creative controls and
+support. Fixed All comps covering Preview in Lab. Added design guidance.
+Blood Browser evidence in Studio-29/clarity-now, clarity-static, clarity-extra
+and clarity-final. Impeccable flagged two existing Lab sheet size animations.
+Kept sheet behaviour. Chromium verified the phone controls and lit Lab preview.
+Unit checkpoint 7,933 passed, 106 focused checks after refinements, final build
+and 49 browser checks plus 17 workflow checks passed. Simulation only.
+No physical card, live account or deployment.
+
+## Sprint · Five Studio design passes · 1 Jan 2027
+
+Done locally from 812f48c0. Five passes on simplicity, first use, interaction
+feedback, recovery and shared design rules. DESIGN.md and CLAUDE.md carry
+Oxygen and Neon guidance. Impeccable flagged the timeline width animation,
+now replaced by an opacity transition. Blood Browser evidence in Studio-29/
+five-now. Checkpoint passed 7,930 unit checks. Final build, 43 browser checks
+and nine workflow checks passed. Guard blocked ten local device reads.
+Simulated devices only. No deployment.
+
+## Sprint · Studio interaction review · 1 Jan 2027
+
+Done locally from b2bb7656. Impeccable review reached 40/40 for the reviewed
+Live show, Patterns, Projects and setup states. Visual evidence in Studio-29/
+Studio-polish.html. Checkpoint passed 7,927 unit checks. Final build and 34
+isolated browser checks passed. Guarded Show tests covered audio recovery,
+strip routing and Stop visibility on 320/390 px phones with simulated output.
+No real device, account, public deployment or hardware verification.
+
+## Sprint · Studio next actions · 1 Jan 2027
+
+Done locally on codex/studio-edit-20 from 2c719dd6. Twenty approved changes
+across Live show, Patterns, Projects, hardware settings and strip discovery.
+Impeccable scan and Blood Browser review at 1280, 390 and 320 px. Visual
+feedback in Studio-29/Studio-before-and-now.html. Checkpoint passed 7,921
+unit tests and build. After final focus and spacing corrections, 15 focused
+checks, build and 27 isolated browser checks passed. Simulated card only.
+No live sign-in, hardware check or deployment.
+
+## Sprint · Studio wording and grouping · 1 Jan 2027
+
+Done locally on codex/studio-edit-20 from Studio 3574. Twenty refinements
+across cards, projects, settings and creative tools. Impeccable review and
+Blood Browser screenshots cover desktop and mobile. Visual feedback available
+in Studio-29/edit20 and edit20tiny, including the 320 px welcome actions.
+Checkpoint passed 7,918 unit checks and build. After the narrow-screen spacing
+fix the final build and 25 isolated browser checks passed. No physical card,
+live sign-in or deployment in this Sprint.
+
 ## Sprint · Studio polish · 1 Jan 2027
 
 Done locally on codex/studio-polish-15 from shipped 3568. Fifteen UI refinements.
