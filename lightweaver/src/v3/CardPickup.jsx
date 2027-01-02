@@ -51,13 +51,18 @@ export async function readCardBackupOnce(cardLink) {
 }
 // An installed playback config and the editable layout are separate stores.
 // A different project or a superseded head must not become the open draft.
-export async function readInstalledBackup(link, emptyResult = null) {
+export async function readInstalledBackup(link, emptyResult = null, tabView) {
   const initial = link?.readiness;
   const id = installedProjectIdFromCardStatus(initial || {});
   if (!id || !initial?.projectHead || !initial.bootId) return null;
   const found = await readCardBackupResult(link);
-  if (found === EMPTY_CARD_BACKUP) return emptyResult;
-  return found?.projectId === id && found?.head === initial.projectHead ? found : null;
+  if (found === EMPTY_CARD_BACKUP) {
+    if (tabView) tabView.tabReason = 'layout-empty';
+    return emptyResult;
+  }
+  if (found?.projectId === id && found?.head === initial.projectHead) return found;
+  if (found && tabView) tabView.tabReason = 'layout-project';
+  return null;
 }
 
 // A library lookup or the layout read may finish after a screen change,
@@ -216,7 +221,7 @@ export function useOpenCardProject() {
     const returning = prior && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy && !cloudId && !rebuild
       ? returningTabPickup(getCardLinkState, prior, readTabRecords || listProjectLibraryRecords) : null;
     // The card's offline layout copy: strips and wiring, no artwork.
-    const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved) => {
+    const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved, { passiveView = false } = {}) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
       if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
@@ -243,7 +248,7 @@ export function useOpenCardProject() {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: saved?.reason || 'save-failed' };
       }
-      if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget({ offlineLayout: true })) return { ok: false, reason: 'card-project-mismatch' };
+      if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget({ offlineLayout: true, passiveView })) return { ok: false, reason: 'card-project-mismatch' };
       const { cardBinding, ...layout } = found.project;
       const replacement = await replaceProject(recovery ? structuredClone(recovery.project) : (asCopy
         ? {
@@ -267,7 +272,7 @@ export function useOpenCardProject() {
           recordInstallation(replacement, selected.readiness, selected.readiness, true);
           return { ok: true, source: 'browser' };
         }
-        noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker);
+        noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker, passiveView);
       }
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };

@@ -13,7 +13,7 @@
 // waits on the card: those use the measured real-card restart silence.
 import { test, expect, type Page } from '@playwright/test';
 import { openCardFromBar } from './harness/cardTab';
-import { createCardSimulator } from './harness/cardSimulator';
+import { CARD_HOSTS, createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 import { guardRealCard, recordJourney } from './ux/journeyRecorder';
 import { driveCardUpdate, driveChangeCount, driveFirstSetup, driveFreshBrowserPickup, driveRename, findStrip } from './ux/drivers';
@@ -63,10 +63,12 @@ async function staleCard(page: Page) {
   return card;
 }
 
-async function blankCard(page: Page) {
+async function blankCard(page: Page, restartAfterActivateMs = 0) {
   await guardRealCard(page);
-  const card = createCardSimulator(cardState('factory-blank'));
-  await card.install(page);
+  const card = createCardSimulator(cardState('factory-blank'), { restartAfterActivateMs });
+  // This empty card is already on Wi-Fi. Its setup hotspot would put Wi-Fi
+  // setup ahead of finding lights if it answered first. See setupJourney.test.js for the AP case.
+  await card.install(page, CARD_HOSTS.filter(host => host !== '192.168.4.1'));
   return card;
 }
 
@@ -215,9 +217,7 @@ test('[C2] Real-timing: the light test starts itself and survives the 14 s resta
   // Practice card Real-timing (docs/practice-card.md): the card restarts into
   // the candidate and is silent for ~14 s, measured on lw-b0fe81f61b44.
   test.setTimeout(240_000);
-  await guardRealCard(page);
-  const card = createCardSimulator(cardState('factory-blank'), { restartAfterActivateMs: 14_000 });
-  await card.install(page);
+  const card = await blankCard(page, 14_000);
   const started = Date.now();
   const j = recordJourney(page, 'first-setup-real-timing', 390);
   await driveFirstSetup(page, j);

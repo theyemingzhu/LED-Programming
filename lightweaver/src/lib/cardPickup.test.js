@@ -270,6 +270,14 @@ function setupPickup(t, fault = '') {
     run: origin => apply.applyRecoveredCardParts({ strips: [{ id: 's', pin: 18, pixels: 41 }], origin }, status, { canApply: () => true }),
     mount: project => { editor = project; deps.projectFingerprintRef.current = JSON.stringify(editor); effect(); effect(); },
     fresh: project => apply.hasSavedCardPickup({ project, marker }, { fresh: true }),
+    view: (project, mode = '') => {
+      const entry = { ...status, projectHead: '1'.repeat(64) };
+      const installation = mode === 'other digest' ? { ...entry, projectFingerprint: 'c'.repeat(16) } : entry;
+      deps.dispatchProjectLifecycle({ installation: { ...installation, revision: 0, generation: marker.generation, verified: true } });
+      const read = mode === 'another window' ? () => projectLifecycleRef.current : deps.readProjectLifecycle;
+      const receipt = mode === 'prior generation' ? { ...marker, generation: marker.generation - 1 } : marker;
+      picker.noteOpenedPickerCopy(read, entry, { project, head: entry.projectHead, projectId: project.id }, receipt, mode !== 'ordinary');
+    },
     saveOutgoing: (project, revision = 0) => {
       deps.latestProjectSaveStateRef.current = { project, marker: { ...marker, revision }, remoteId: '' };
       return apply.saveBeforeCardProjectSwitch();
@@ -447,6 +455,24 @@ test('leaving the same unbound card layout repeatedly does not consume another l
     assert.equal(storage.readActiveProjectLibraryRecordId(), '');
   }
 });
+
+for (const scenario of ['verified', 'ordinary', 'another window', 'prior generation', 'other digest', 'pending', 'real edit', 'all edited']) {
+  test('only an unchanged verified tab view can use a clean copy alongside edited duplicates: ' + scenario, async t => {
+    const { snapshot, records, editor } = unboundCopies(t);
+    storage.saveProjectLibraryRecord(records[0], { now: 100 });
+    if (scenario === 'all edited') storage.saveProjectLibraryRecord(records[2], { now: 101 });
+    if (scenario === 'pending') snapshot.copies.set('lw_keep_on_piece_v1', JSON.stringify([editor.id]));
+    const before = storage.listProjectLibraryRecords();
+    snapshot.mount(editor);
+    snapshot.view(editor, scenario);
+    assert.equal(snapshot.fresh(editor), false);
+    assert.equal((await snapshot.saveOutgoing(editor, scenario === 'real edit' ? 1 : 0)).ok, true);
+    const after = storage.listProjectLibraryRecords();
+    assert.equal(after.length, before.length + (scenario === 'verified' ? 0 : 1));
+    for (const row of before) assert.deepEqual(after.find(saved => saved.id === row.id), row);
+    if (scenario === 'verified') assert.equal(storage.readActiveProjectLibraryRecordId(), '');
+  });
+}
 
 test('a full library can leave duplicate offline layouts but must still stop on an unsaved edit', async t => {
   const { snapshot, records, editor } = unboundCopies(t);
