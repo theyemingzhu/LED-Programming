@@ -24,8 +24,32 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
   const offerUsb = canUseUsb && !pairing && (busy || ended || find.connected || hasUsbCard);
   const usbLocked = find.usbBusy || find.usbWorking;
   const looking = busy && !(others && !find.listing);
+  const search = (
+    <>
+      <button type="button" ref={buttonRef} className={quiet || busy || cards.length ? 'btn' : 'btn primary'} data-testid="setup-connect-card"
+        aria-disabled={looking || usbLocked || undefined} onClick={looking || usbLocked ? undefined : () => onLook({ pair, others })}>
+        {looking ? (pairing ? 'Connecting…' : 'Looking…') : others ? 'Look for another card' : ended ? 'Look again' : label}
+      </button>
+      {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
+    </>
+  );
+  const cable = offerUsb && (
+    <button type="button" className="btn" data-testid="find-usb-card" aria-disabled={usbLocked || undefined} onClick={usbLocked ? undefined : find.lookOnUsb}>
+      {find.cableState === 'choosing' ? 'Waiting for a port…'
+        : find.usbBusy ? 'Reading the cable…' : hasUsbCard ? 'Choose another USB cable' : 'It is on a USB cable'}
+    </button>
+  );
+  const connectedSearch = find.connected && !find.elsewhere && offerUsb;
   return (
     <div className="find-card">
+      {/* Keep both inputs ahead of arriving results. Options that appear
+          after the last answer stay below Open so it cannot move either. */}
+      {connectedSearch && !working && (
+        <div className="find-card-search">
+          <div className="find-card-actions">{search}</div>
+          {cable}
+        </div>
+      )}
       {busy && !pairing && !cards.length && target && targetPiece?.summary && (
         <div className="find-card-target"><ProjectPreview summary={targetPiece.summary} /><strong>Looking for {target}</strong></div>
       )}
@@ -49,19 +73,10 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
         <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{find.message}</p>
       )}
       {ended && cards.length > 0 && !chosen && find.message && <p role="status" data-testid="find-card-no-other">{find.message}</p>}
-      {!working && (
+      {!working && (!connectedSearch || ended || find.usbReload) && (
         <div className="find-card-actions">
-          <button type="button" ref={buttonRef} className={quiet || busy || cards.length ? 'btn' : 'btn primary'} data-testid="setup-connect-card"
-            aria-disabled={looking || usbLocked || undefined} onClick={looking || usbLocked ? undefined : () => onLook({ pair, others })}>
-            {looking ? (pairing ? 'Connecting…' : 'Looking…') : others ? 'Look for another card' : ended ? 'Look again' : label}
-          </button>
-          {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
-          {offerUsb && (
-            <button type="button" className="btn" data-testid="find-usb-card" aria-disabled={usbLocked || undefined} onClick={usbLocked ? undefined : find.lookOnUsb}>
-              {find.cableState === 'choosing' ? 'Waiting for a port…'
-                : find.usbBusy ? 'Reading the cable…' : hasUsbCard ? 'Choose another USB cable' : 'It is on a USB cable'}
-            </button>
-          )}
+          {!connectedSearch && search}
+          {!connectedSearch && cable}
           {find.usbReload && <button type="button" className="btn primary" data-testid="find-usb-reload" onClick={() => window.location.reload()}>Reload the page</button>}
           {ended && find.pageHost && (
             <button type="button" className="btn" data-testid="setup-open-card-page" onClick={() => onLook({ cardPage: true })}>Open the card’s own page</button>

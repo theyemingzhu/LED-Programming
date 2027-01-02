@@ -1,6 +1,9 @@
 .find-card { display: grid; flex: 1 1 100%; gap: var(--space-3); min-width: 0; }
 .find-card > p, .found-card p { margin: 0; }
 .find-card-actions, .found-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Looking and Stop share one column, including when USB wraps below it. */
+.find-card-search { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap: var(--space-2); }
+.find-card-search .find-card-actions .btn:first-child { flex: 1; }
 .find-card-target { display: flex; align-items: center; gap: var(--space-3); color: var(--text-hi); }
 .find-card-target .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }
 .find-card .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }
