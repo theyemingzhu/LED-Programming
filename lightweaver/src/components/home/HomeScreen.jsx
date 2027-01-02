@@ -29,6 +29,7 @@ import { HomeDialogs, HomeDraftReview, HomeSharePanel } from './HomeDialogs.jsx'
 import { HomeOnlineFooter, HomeRecentlyDeleted, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
 import { useHomeItems } from './useHomeItems.js';
 import { useHomeActions } from './useHomeActions.js';
+import { copyProblem, openProblem } from './projectFeedback.js';
 import { describeAssociation } from './homeEvents.js';
 import { PaneDock, usePanesFit } from '../../v3/PaneDock.jsx';
 import { HOME_PANES } from '../../lib/panePages.js';
@@ -50,8 +51,8 @@ const TITLES = {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function formatRecoveryTime(lastSaved) {
-  if (!lastSaved) return 'No recovery copy yet';
-  return `Recovery copy · ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  if (!lastSaved) return 'No automatic recovery copy yet';
+  return `Automatic recovery · ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 function readView() {
@@ -116,6 +117,7 @@ export function HomeScreen({
   const [sort, setSort] = useState('recent');
   const [view, setView] = useState(readView);
   const [openingKey, setOpeningKey] = useState('');
+  const [copyError, setCopyError] = useState('');
   const [openErrors, setOpenErrors] = useState({});
   const [findKey, setFindKey] = useState(0);
   const [now] = useState(() => Date.now());
@@ -188,6 +190,7 @@ export function HomeScreen({
   // Page changes clear what belongs to the old page.
   useEffect(() => {
     setQuery('');
+    setCopyError('');
     setOpenErrors({});
     actions.setRenaming(null);
     actions.setNotice('');
@@ -267,16 +270,26 @@ export function HomeScreen({
     setOpenErrors({});
     try {
       const result = await onOpenItem(item, { inline: true });
-      if (result?.ok === false && item.source === 'online' && !['cancelled', 'superseded'].includes(result.reason)) {
-        setOpenErrors({ [item.key]: result.error?.message || 'The project could not be opened.' });
-      }
+      const problem = openProblem(item.source, result);
+      if (problem) setOpenErrors({ [item.key]: problem });
     } finally {
       setOpeningKey('');
     }
   };
 
+  const saveCopy = async () => {
+    setCopyError('');
+    const saved = await onSaveCopyToComputer();
+    setCopyError(copyProblem(saved));
+  };
+
   const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
-  const emptyBrowser = 'No projects saved in this browser yet.';
+  const emptyBrowser = (
+    <>
+      <span>No projects saved in this browser yet.</span>
+      {onSave && !storageLimited && <span className="home-empty-guide">Choose Save project, then Save in browser to keep one here.</span>}
+    </>
+  );
   const emptyTextFor = () => {
     if (page === 'files') {
       return 'No files remembered yet. Save a copy to computer or open a file, and it shows here.';
@@ -371,6 +384,9 @@ export function HomeScreen({
           {formatRecoveryTime(lastSaved)} on this browser
           {autosaveStatus?.restoredFrom ? ` · restored from ${autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session` : ''}
         </span>
+        {lastSaved && !storageLimited && (untouchedDraft || projectHasUnsavedChanges) && (
+          <span className="home-recovery-guide">Recovery can reopen your work here. Save a copy to keep it outside this browser.</span>
+        )}
         {autosaveStatus?.quarantine && (
           <span className="set-recovery-warn" data-testid="autosave-quarantine">
             A saved copy from a newer or damaged Studio session could not be opened. It was preserved untouched so support can recover it.
@@ -379,8 +395,8 @@ export function HomeScreen({
         )}
         {storageLimited && (
           <span className="set-recovery-warn" data-testid="project-save-limited">
-            This browser is out of storage space, so your latest changes were not saved automatically. Nothing already saved was touched. Save a copy now to keep the newest work.
-            <button type="button" className="btn ghost-sm" onClick={() => void onSaveCopyToComputer()}>Save a copy to computer…</button>
+            Browser storage is full. Automatic recovery missed your latest changes. Save a copy before closing Studio.
+            <button type="button" className="btn ghost-sm" onClick={() => void saveCopy()}>Save a copy to computer…</button>
           </span>
         )}
       </div>
@@ -594,9 +610,10 @@ export function HomeScreen({
                 Save to {fileEntry.fileName}
               </button>
             )}
-            <button type="button" className="btn btn-ghost" onClick={() => void onSaveCopyToComputer()}>
+            <button type="button" className="btn btn-ghost" onClick={() => void saveCopy()}>
               {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
             </button>
+            {copyError && <p className="home-copy-error" role="alert" data-testid="project-copy-error">{copyError}</p>}
             {page === 'files' && !fileSupport && (
               <p className="home-hint">This browser downloads copies. Use Chrome or the installed app to remember files.</p>
             )}

@@ -40,7 +40,10 @@ test('The working copy, saved list and card task have independent headings and e
   assert.ok(home.includes('Open in Studio</h3>'));
   assert.ok(home.includes('Saved projects</h3>'));
   assert.match(home, /className="btn primary" aria-haspopup="dialog"[^>]*.*>Save project<\/button>/);
-  assert.ok(home.includes('className="btn btn-ghost" onClick={() => void onSaveCopyToComputer()}'));
+  assert.ok(home.includes('className="btn btn-ghost" onClick={() => void saveCopy()}'));
+  assert.ok(home.includes('Choose Save project, then Save in browser'));
+  assert.ok(home.includes('Automatic recovery'));
+  assert.ok(home.includes('data-testid="project-copy-error"'));
   assert.ok(home.includes("showCard={page !== 'cards'}"));
   assert.ok(home.includes("page === 'device' || page === 'recent') && recovery"));
 });

@@ -11,6 +11,8 @@ last_reviewed: 2026-11-24
 
 For orientation, read [Adrian’s North Star](../home-repo/NORTH-STAR.md), [Lightweaver’s product direction](PRODUCT.md#product-direction), and its [current outcome](PRODUCT.md#current-outcome).
 
+For Studio interface changes, follow the [Oxygen and Neon design conventions](DESIGN.md#oxygen-and-neon-in-studio). Preserve existing actions, keyboard access, alternate paths and recovery when simplifying a screen.
+
 ## What this is
 Custom LED lighting control platform for laser-cut art installations. **Project name: Lightweaver.** The active product uses Lightweaver firmware on an ESP32-S3 card, with Studio accessible from phone or browser.
 

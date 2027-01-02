@@ -79,7 +79,6 @@
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-nm { flex: 0 1 auto; justify-content: center; font-size: var(--text-small); font-weight: 400; color: var(--text-mid); }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard.on .pmcard-nm { color: var(--text-hi); }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl { position: absolute; top: var(--space-1); right: var(--space-1); padding: 0; }
-.pm.pm-workspace.pm-studio .pm-cards .pmcard-pl .pmcard-pl-lab { display: none; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl .plstar { width: var(--pl-star); height: var(--pl-star); }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:not(.on) { opacity: 0; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap:hover .pmcard-pl, .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:focus-visible { opacity: 1; }

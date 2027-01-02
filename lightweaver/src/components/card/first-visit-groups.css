@@ -7,6 +7,11 @@
   width: 100%;
 }
 .sh-intro-local {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1);
   grid-column: 1 / -1;
   border-top: 1px solid var(--border-soft);
   padding-top: var(--space-3);
@@ -14,6 +19,11 @@
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--text-mid);
+}
+.sh-intro-local span {
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  font-weight: 400;
 }
 .sh-guide .sh-head,
 .sh-guide .sh-progress { flex-wrap: wrap; }

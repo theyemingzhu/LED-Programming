@@ -7,6 +7,16 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Five Studio design passes · 1 Jan 2027
+
+Done locally from 812f48c0. Five passes on simplicity, first use, interaction
+feedback, recovery and shared design rules. DESIGN.md and CLAUDE.md carry
+Oxygen and Neon guidance. Impeccable flagged the timeline width animation,
+now replaced by an opacity transition. Blood Browser evidence in Studio-29/
+five-now. Checkpoint passed 7,930 unit checks. Final build, 43 browser checks
+and nine workflow checks passed. Guard blocked ten local device reads.
+Simulated devices only. No deployment.
+
 ## Sprint · Studio interaction review · 1 Jan 2027
 
 Done locally from b2bb7656. Impeccable review reached 40/40 for the reviewed

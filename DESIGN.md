@@ -65,6 +65,23 @@ Do:
 - Do keep the interface dense, legible and out of the way.
 - Do keep every text colour at 4.5:1 or better on the ground it sits on, and functional text at 11px or larger (dim and faint were lifted for this on 2026-12-16).
 
+## Oxygen and Neon in Studio
+
+Use the Oxygen and Neon practice cards as the reference for grouping information throughout Studio. Keep the Olive & Ochre palette. The eye should find the object, its state and the next action together.
+
+| Decision | Studio convention | Example |
+|---|---|---|
+| Identity | Give the object one visible name. Pair a device mark with its name. Keep the mark decorative and preserve exact card identity for actions. | Reuse DeviceChip for Oxygen (O), Neon (Ne) and renamed cards. |
+| Hierarchy | Start with the task. Put its current state beside the control it affects. Group related controls with space and a shared edge. | A working draft, saved projects and recovery each have distinct roles. |
+| Choice | Give the next available action primary emphasis. Preserve alternate routes and keyboard order. Show a selection with words or a mark as well as colour. | Offer connection, an offline layout and saved work on first use. |
+| Safety | Keep destination, effect and Stop visible during output. Keep preview, requested changes and acknowledged device state distinct. | A paused song can still be driving the lights. |
+| Recovery | Explain what happened and how to continue at the point of failure. Respect cancellation. Return focus after dismissal and preserve unsaved work. | Retry an export or save the draft elsewhere. A recovery copy does not mean a project was saved. |
+| Feedback | Use the shared focus ring and short colour transitions. Respect reduced motion. Show success only after confirmation. | A press acknowledges input. A successful copy acknowledges the result. |
+
+**Before changing a screen**, list its actions, alternate entry points, shortcuts and recovery paths. Collapse repeated descriptions while retaining controls, accessible names, warnings, data and behaviour. Distinguish the first visit from returning to ongoing work. A real state change may justify a different action.
+
+**Check the result** at desktop width and on a phone, including 320 × 700. Try keyboard and touch, long names, a fresh draft, cancellation, failure and retry. Confirm that focus, Stop and the active selection remain reachable when scrolling. Use the isolated Studio design tests in `lightweaver/tests/studio-design-groups.spec.ts` alongside direct visual inspection. A screenshot cannot establish persistence or physical playback.
+
 ## Change this → this changes
 
 | Token in v3-styles.css | What changes |

@@ -17,7 +17,7 @@ export const MAX_START_WORDS = 14;
 export const MAX_HEADLINE_WORDS = 4;
 export const MAX_LINE_WORDS = 8;
 
-export const START_SIGN_IN = Object.freeze({ line: 'Sign in to bring your saved projects', door: 'Sign in' });
+export const START_SIGN_IN = Object.freeze({ line: 'Saved projects online?', door: 'Sign in' });
 export const START_SUCCESS = Object.freeze({
   headline: 'Your lights are on.',
   layoutDoor: 'Draw your layout',
@@ -78,7 +78,7 @@ export function startStepWords(step) {
  * @param {boolean} [input.done]            put away for good
  */
 export function deriveFirstRunGuide({
-  starterPending = false, signedIn = false, cardAnswering = false,
+  starterPending = false, signedIn = false, cardAnswering = false, canUseUsb = true,
   projectState = '', projectDoor = 'open', canPlay = false, lightsOn = false, done = false,
 } = {}) {
   const connected = Boolean(cardAnswering);
@@ -88,9 +88,9 @@ export function deriveFirstRunGuide({
   const projectDone = !blank && (projectState === 'matches' || (connected && (canPlay || projectDoor === 'none')));
   const steps = [
     {
-      id: 'card', number: 1, art: 'plug', done: connected,
-      headline: 'Connect your card',
-      line: 'USB data cable. Two sockets? Use COM.',
+      id: 'card', number: 1, art: canUseUsb ? 'plug' : 'wifi', done: connected,
+      headline: connected ? 'Card connected' : canUseUsb ? 'Connect by USB' : 'Connect by Wi-Fi',
+      line: canUseUsb ? 'USB data cable. Two sockets? Use COM.' : 'Join the same Wi-Fi as your card.',
       door: 'Find my card',
     },
     {

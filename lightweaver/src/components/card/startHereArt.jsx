@@ -105,7 +105,16 @@ export function DoneArt() {
   );
 }
 
-const ART = { plug: PlugArt, open: OpenArt, lights: LightsArt, done: DoneArt };
+function WifiArt() {
+  return (
+    <svg viewBox="0 0 24 24" className="sh-intro-wifi" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M2 8a15 15 0 0 1 20 0M5 11a11 11 0 0 1 14 0M8 14a6 6 0 0 1 8 0" />
+      <circle cx="12" cy="18" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+const ART = { wifi: WifiArt, plug: PlugArt, open: OpenArt, lights: LightsArt, done: DoneArt };
 
 export function StartHereArt({ id }) {
   const Drawing = ART[id];

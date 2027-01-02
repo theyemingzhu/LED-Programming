@@ -420,3 +420,118 @@ test('Mobile Show keeps one connection action and its destination in view while 
     await fits(page);
   }
 });
+
+test('A failed copy keeps the project open and lets the owner retry without marking it saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.showSaveFilePicker = undefined;
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = blob => {
+      if (blob instanceof Blob && blob.type === 'application/json') {
+        w.attempts = (w.attempts || 0) + 1;
+        throw new Error('Simulated file failure');
+      }
+      return create(blob);
+    };
+  });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#screen=card&home=recent');
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  const copy = projects.getByRole('button', { name: 'Save a copy to computer…', exact: true });
+  for (const n of [1, 2]) {
+    await copy.click();
+    await expect.poll(() => page.evaluate(() => (window as any).attempts)).toBe(n);
+    await expect(projects.getByTestId('project-copy-error')).toBeVisible();
+    await expect(projects.getByTestId('projects-current')).toContainText('Unsaved');
+    await expect(copy).toBeEnabled();
+    await fits(page);
+  }
+});
+
+test('First use retains all three setup steps and both offline choices', async ({ page }) => {
+  await page.setViewportSize({width:320, height:700});
+  await page.goto('/#screen=card&section=overview');
+  const guide = page.getByTestId('first-run-guide');
+  await expect(guide).toContainText('Setup guide');
+  await expect(guide.locator('.sh-progress li')).toHaveCount(3);
+  for (const name of ['Find my card', 'Start a layout', 'Open saved work']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ratio: 1});
+  }
+  await fits(page);
+});
+
+test('Project recovery and explicit saving stay distinct in an empty library', async ({ page }) => {
+  await page.goto('/#screen=card&home=recent');
+  const home = page.getByRole('dialog', {name:'Projects'});
+  await expect(home.getByTestId('autosave-status')).toContainText('Automatic recovery');
+  await expect(home.getByTestId('projects-current')).toContainText('Unsaved');
+  await expect(home.getByRole('button', {name:'Save project',exact:true})).toBeVisible();
+  await expect(home.getByRole('button', {name:'Save a copy to computer…'})).toBeVisible();
+});
+
+test('Cancelling a file picker leaves the working draft available with no error', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.pickerCalls = 0;
+    w.showOpenFilePicker = async () => [];
+    w.showSaveFilePicker = async () => {
+      w.pickerCalls++;
+      throw new DOMException('Cancelled by owner', 'AbortError');
+    };
+  });
+  await page.goto('/#screen=card&home=recent');
+  const home = page.getByRole('dialog', { name: 'Projects' });
+  await home.getByRole('button', {name:'Save a copy to computer…'}).click();
+  await expect.poll(() => page.evaluate(() => (window as any).pickerCalls)).toBe(1);
+  await expect(home.getByTestId('projects-current')).toContainText('Unsaved');
+  await expect(home.getByTestId('project-copy-error')).toHaveCount(0);
+  await expect(home.getByRole('button', {name:'Save project',exact:true})).toBeEnabled();
+});
+
+test('Press feedback does not shift the save target and respects reduced motion', async ({ page }) => {
+  await page.goto('/#screen=card&home=recent');
+  const save = page.locator('.home-open-now-actions .btn.primary');
+  await expect(save).toBeVisible();
+  const duration = () => save.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration));
+  expect(await duration()).toBeLessThan(0.001);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await save.hover();
+  await expect.poll(duration).toBeGreaterThan(0);
+  const before = await save.boundingBox();
+  const shadow = () => save.evaluate(el => getComputedStyle(el).boxShadow);
+  const resting = await shadow();
+  await page.mouse.down();
+  try {
+    await expect.poll(shadow).not.toBe(resting);
+    expect(await save.boundingBox()).toEqual(before);
+  } finally {
+    await page.mouse.move(1,1);
+    await page.mouse.up();
+  }
+  await expect(save).toBeEnabled();
+});
+
+test('Timeline hints keep the star still and the same control removes the selection', async ({ page }, info) => {
+  await page.goto('/#screen=pattern');
+  const star = page.locator('.pmcard-wrap .pmcard-pl').first();
+  const mark = star.locator('.plstar');
+  const label = star.locator('.pmcard-pl-lab');
+  await expect(star).toHaveAttribute('aria-pressed','false');
+  await expect(label).toHaveCSS('opacity','0');
+  const original = await mark.boundingBox();
+  await star.hover();
+  await expect(label).toHaveCSS('opacity','1');
+  expect(await mark.boundingBox()).toEqual(original);
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed','true');
+  await expect(label).toHaveText('In timeline');
+  await expect(label).toHaveCSS('opacity','1');
+  expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(await mark.boundingBox()).toEqual(original);
+  await page.screenshot({path: info.outputPath('timeline-feedback.jpg')});
+  await page.mouse.move(1, 1);
+  await star.press('Enter');
+  await expect(star).toHaveAttribute('aria-pressed','false');
+  await expect(label).toHaveText('Timeline');
+  await expect(label).toHaveCSS('opacity','1');
+});

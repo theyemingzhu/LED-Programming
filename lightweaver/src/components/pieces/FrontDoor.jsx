@@ -92,7 +92,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
       <section className="front-stage" data-stage="hero">
         <div className="front-text">
           <h1 id="front-door-title" tabIndex={-1}>Light an artwork from within.</h1>
-          <p>Draw the lights into a piece and choose how they move. A small card behind it plays them, with no computer and no internet.</p>
+          <p>Draw a layout and try patterns without a card or account. Add a card to play your finished piece offline.</p>
           <div className="front-actions" role="group" aria-label="Get started">
             <button type="button" className="btn primary" data-testid="front-door-studio" disabled={opening} onClick={openStudio}>
               {opening ? 'Opening Studio…' : 'Open the Studio'}

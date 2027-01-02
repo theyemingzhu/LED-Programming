@@ -4277,7 +4277,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onSaveToFile={saveToRememberedFile}
           onSaveCopyToComputer={async () => {
             // Like Save project: once the copy is written, Home steps aside.
-            if (await saveCopyToComputer()) closeHomeInPlace();
+            const saved = await saveCopyToComputer();
+            if (saved) closeHomeInPlace();
+            return saved;
           }}
           onSaveRecordCopy={project => saveCopyToComputer(project)}
           onOpenFile={onOpenFile}

@@ -125,7 +125,7 @@ function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checkin
         {!focused && <IconHardware />}
         <strong>{focused ? 'Wi-Fi or firmware' : checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>}
-      {(focused || showingFind) && <h2 className="sh-intro-local">Work offline</h2>}
+      {(focused || showingFind) && <h2 className="sh-intro-local">Work offline <span>No card needed</span></h2>}
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         {!focused && <IconLayout />}
         <strong>Start a layout</strong>

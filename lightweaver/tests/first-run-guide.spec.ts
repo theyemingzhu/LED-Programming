@@ -1,4 +1,4 @@
-// "Start here": a browser holding only the untouched starter project sees three
+// "Setup guide": a browser holding only the untouched starter project sees three
 // drawn steps on Card Home (plug in the card, open what it plays, turn on the
 // lights). It is dismissable, never gates anything, never returns once put
 // away, and never shows to a browser that holds the owner's own work.
@@ -8,10 +8,10 @@ import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } f
 
 const guide = (page: any) => page.getByTestId('first-run-guide');
 
-test('a new computer with no card answering sees Start here, and putting it away is permanent', async ({ page }) => {
+test('a new computer with no card answering sees Setup guide, and putting it away is permanent', async ({ page }) => {
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
   await expect(guide(page)).toBeVisible({ timeout: 30000 });
-  await expect(guide(page)).toContainText('Start here');
+  await expect(guide(page)).toContainText('Setup guide');
   // Three steps, the first is current and its door is the one primary button.
   await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-current', 'true');
   await expect(page.getByTestId('first-run-project')).toHaveAttribute('data-done', 'false');
