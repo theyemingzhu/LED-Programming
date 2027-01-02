@@ -1240,7 +1240,9 @@ function ShowScreen({
         <div className="transport sh-output-row">
           <RoomSlot name="primary" active={active}>
             <div className="sh-destination" id="show-destination" data-testid="show-destination">
-              <strong title={destination}><span className="sh-output-label">Output</span> {destination}</strong>
+              <strong title={destination}>
+                <span className="sh-output-label">Output</span> <span className="sh-output-name">{destination}</span>
+              </strong>
               <OutputStatus playing={onLights} connected={showAuthorityInput.connected}/>
             </div>
             <button
