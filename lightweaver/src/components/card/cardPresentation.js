@@ -18,6 +18,6 @@ export function powerReadings(range) {
 }
 
 export function pinSelectionState(target, portsKnown) {
-  if (!target) return { showPins: false, heading: 'Connect your card to test its pins.', status: 'Pin map · Waiting for a card' };
+  if (!target) return { showPins: false, heading: 'Connect your card to test its pins.', status: '' };
   return { showPins: true, heading: 'Pick the LED pin.', status: portsKnown ? '' : 'Checking the available pins.' };
 }

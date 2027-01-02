@@ -4085,6 +4085,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {cardSetupOpen && (
         <Suspense fallback={<div className="card-setup-backdrop"><div className="card-setup-loading" role="status">Opening the light check…</div></div>}>
           <CardSetupOverlay
+            connectionCenterOpen={connectionCenterOpen}
             cardHost={cardLink.host || cardStatus.host}
             cardLink={cardLink}
             discoveryHash={view === 'discovery' ? routeHash : cardSetupHashRef.current}

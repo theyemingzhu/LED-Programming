@@ -31,7 +31,6 @@ import { cardStorageRoom, cardStorageRoomLine } from '../lib/cardStoragePayload.
 import { normalizePatchBoard } from '../lib/patchBoard.js';
 import { DEFAULT_CIRCLE_SECTION_COUNT } from '../lib/defaultCircleLayout.js';
 import {
-  cardLoadMethodForProtocol,
   readStoredCardHost,
   writeStoredCardHost,
 } from '../lib/cardConnection.js';
@@ -331,8 +330,6 @@ const SettingsFieldContext = createContext(null);
     // Setup owns every question this panel only reports on.
     const openSetupLadder = () => { window.location.hash = '#screen=card&section=setup'; };
 
-    const loadMethod = cardLoadMethodForProtocol(typeof window !== 'undefined' ? window.location.protocol : 'https:');
-    const directPushAvailable = loadMethod.directPush;
     const copyTarget = projectCopyTarget(cardLink, getActiveCardTransportAuthority(cardHost));
 
     const saveProjectToCard = async () => {
@@ -460,11 +457,14 @@ const SettingsFieldContext = createContext(null);
               </div>
               <div className="set-col">
                 <section className="card set-card">
-                  <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span><span className="m">{directPushAvailable ? 'local card write' : 'copy or download'}</span></div>
-                  <Row label="Editable project" hint="A full project copy; separate from the installed configuration" stack>
-                    <div>
-                      <div className="set-actions copy-destination" data-testid="copy-destination">
-                        <p className="copy-target">Destination <strong>{copyTarget || 'No card selected'}</strong></p>
+                  <div className="sec-h"><IconSavedWork /><span className="t">Project copy</span></div>
+                  <Row label="Save an editable copy on a card. Installed settings stay unchanged." stack>
+                    <div data-testid="copy-destination">
+                      <dl className="copy-target">
+                        <dt>Open copy</dt><dd>{projectCopySource}</dd>
+                        <dt>Destination</dt><dd>{copyTarget || 'No card selected'}</dd>
+                      </dl>
+                      <div className="set-actions copy-destination">
                         {copyTarget || cardProjectSave.status === 'pending' ? <button
                           className="btn primary"
                           type="button"
@@ -481,7 +481,7 @@ const SettingsFieldContext = createContext(null);
                       {copyTarget && <p className="hh">{cardNeedsTouch(cardLink?.readiness)
                         ? 'When prompted, touch a physical control on the card. The card must confirm that gesture before Studio can save.'
                         : 'Studio saves to this exact card. Nothing needs pressing on the card.'}</p>}
-                      <p className="hh">Open copy: <strong>{projectCopySource}</strong>{cardProjectSave.progress ? ` · ${cardProjectSave.progress}` : ''}</p>
+                      {cardProjectSave.progress && <p className="hh" role="status">{cardProjectSave.progress}</p>}
                     </div>
                   </Row>
                   {status && (

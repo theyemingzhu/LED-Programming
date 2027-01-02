@@ -40,6 +40,11 @@
   min-height: var(--control-h);
   padding-block: var(--space-1);
 }
+.home :is(.home-file, .home-card-actions) .btn.btn-ghost:not(:hover, :focus-visible, :active) {
+  background: transparent;
+  border-color: var(--border-soft);
+  color: var(--text-mid);
+}
 .home .home-open-now-actions:empty { display: none; }
 .home .home-open-now-association { color: var(--text-mid); overflow-wrap: anywhere; }
 .home-working-title,
@@ -51,14 +56,11 @@
 .home-working-title { color: var(--accent-hi); }
 .home-saved-title { color: var(--text-hi); padding-top: var(--space-2); }
 .home-saved-title + .home-empty { padding-block: 0 var(--space-4); }
-.home[data-page="cards"] .home-open-now {
-  border: 0;
-  border-top: 1px solid var(--border-soft);
-  border-radius: 0;
-  background: none;
-  padding: var(--space-4) 0;
+.home[data-page="cards"] .home-working-title {
+  flex-basis: 100%;
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: var(--space-3);
 }
-.home[data-page="cards"] .home-working-title { color: var(--text-mid); }
 .home[data-page="cards"] .home-open-now-name strong { font-size: var(--text-section); }
 .home[data-page="cards"] .home-body { padding-bottom: 0; }
 .home .home-recovery,

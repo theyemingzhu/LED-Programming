@@ -29,6 +29,7 @@ test('power estimates keep LED draw separate from supply sizes and wait for a co
 
 test('pin selection waits for a target, then shows the checking state until pins are known', () => {
   assert.equal(pinSelectionState('', false).showPins, false);
+  assert.equal(pinSelectionState('', false).status, '');
   assert.equal(pinSelectionState('', true).showPins, false);
   assert.equal(pinSelectionState('card', false).status, 'Checking the available pins.');
   assert.equal(pinSelectionState('card', true).showPins, true);

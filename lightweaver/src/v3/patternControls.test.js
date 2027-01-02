@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { deriveSectionPresentationRows } from '../lib/sectionPresentation.js';
+
+function load(file) {
+  const { outputFiles } = buildSync({
+    entryPoints: [fileURLToPath(new URL(file, import.meta.url))],
+    bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic',
+  });
+  const mod = {};
+  new Function('module', 'require', outputFiles[0].text)(mod, createRequire(import.meta.url));
+  return mod.exports;
+}
+
+test('A disconnected layout preview visibly identifies Studio and keeps the selection accessible', () => {
+  const { PreviewMeta } = load('./PieceCaption.jsx');
+  const html = renderToStaticMarkup(createElement(PreviewMeta, { connected: false, caption: 'Fire', selection: 'Fire' }));
+  assert.match(html, /class="pm-preview-label"[^>]*>Studio preview/);
+  assert.match(html, /class="sr-only">Fire/);
+});
+
+test('Shared looks keep one visible name, mixed sections keep their own', () => {
+  const { SectionPatternName } = load('./PatternControls.jsx');
+  function names(other) {
+    const [all, first, second] = deriveSectionPresentationRows({ targets: [
+      { kind: 'all', id: 'all' },
+      { kind: 'section', id: 'first', look: { patternId: 'Fire' } },
+      { kind: 'section', id: 'second', look: other },
+    ] });
+    return [all, first, second].map(row => renderToStaticMarkup(createElement(SectionPatternName, { row, all })));
+  }
+  const uniform = names({ patternId: 'Fire' });
+  assert.match(uniform[0], /class="pm-section-pattern-name".*>Fire/);
+  assert.match(uniform[1], /class="sr-only".*>Fire/);
+  assert.match(uniform[2], /class="sr-only".*>Fire/);
+  for (const row of names({ patternId: 'Ocean' })) assert.doesNotMatch(row, /sr-only/);
+  for (const row of names({ patternId: 'Fire', speed: 2 })) assert.doesNotMatch(row, /sr-only/);
+});
+
+test('Category buttons expose selection and keep the last filter reachable', () => {
+  const { PatternCategories } = load('./PatternControls.jsx');
+  const html = renderToStaticMarkup(createElement(PatternCategories, { selected: 'shape', categories: [
+    { id: 'all', label: 'All' }, { id: 'shape', label: 'Shape' },
+  ] }));
+  assert.match(html, /aria-pressed="false">All/);
+  assert.match(html, /aria-pressed="true">Shape/);
+});

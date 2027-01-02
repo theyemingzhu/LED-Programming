@@ -66,7 +66,9 @@
   background: var(--bg-canvas);
   border-color: var(--border);
 }
+.sh .sh-input-meters { display: flex; gap: var(--space-2); }
 .sh .sh-input-level {
+  flex-direction: column;
   display: flex;
   gap: var(--space-2);
   border-top: 1px solid var(--border);
@@ -75,14 +77,55 @@
 }
 @media (max-width: 640px) {
   .sh .sh-preview-layout > span { flex-basis: 100%; text-align: center; }
-  .sh .transport .show-transport-source { flex: 0 0 100%; }
+  .sh .transport .show-transport-source { flex: 1 1 calc(100% - 145px); }
   .sh .transport .tp-spring { display: none; }
   .sh .transport .sh-destination {
     order: 2;
     text-align: left;
-    flex: 1 1 0;
+    flex: 1 1 calc(45% - var(--space-3));
     max-width: none;
   }
   .sh .transport .sh-destination + .btn { order: 3; max-width: 55%; white-space: normal; height: auto; min-height: var(--lw-tap); }
   .sh .transport .show-stream-execution { order: 4; }
+}
+
+.sh .sh-try-demo {
+  flex: none;
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  color: var(--control-selected-ink);
+  border: 1px solid var(--control-selected-edge);
+  border-radius: var(--r-md);
+  background: var(--control-selected);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+.sh .sh-source-options,
+.sh .sh-engine-switch,
+.sh .sh-track-options {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sh .sh-track-options {
+  margin-top: var(--space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sh .sh-track-options p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+.sh .sh-engine-switch {
+  margin: 0 calc(-1 * var(--space-4)) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-hair);
+}
+@media (max-width: 640px) {
+  .sh .sh-try-demo,
+  .sh .sh-source-options button,
+  .sh .sh-track-options button,
+  .sh .sh-engine-switch button { min-height: var(--lw-tap); }
 }

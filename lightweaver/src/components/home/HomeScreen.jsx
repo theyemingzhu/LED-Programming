@@ -531,6 +531,7 @@ export function HomeScreen({
 
   // Keep the selected destination first, including its keyboard order.
   const libraryFirst = page === 'cards' || (!signedIn && (page === 'online' || page === 'artworks'));
+  const workingTitle = <h3 id="home-working-title" className="home-working-title">Open in Studio</h3>;
   const pageBody = <div className="home-body" key={page} id="home-body">{body}</div>;
   return (
     <section {...dialogProps} className="home">
@@ -541,7 +542,7 @@ export function HomeScreen({
           {page !== 'files' && openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
+        <HomeStatus showCard={page !== 'cards'} onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
       </aside>
 
       <div className="home-main">
@@ -551,10 +552,11 @@ export function HomeScreen({
         </header>
         {libraryFirst && pageBody}
 
-        {!pieceArtwork && <div className="home-open-now">
+        {!pieceArtwork && <section className="home-open-now" aria-labelledby="home-working-title">
+          {page === 'cards' && workingTitle}
           <LitPiece className="home-open-now-piece"/>
           <div className="home-open-now-info" data-testid="projects-current">
-            <h3 className="home-working-title">Open in Studio</h3>
+            {page !== 'cards' && workingTitle}
             <div className="home-open-now-name">
               <strong>{projectName || 'Untitled'}</strong>
               {projectHasUnsavedChanges && (
@@ -575,7 +577,7 @@ export function HomeScreen({
             </span>
           </div>
           <div className="home-open-now-actions">
-            {onSave && <button type="button" className={page === 'cards' ? 'btn' : 'btn primary'} onClick={() => void onSave()}>Save project</button>}
+            {onSave && <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>}
           </div>
           <section className="home-file" aria-labelledby="projects-file-heading">
             <h3 id="projects-file-heading" className={page === 'files' ? 'home-file-title' : 'sr-only'}>Project file</h3>
@@ -585,7 +587,7 @@ export function HomeScreen({
                 Save to {fileEntry.fileName}
               </button>
             )}
-            <button type="button" className="btn" onClick={() => void onSaveCopyToComputer()}>
+            <button type="button" className="btn btn-ghost" onClick={() => void onSaveCopyToComputer()}>
               {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
             </button>
             {page === 'files' && !fileSupport && (
@@ -593,7 +595,7 @@ export function HomeScreen({
             )}
           </section>
           {(page === 'device' || page === 'recent') && recovery}
-        </div>}
+        </section>}
 
         {!libraryFirst && pageBody}
       </div>

@@ -1,5 +1,6 @@
 import { isCardTransportConnected } from '../../lib/cardLink.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { openCardFlow } from '../../lib/cardFlowEntry.js';
 import { stopCardLights } from '../../lib/cardLiveControl.js';
 import { recoverCardLightsVerified } from '../../lib/cardRecoverLights.js';
 import { cardConnectionOptionsFor } from '../../lib/cardConnection.js';
@@ -29,6 +30,7 @@ function canRestoreFocus(element) {
 export function CardSetupOverlay({
   cardHost = '',
   cardLink = null,
+  connectionCenterOpen = false,
   discoveryHash = '',
   takeOpener,
   onDismiss,
@@ -48,6 +50,9 @@ export function CardSetupOverlay({
   const replacementTarget = replacementPin !== null ? pin : null;
   const preferredPin = installerSetup && replacementPin === null ? pin : null;
   const dialogRef = useRef(null);
+  // Pairing changes the discovery panel's card key. Keep keyboard ownership
+  // across that remount, clearing it when focus moves to any dialog control.
+  const focusedHeadingRef = useRef(null);
   const entryHash = useRef(discoveryHash);
   const restoreButtonRef = useRef(null);
   const [lifecycle, setLifecycle] = useState(SAFE_LIFECYCLE);
@@ -55,7 +60,7 @@ export function CardSetupOverlay({
   const [releaseState, setReleaseState] = useState('idle');
   const [releaseFailure, setReleaseFailure] = useState('');
   const [lightAction, setLightAction] = useState({ status: 'idle', message: '' });
-  const disconnected = !isCardTransportConnected(cardLink) && (!cardLink?.state || cardLink.state === 'disconnected');
+  const connected = isCardTransportConnected(cardLink);
   const lightActionBusy = lightAction.status === 'stopping' || lightAction.status === 'recovering';
   const lightActionDisabled = !cardHost || lightActionBusy || releaseState === 'releasing';
   const protectedWork = lifecycle.busy
@@ -65,6 +70,9 @@ export function CardSetupOverlay({
     || lifecycle.probeActive
     || lifecycle.auditionActive
     || lightActionBusy;
+  // Keep this step mounted while the connection panel owns focus. Never
+  // obscure the safety controls during an active test or recording.
+  const choosingCard = connectionCenterOpen && !protectedWork && !minimized;
   const protectedWorkRef = useRef(protectedWork);
   protectedWorkRef.current = protectedWork;
 
@@ -122,11 +130,13 @@ export function CardSetupOverlay({
   }, [takeOpener]);
 
   useEffect(() => {
+    if (choosingCard) return;
     if (minimized) restoreButtonRef.current?.focus();
     else if (!dialogRef.current?.contains(document.activeElement)) focusLightCheck(dialogRef.current);
-  }, [minimized]);
+  }, [minimized, choosingCard]);
 
   useEffect(() => {
+    if (choosingCard) return;
     const onKeyDown = event => {
       const dialog = dialogRef.current;
       if (event.defaultPrevented || (minimized && !protectedWork && !dialog?.contains(document.activeElement))) return;
@@ -155,7 +165,7 @@ export function CardSetupOverlay({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [dismiss, minimized, protectedWork, restore]);
+  }, [dismiss, minimized, protectedWork, restore, choosingCard]);
 
   const stopLights = async () => {
     if (lightActionDisabled) return;
@@ -197,11 +207,15 @@ export function CardSetupOverlay({
 
   return (
     <div
+      style={choosingCard ? { display: 'none' } : undefined}
       className={`card-setup-backdrop${minimized ? ' is-minimized' : ''}${minimized && protectedWork ? ' is-protected' : ''}`}
       onPointerDown={event => { if (!minimized && event.target === event.currentTarget) dismiss(); }}
     >
       <section
         ref={dialogRef}
+        onFocus={event => {
+          focusedHeadingRef.current = event.target.matches('[data-light-check-heading]') ? event.target : null;
+        }}
         className={`card-setup-overlay${minimized ? ' is-minimized' : ''}`}
         role={minimized && !protectedWork ? 'region' : 'dialog'}
         aria-modal={minimized && !protectedWork ? undefined : 'true'}
@@ -267,6 +281,7 @@ export function CardSetupOverlay({
             key={cardLink?.card?.id || cardLink?.expectedCard?.id || ''}
             cardHost={cardHost}
             cardLink={cardLink}
+            focusedHeadingRef={focusedHeadingRef}
             installerSetup={installerSetup}
             preferredPin={preferredPin}
             replacementPin={replacementPin}
@@ -274,6 +289,7 @@ export function CardSetupOverlay({
             go={go}
             embedded
             minimized={minimized}
+            onConnect={protectedWork || releaseState === 'releasing' ? null : () => openCardFlow('connect')}
             onLifecycleChange={setLifecycle}
             onComplete={onComplete}
             onSaveToCard={onSaveToCard}
@@ -298,20 +314,20 @@ export function CardSetupOverlay({
               </button>
             )}
           </div>
-          <p>
-            {protectedWork
-              ? 'Keep the card connected.'
-              : disconnected ? 'No card connected.' : 'Your card stays connected when you close this.'}
-          </p>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            data-testid="card-setup-disconnect"
-            disabled={disconnected || protectedWork || releaseState === 'releasing'}
-            onClick={() => void disconnect()}
-          >
-            {releaseState === 'releasing' ? 'Disconnecting…' : 'Disconnect card'}
-          </button>
+          {(protectedWork || connected) && (
+            <p>{protectedWork ? 'Keep the card connected.' : 'Your card stays connected when you close this.'}</p>
+          )}
+          {(connected || protectedWork) && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="card-setup-disconnect"
+              disabled={protectedWork || releaseState === 'releasing'}
+              onClick={() => void disconnect()}
+            >
+              {releaseState === 'releasing' ? 'Disconnecting…' : 'Disconnect card'}
+            </button>
+          )}
           {lightAction.message && <p className="card-setup-light-status" role="status">{lightAction.message}</p>}
           {releaseFailure && <p className="card-setup-release-error" role="alert">{releaseFailure}</p>}
         </footer>

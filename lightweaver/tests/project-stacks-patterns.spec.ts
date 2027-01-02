@@ -157,7 +157,7 @@ test('opening a saved look on a phone keeps its preview and save action in view'
   await page.getByLabel('Preview target').selectOption('patch-default-inner-circle');
   await expect(piece).toHaveAttribute('data-preview-mode', 'strip');
   await expect(piece).toHaveAttribute('data-preview-patterns', 'ocean');
-  await page.getByRole('button', { name: 'On my piece' }).click();
+  await page.getByRole('button', { name: 'Piece layout' }).click();
   await expect(piece).toHaveAttribute('data-preview-mode', 'piece');
 });
 

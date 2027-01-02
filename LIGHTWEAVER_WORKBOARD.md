@@ -7,6 +7,16 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Studio next actions · 1 Jan 2027
+
+Done locally on codex/studio-edit-20 from 2c719dd6. Twenty approved changes
+across Live show, Patterns, Projects, hardware settings and strip discovery.
+Impeccable scan and Blood Browser review at 1280, 390 and 320 px. Visual
+feedback in Studio-29/Studio-before-and-now.html. Checkpoint passed 7,921
+unit tests and build. After final focus and spacing corrections, 15 focused
+checks, build and 27 isolated browser checks passed. Simulated card only.
+No live sign-in, hardware check or deployment.
+
 ## Sprint · Studio wording and grouping · 1 Jan 2027
 
 Done locally on codex/studio-edit-20 from Studio 3574. Twenty refinements

@@ -170,7 +170,7 @@ test('Live keeps Studio preview and the card destination separate on narrow phon
   const preview = page.locator('.sh-preview-label');
   const destination = page.getByTestId('show-destination');
   await expect(preview).toBeVisible();
-  await expect(destination).toContainText('Connect a card to play');
+  await expect(destination).toContainText('No card connected');
   for (const width of [390, 320]) {
     await page.setViewportSize({width,height:844});
     await expect.poll(async () => {
@@ -197,7 +197,7 @@ test('Wiring distinguishes channel order from correction and the supply from the
 test('Live names the geometry without implying the card is connected', async ({page}) => {
   await page.goto('/#screen=show');
   await expect(page.getByTestId('show-template-connected')).toHaveText('Project layout');
-  await expect(page.getByTestId('show-destination')).toContainText('Connect a card to play');
+  await expect(page.getByTestId('show-destination')).toContainText('No card connected');
 });
 
 test('Cards offers local discovery separately from saved devices', async ({page}) => {
@@ -223,4 +223,71 @@ test('An untouched draft shows its name once without a duplicate lifecycle label
   await expect(draft).toContainText('Untitled Project');
   await expect(draft).not.toContainText('New project');
   await expect(draft).toContainText(/unsaved|not saved/i);
+});
+
+test('Offline live show offers a local demo and a separate connection step', async ({ page }) => {
+  await page.setViewportSize({width:320,height:700});
+  await page.goto('/#screen=show');
+  await expect(page.getByTestId('show-try-demo')).toBeInViewport({ratio:1});
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await expect(page.getByTestId('show-output-action')).toBeInViewport({ratio:1});
+  await expect(page.getByText(/Keep this Studio tab visible/i)).toHaveCount(0);
+  await page.getByTestId('show-output-action').click();
+  await expect(page.locator('#card-connection-center')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#card-connection-center')).toBeHidden();
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await page.getByTestId('show-source-demo').click();
+  await expect(page.getByTestId('show-demo-ember')).toBeVisible();
+  const demo = page.getByTestId('show-try-demo');
+  await demo.click();
+  await expect(demo).toHaveText('Stop music');
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await demo.click();
+  await expect(demo).toHaveText('Try built-in music');
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await fits(page);
+});
+
+test('Offline discovery makes connection actionable without hiding Stop lights', async ({ page }) => {
+  await page.setViewportSize({width:320,height:700});
+  await page.goto('/#screen=discovery');
+  const dialog = page.getByRole('dialog', {name:'Find my strips'});
+  await expect(dialog.getByRole('button',{name:'Connect a card',exact:true})).toBeInViewport();
+  await expect(dialog.getByRole('button',{name:'Disconnect card',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Stop lights'})).toBeVisible();
+  await dialog.getByTestId('discovery-connect').click();
+  await expect(page.locator('#card-connection-center')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#card-connection-center')).toBeHidden();
+  await expect(dialog.getByTestId('discovery-connect')).toBeVisible();
+  await fits(page);
+});
+
+test('Offline patterns identify the selected swatch and expose the last filter on a phone', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/#screen=pattern');
+  await expect(page.locator('.pm-piece-toggle')).toHaveText('Piece layout');
+  await expect(page.locator('.pm-preview-controls')).toContainText('Studio preview');
+  await expect(page.locator('.pmcard-check').first()).toBeVisible();
+  const filters = page.getByRole('group', {name:'Pattern categories'});
+  const next = filters.getByRole('button', { name:'More pattern categories' });
+  await expect(next).toBeVisible();
+  const boxes = await Promise.all([filters.getByRole('button', {name:'Previous pattern categories'}),
+    filters.locator('.chips'), next].map(el => el.boundingBox()));
+  const [prev, list, more] = boxes;
+  expect(prev!.x + prev!.width).toBeLessThanOrEqual(list!.x + 1);
+  expect(list!.x + list!.width).toBeLessThanOrEqual(more!.x + 1);
+  expect(Math.abs(prev!.y - more!.y)).toBeLessThan(2);
+  await next.click();
+  await expect(page.getByRole('group', {name:'Pattern categories'}).getByRole('button',{name:'Shape',exact:true})).toBeInViewport();
+  await fits(page);
+});
+
+test('Offline cards explain disconnection just once', async ({ page }) => {
+  await page.goto('/#screen=card&home=cards');
+  await expect(page.getByTestId('home-connected-card')).toContainText('No card connected');
+  await expect(page.locator('.home-open-now-actions .btn.primary')).toHaveText('Save project');
+  await expect(page.getByText(/^No card connected\.?$/)).toHaveCount(1);
 });

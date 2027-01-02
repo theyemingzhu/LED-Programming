@@ -299,6 +299,8 @@ export function StripDiscoveryPanel({
   go = null,
   embedded = false,
   minimized = false,
+  focusedHeadingRef,
+  onConnect = null,
   onLifecycleChange = null,
   onComplete = null,
   onSaveToCard = null,
@@ -1821,15 +1823,14 @@ export function StripDiscoveryPanel({
   const phase = session?.phase || 'idle';
   const pinQuestionRef = useRef(null);
   const panelRef = useRef(null);
-  const focusedHeadingRef = useRef(null);
   const replacementReturnPin = useRef(null);
   const pinoutBackRef = useRef(null);
   const pinoutButtonRef = useRef(null);
 
   useLayoutEffect(() => {
-    const previous = focusedHeadingRef.current;
-    // Pairing can replace the focused watch heading with the configured
-    // chooser. Restore focus only if the heading disappeared under the user.
+    const previous = focusedHeadingRef?.current;
+    // Pairing may replace the whole panel or just its heading. If the
+    // chooser is not present yet, keep the ref until it renders.
     if (!minimized && previous && !previous.isConnected && document.activeElement === document.body) {
       panelRef.current?.querySelector('[data-light-check-heading]')?.focus();
     }
@@ -2152,10 +2153,7 @@ export function StripDiscoveryPanel({
   );
 
   return (
-    <div className={`${embedded ? '' : 'screen '}strip-discovery${embedded ? ' is-embedded' : ''}`} data-testid="strip-discovery" ref={panelRef}
-      onFocus={event => {
-        focusedHeadingRef.current = event.target.matches('[data-light-check-heading]') ? event.target : null;
-      }}>
+    <div className={`${embedded ? '' : 'screen '}strip-discovery${embedded ? ' is-embedded' : ''}`} data-testid="strip-discovery" ref={panelRef}>
       {installerSetup && <InstallerSetupProgress step="strips" />}
       {/* Whether Studio is actually driving the strip right now. Without this a
           strip receiving nothing looks exactly like a strip that ends where the
@@ -2297,7 +2295,16 @@ export function StripDiscoveryPanel({
                 </>
               )}
               {notices}
-              {!choosingSparePin && <div className="strip-discovery-actions">{fullPinoutButton}</div>}
+              {!choosingSparePin && (
+                <div className="strip-discovery-actions">
+                  {!testTarget && selectedPort === null && findMode === 'pick' && onConnect && (
+                    <button type="button" className="btn primary" data-testid="discovery-connect" onClick={onConnect}>
+                      Connect a card
+                    </button>
+                  )}
+                  {fullPinoutButton}
+                </div>
+              )}
               {selection.showPins && selectedPort === null && findMode !== 'quiet' && (
                 <>
                   {choosingSparePin

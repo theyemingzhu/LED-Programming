@@ -14,10 +14,10 @@ const LIGHTS_ICON = <svg viewBox="0 0 16 16" aria-hidden="true">{[0, 1, 2, 3, 4,
 
 // Keep the selection in the toolbar's accessible context even when its
 // visible title is already under the artwork. Strip mode has no caption.
-export function PreviewMeta({ target, selection, caption, shift }) {
+export function PreviewMeta({ target, selection, caption, shift, connected }) {
   const repeated = !shift && selection && selection === caption;
   return <div className="pm-preview-meta" data-testid="pattern-preview-meta" title={shift || [target, selection].filter(Boolean).join(' · ')}>
-    {repeated && <span className="pm-preview-label" aria-hidden="true">Preview</span>}
+    {repeated && <span className="pm-preview-label" aria-hidden="true">{connected ? 'Preview' : 'Studio preview'}</span>}
     <span className={repeated ? 'sr-only' : 't'}>{shift ? 'Shift colors' : 'Studio preview'}</span>
     <span className={repeated ? 'sr-only' : 'm'}>{shift || selection}</span>
   </div>;

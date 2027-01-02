@@ -24,6 +24,7 @@ import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { createTilePieceSelector, createTileYield } from '../lib/carvedTile.js';
+import { PatternCategories, SectionPatternName } from './PatternControls.jsx';
 import { PieceCaption, PreviewMeta, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
@@ -5232,14 +5233,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="pm-target">
                 <div className="card pm-pane pm-preview-pane" ref={previewPaneRef}>
                   <div className="pm-preview-controls" aria-label="Pattern preview controls">
-                    <PreviewMeta target={previewTargetName} selection={previewCaption} caption={pieceTitle} shift={shiftPicture ? shiftLabel : null}/>
+                    <PreviewMeta connected={connected} target={previewTargetName} selection={previewCaption} caption={pieceTitle} shift={shiftPicture ? shiftLabel : null}/>
                     <div className="pm-preview-nav" role="group" aria-label="Preview navigation">
                     <button
                       type="button"
                       className={`pm-piece-toggle${previewMode === 'piece' ? ' on' : ''}`}
                       aria-pressed={previewMode === 'piece'}
                       onClick={togglePatternPiecePreview}
-                    >On my piece</button>
+                    >{connected ? 'On my piece' : 'Piece layout'}</button>
                     <button
                       type="button"
                       className="pm-preview-step"
@@ -5402,7 +5403,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                    </>}
                    <span className="sr-only" id="pattern-section-order-help">Drag to reorder, or use the Up and Down keys. Display order only.</span>
                    <div className="pm-section-list" data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
-                     {(() => { const renderSectionEntry = (row, index, group = null) => {
+                     {(() => {
+                     const allRow = displayedSectionRows.find(row => row.id === ALL_SECTIONS_TARGET_ID);
+                     const renderSectionEntry = (row, index, group = null) => {
                        const target = sectionTargets.find(item => item.id === row.id);
                        const sidesMeta = showSides ? sectionMetaCopy({ target, symmetry: layoutSymmetry, strips, ledCount: row.pixelCount }) : null;
                        const rowLabel = showSides ? sectionLabelCopy({ target, symmetry: layoutSymmetry }) || row.label : row.label;
@@ -5444,7 +5447,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                          <span className="pm-section-identity"><strong title={rowLabel}>{labelPrefix && <span className="sr-only">{labelPrefix}</span>}{shortLabel}</strong><small data-testid={sidesMeta ? `section-meta-${row.id}` : undefined}>{sidesMeta || (row.id === ALL_SECTIONS_TARGET_ID ? `${row.pixelCount} LEDs` : `${row.routeLabel || 'Output not mapped'} · ${row.pixelCount} LEDs`)}</small></span>
                          <span className="pm-section-look">
                            {paletteFill && <span className="pm-section-palette" data-pattern-id={row.patternId} style={{ background: paletteFill }} title={`${row.lookLabel} palette`} aria-hidden="true" />}
-                           <span className="pm-section-pattern-name" data-testid={`section-pattern-${row.id}`}>{row.lookLabel || 'Choose pattern'}</span>
+                           <SectionPatternName row={row} all={allRow} />
                          </span>
                          {row.routeLabel && <span className="sr-only" data-testid={`section-gpio-${row.id}`}>{row.routeLabel}</span>}
                        </button>{canReorder && sectionCount > 1 && (
@@ -5471,7 +5474,6 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                        )}</div>;
                      };
                      const positions = new Map(displayedSectionRows.map((row, index) => [row.id, index]));
-                     const allRow = displayedSectionRows.find(row => row.id === ALL_SECTIONS_TARGET_ID);
                      return <>
                        {allRow && renderSectionEntry(allRow, positions.get(allRow.id))}
                        {sectionGroups.map(group => (
@@ -5652,11 +5654,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {!layersMode && newLookButton()}
                   </div>
-                  <div className="pt-tools">
-                    <div className="chips">
-                      {PATTERN_CATS.filter(c => c.id !== 'mix').map((c) => <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
-                    </div>
-                  </div>
+                  <PatternCategories categories={PATTERN_CATS.filter(c => c.id !== 'mix')} selected={cat} onSelect={setCat} />
                   </div>
                   {/* This refusal now floats (see the 'pattern-gate-notice'
                       effect above) instead of living in document flow here,
@@ -5666,6 +5664,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     onPick={id => updateArrangements(current => playOnRows(current, compId, targetRefs, id))}/>}
                   <div className={`pm-cards${tileShape === 'square' ? ' is-square' : ''}`}>
                      {filtered.slice(0, shownCount).map((p, index) => {
+                       const selectedTile = layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId;
                        const cardInPlaylist = inPlaylist(p);
                        const savedMix = p.mix ? findSavedLook(p.id) : null;
                        const mixPairs = Object.entries(savedMix?.sectionLooks || {}).map(([id, sectionLook]) => {
@@ -5686,10 +5685,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <div className="pmcard-wrap">
                       <button
                         type="button"
-                        className={"pmcard" + ((layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId) ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
+                        className={"pmcard" + (selectedTile ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
                         data-pattern-id={p.id}
                         data-testid={`pattern-tile-${p.id}`}
-                        aria-pressed={layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId}
+                        aria-pressed={selectedTile}
                         draggable={!p.mix && !editingColorJourney}
                         onDragStart={event => {
                           if (p.mix || editingColorJourney) return;
@@ -5702,6 +5701,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         onPointerLeave={() => tryTile('')}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
+                        {selectedTile && <svg className="pmcard-check" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8 6.5 11.5 13 5" /></svg>}
                         {/* Speed rides the LED window's top-right corner; the
                             playlist star takes the row slot it used to hold.
                             Speed is a property of the preview you are looking

@@ -661,7 +661,7 @@ test('preview toolbar is one compact desktop row and the redundant card panel is
   const previous = page.getByRole('button', { name: 'Previous LED target' });
   const target = page.getByLabel('Preview target');
   const next = page.getByRole('button', { name: 'Next LED target' });
-  const toggle = page.getByRole('button', { name: 'On my piece' });
+  const toggle = page.getByRole('button', { name: 'Piece layout' });
   const boxes = await Promise.all([
     controls.boundingBox(), metadata.boundingBox(), previous.boundingBox(), target.boundingBox(), next.boundingBox(), toggle.boundingBox(),
   ]);
@@ -691,7 +691,7 @@ test('phone preview toolbar uses no more than two compact rows', async ({ page }
     page.getByRole('button', { name: 'Previous LED target' }),
     page.getByLabel('Preview target'),
     page.getByRole('button', { name: 'Next LED target' }),
-    page.getByRole('button', { name: 'On my piece' }),
+    page.getByRole('button', { name: 'Piece layout' }),
   ];
   const boxes = await Promise.all(items.map(item => item.boundingBox()));
   expect(boxes.every(Boolean)).toBe(true);
@@ -735,12 +735,12 @@ test('preview dropdown and chevrons move through LED targets without wrapping', 
   expect(JSON.stringify(saved.layout.patchBoard)).toBe(savedBefore);
 });
 
-test('On my piece returns to the last strip and restores preview state per project', async ({ page, browser }) => {
+test('Piece layout returns to the last strip and restores preview state per project', async ({ page, browser }) => {
   const project = createPiecePreviewProject('piece-preview-restore');
   await gotoSavedProjectPatterns(page, project);
 
   const targetSelect = page.getByLabel('Preview target');
-  const toggle = page.getByRole('button', { name: 'On my piece' });
+  const toggle = page.getByRole('button', { name: 'Piece layout' });
   await targetSelect.selectOption('patch-default-inner-circle');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -751,10 +751,10 @@ test('On my piece returns to the last strip and restores preview state per proje
 
   await toggle.click();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'On my piece' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Piece layout' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Preview target')).toHaveValue('piece');
   await expect(page.getByTestId('section-target-all')).toHaveClass(/\bon\b/);
-  await page.getByRole('button', { name: 'On my piece' }).click();
+  await page.getByRole('button', { name: 'Piece layout' }).click();
   await expect(page.getByLabel('Preview target')).toHaveValue('patch-default-inner-circle');
   await expect(page.getByTestId('section-target-all')).toHaveClass(/\bon\b/);
 
@@ -772,7 +772,7 @@ test('On my piece returns to the last strip and restores preview state per proje
     }));
   }, { savedProject: anotherProject, previousProjectId: project.id });
   await otherPage.goto(new URL('/#screen=patterns', page.url()).toString(), { waitUntil: 'domcontentloaded' });
-  await expect(otherPage.getByRole('button', { name: 'On my piece' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(otherPage.getByRole('button', { name: 'Piece layout' })).toHaveAttribute('aria-pressed', 'true');
   await expect(otherPage.getByLabel('Preview target')).toHaveValue('piece');
   await otherContext.close();
 });
@@ -813,7 +813,7 @@ test('leaving whole-piece preview recalls the strip without changing the edit ta
 
   const innerTarget = page.getByTestId('section-target-patch-default-inner-circle');
   const allTarget = page.getByTestId('section-target-all');
-  const toggle = page.getByRole('button', { name: 'On my piece' });
+  const toggle = page.getByRole('button', { name: 'Piece layout' });
   const stage = page.getByTestId('pattern-piece-preview');
   await innerTarget.click();
   await allTarget.click();

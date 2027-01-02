@@ -39,7 +39,9 @@ test('The working copy, saved list and card task have independent headings and e
   const home = readFileSync(new URL('../home/HomeScreen.jsx', import.meta.url), 'utf8');
   assert.ok(home.includes('Open in Studio</h3>'));
   assert.ok(home.includes('Saved projects</h3>'));
-  assert.ok(home.includes("page === 'cards' ? 'btn' : 'btn primary'"));
+  assert.match(home, /className="btn primary"[^>]*.*>Save project<\/button>/);
+  assert.ok(home.includes('className="btn btn-ghost" onClick={() => void onSaveCopyToComputer()}'));
+  assert.ok(home.includes("showCard={page !== 'cards'}"));
   assert.ok(home.includes("page === 'device' || page === 'recent') && recovery"));
 });
 
@@ -60,6 +62,7 @@ test('Nearby actions belong to local status, with a separate saved collection', 
   const cards = readFileSync(new URL('../home/HomeCardsPage.jsx', import.meta.url), 'utf8');
   const [nearby, saved] = cards.split('data-testid="home-known-cards"');
   assert.ok(nearby.includes('Nearby cards'));
+  assert.match(nearby, /className="home-card-row">[\s\S]*className="home-card-actions">[\s\S]*<\/div>\s*<\/div>\s*<\/div>/);
   assert.ok(nearby.includes("signedIn ? 'Find cards on this Wi-Fi' : 'Sign in to find nearby cards'"));
   assert.ok(saved.includes('Saved cards') && !saved.includes('Sign in'));
   const welcome = readFileSync(new URL('../pieces/FrontDoor.jsx', import.meta.url), 'utf8');
@@ -86,4 +89,10 @@ test('Routing totals omit empty pins and remain independent of project size', as
   const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
   assert.ok(settings.includes('<b>{config.led.pixels}</b>'));
   assert.ok(settings.includes('className="set-routing-count"'));
+});
+
+test('Open project and destination share a label and value layout without transport jargon', () => {
+  const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
+  assert.ok(!settings.includes('local card write'));
+  assert.match(settings, /<dt>Open copy<\/dt><dd>\{projectCopySource\}<\/dd>\s*<dt>Destination<\/dt>/);
 });
