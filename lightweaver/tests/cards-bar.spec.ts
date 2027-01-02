@@ -2392,8 +2392,9 @@ for (const { ownerGridPair, mixed, timing } of pairCases) test('two independent 
       const fresh = byPath('/api/status').find(r => r.body.projectFingerprint === installed.projectFingerprint &&
         r.body.projectRevision === installed.projectRevision)!;
       for (const row of byPath('/api/zones')) if (row.seq > fresh.seq) expect(row.body.zones).toEqual(zones);
-      // Call the simulator's GET responder independently, outside the browser read evidence.
-      expect(card.handleBridge('zones', {})).toMatchObject({ ok: true, response: { blackout: false, zones } });
+      // The full timing profile delays this independent bridge read. Keep it separate from browser evidence.
+      const result = await card.handleBridge('zones', {});
+      expect(result).toMatchObject({ ok: true, response: { blackout: false, zones } });
     } else await expect.poll(() => byPath('/api/zones').map(row => row.body.zones)).toContainEqual(zones);
     const copy = JSON.parse(state.projectStore!.text);
     expect(copy).toMatchObject({ projectId: piece.id, contentHash: state.projectStore!.head, project: { backup: { kind: 'layout-only' } } });
