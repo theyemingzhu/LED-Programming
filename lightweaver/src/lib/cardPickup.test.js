@@ -5,7 +5,8 @@ import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } fr
 import * as picker from './cardPickup.js';
 import { departingTabPickup, verifiedTabRecovery } from './cardTabRecovery.js';
 import { guardSwitchedEditor } from './installedLook.js';
-import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
+import { createProjectLifecycle, currentInstallation, hasUnsavedChanges, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
+import { readKeepOwed } from './keepOnPiece.js';
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
 import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from './cardProjectMemory.js';
 import * as storage from './projectStorage.js';
@@ -231,7 +232,8 @@ function setupPickup(t, fault = '') {
   const marker = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
   const projectLifecycleRef = { current: { ...projectLifecycle } };
   const deps = {
-    ...storage, ...picker, normalizeCardBinding, currentInstallation, lifecycleRecordFromState, ensureLibraryRecordFor, rememberCardProject,
+    ...storage, ...picker, normalizeCardBinding, currentInstallation, hasUnsavedChanges, readKeepOwed,
+    lifecycleRecordFromState, ensureLibraryRecordFor, rememberCardProject,
     LS_AUTOSAVE_KEY: primary, LS_AUTOSAVE_BACKUP_KEY: backup, autosaveEnabled: true, cardDraft: null,
     recoveryBaselineRef: { current: { primary: previous, backup: previous } }, onlineHandoffRef: {}, saveTimerRef: {},
     projectLifecycleRef, projectLifecycle, useCallback: fn => fn, useRef: current => ({ current }), useEffect: fn => { effect = fn; },
@@ -414,6 +416,74 @@ test('empty collections added at startup do not fork a partial, but a real count
   assert.equal((await snapshot.saveOutgoing(opened)).ok, true);
   assert.equal(storage.listProjectLibraryRecords().length, 2);
 });
+
+function unboundCopies(t) {
+  const snapshot = setupPickup(t);
+  const project = createDefaultProject();
+  project.id = snapshot.status.projectId;
+  project.origin = cardPartialOrigin(snapshot.status.cardId);
+  project.layout.starterPending = false;
+  for (const at of [10, 20, 30]) {
+    const copy = structuredClone(project);
+    copy.origin.at = at;
+    copy.layout.svgText = at === 10 ? '' : null;
+    if (at === 20) copy.cardBinding = { cardId: snapshot.status.cardId, projectRevision: 7, at };
+    storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(copy, { now: at }));
+  }
+  const records = storage.listProjectLibraryRecords();
+  const editor = structuredClone(records[0].project);
+  Object.assign(editor.layout, { stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [] });
+  return { snapshot, records, editor };
+}
+
+test('leaving the same unbound card layout repeatedly does not consume another library slot', async t => {
+  const { snapshot, records, editor } = unboundCopies(t);
+  for (const at of [40, 50]) {
+    editor.origin.at = at;
+    snapshot.mount(editor);
+    assert.equal(snapshot.fresh(editor), false);
+    assert.equal((await snapshot.saveOutgoing(editor)).ok, true);
+    assert.deepEqual(storage.listProjectLibraryRecords(), records);
+    assert.equal(storage.readActiveProjectLibraryRecordId(), '');
+  }
+});
+
+test('a full library can leave duplicate offline layouts but must still stop on an unsaved edit', async t => {
+  const { snapshot, records, editor } = unboundCopies(t);
+  for (let i = records.length; i < storage.PROJECT_LIBRARY_LIMIT; i++) {
+    storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(createDefaultProject()));
+  }
+  const before = storage.listProjectLibraryRecords();
+  snapshot.mount(editor);
+  assert.equal((await snapshot.saveOutgoing(editor)).ok, true);
+  const edited = { ...editor, name: 'New draft' };
+  snapshot.mount(edited);
+  assert.equal((await snapshot.saveOutgoing(edited, 1)).reason, 'library-full');
+  assert.deepEqual(storage.listProjectLibraryRecords(), before);
+});
+
+for (const variant of ['pending', 'revision', 'document', 'changed row', 'artwork']) {
+  test('an unbound duplicate still gets a guarded save with ' + variant, async t => {
+    const { snapshot, records, editor } = unboundCopies(t);
+    if (variant === 'pending') snapshot.copies.set('lw_keep_on_piece_v1', JSON.stringify([editor.id]));
+    if (variant === 'changed row') storage.saveProjectLibraryRecord(records[0], { now: 100 });
+    if (variant === 'artwork') {
+      editor.layout.svgText = '<svg/>';
+      for (const row of records) {
+        row.project.layout.svgText = editor.layout.svgText;
+        storage.saveProjectLibraryRecord(row);
+      }
+    }
+    const before = storage.listProjectLibraryRecords();
+    snapshot.mount(editor);
+    const outgoing = structuredClone(editor);
+    if (variant === 'document') outgoing.layout.stripDensities = { s1: 0.5 };
+    assert.equal((await snapshot.saveOutgoing(outgoing, variant === 'revision' ? 1 : 0)).ok, true);
+    const after = storage.listProjectLibraryRecords();
+    assert.equal(after.length, before.length + 1);
+    for (const old of before) assert.deepEqual(after.find(row => row.id === old.id), old);
+  });
+}
 
 test('repeated reads keep their original recovery timestamps, never reusing a changed record or ambiguous draft', async t => {
   const snapshot = setupPickup(t);
