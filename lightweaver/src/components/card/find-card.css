@@ -6,14 +6,12 @@
 .find-card-search .find-card-actions { flex-wrap: nowrap; }
 .find-card-search .find-card-actions .btn { min-width: 0; padding-inline: var(--space-3); white-space: normal; overflow-wrap: anywhere; }
 .find-card-search .find-card-actions .btn:first-child { flex: 1; }
-/* Leave room for the longer Stop and open options action even after
-   timeout. It wraps onto a third line inside the narrow setup step. */
-.find-card-search.is-reconnect { container-type: inline-size; grid-template-columns: minmax(0, 1fr); }
-.find-card-search.is-reconnect .find-card-actions { min-block-size: 2lh; }
+/* Either search label may wrap. Reserve their actual combined height
+   during reconnect, including before the first result and after timeout. */
+.find-card-search.is-reconnect { grid-template-columns: minmax(0, 1fr); }
+.find-card-search.is-reconnect .find-card-actions { grid-area: 1 / 1; }
 .find-card-search.is-reconnect .find-card-actions .btn + .btn { flex: 1.5; }
-@container (max-width: 21em) {
-  .find-card-search.is-reconnect .find-card-actions { min-block-size: 3lh; }
-}
+.find-card-search .find-card-size { visibility: hidden; line-height: normal; }
 .find-card-target { display: flex; align-items: center; gap: var(--space-3); color: var(--text-hi); }
 .find-card-target .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }
 .find-card .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }

@@ -551,6 +551,12 @@ for (const elsewhere of [false, true]) {
     const find = panel.getByTestId('setup-connect-card');
     const usb = panel.getByTestId('find-usb-card');
     if (!elsewhere) await page.clock.install();
+    // A wider fallback font made Stop wrap to four lines on the hosted runner.
+    // Check that wrap too, then use the ordinary font for every interaction.
+    const wrappedBox = async () => {
+      const font = await page.addStyleTag({ content: '.find-card-search.is-reconnect .find-card-actions .btn { font-family: monospace; }' });
+      try { return await usb.boundingBox(); } finally { await font.evaluate(el => el.remove()); }
+    };
     await find.press('Enter');
     await expect(usb).toBeVisible();
     await page.keyboard.press('Tab');
@@ -558,13 +564,16 @@ for (const elsewhere of [false, true]) {
     await page.keyboard.press('Tab');
     await expect(usb).toBeFocused();
     const start = (await usb.boundingBox())!;
+    const wrapped = !elsewhere && await wrappedBox();
     answer();
     await expect(panel.getByTestId('found-card')).toContainText(elsewhere ? 'Lotus' : 'Tree', { timeout: 20_000 });
     expect(await usb.boundingBox(), 'Another card answered first').toEqual(start);
+    if (!elsewhere) expect(await wrappedBox()).toEqual(wrapped);
     // The disconnected path keeps looking for its original card for up to four minutes.
     if (!elsewhere) await page.clock.fastForward(245_000);
     await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
     expect(await usb.boundingBox(), 'The original card did not answer').toEqual(start);
+    if (!elsewhere) expect(await wrappedBox()).toEqual(wrapped);
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
     await expect(usb).toHaveText('Waiting for a port…', { timeout: 2000 });

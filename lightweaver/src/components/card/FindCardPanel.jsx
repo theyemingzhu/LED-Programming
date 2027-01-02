@@ -24,11 +24,12 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
   const offerUsb = canUseUsb && !pairing && (busy || ended || find.connected || hasUsbCard);
   const usbLocked = find.usbBusy || find.usbWorking;
   const looking = busy && !(others && !find.listing);
+  const anotherLabel = 'Look for another card';
   const search = (
     <>
       <button type="button" ref={buttonRef} className={quiet || busy || cards.length ? 'btn' : 'btn primary'} data-testid="setup-connect-card"
         aria-disabled={looking || usbLocked || undefined} onClick={looking || usbLocked ? undefined : () => onLook({ pair, others })}>
-        {looking ? (pairing ? 'Connecting…' : 'Looking…') : others ? 'Look for another card' : ended ? 'Look again' : label}
+        {looking ? (pairing ? 'Connecting…' : 'Looking…') : others ? anotherLabel : ended ? 'Look again' : label}
       </button>
       {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
     </>
@@ -42,13 +43,20 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
   // Keep Find mounted before an explicit search makes USB available. Stop
   // returns focus to this same button before opening connection options.
   const searchFirst = canUseUsb && !pair;
+  const reconnect = offerUsb && !find.connected;
   return (
     <div className="find-card">
       {/* Keep both inputs ahead of arriving results. Options that appear
           after the last answer stay below Open so it cannot move either. */}
       {searchFirst && !working && (
-        <div className={offerUsb ? (find.connected ? 'find-card-search' : 'find-card-search is-reconnect') : undefined}>
+        <div className={offerUsb ? (reconnect ? 'find-card-search is-reconnect' : 'find-card-search') : undefined}>
           <div className="find-card-actions">{search}</div>
+          {reconnect && (
+            <div className="find-card-actions find-card-size" aria-hidden="true">
+              <span className="btn">{anotherLabel}</span>
+              <span className="btn">{stopLabel}</span>
+            </div>
+          )}
           {cable}
         </div>
       )}
