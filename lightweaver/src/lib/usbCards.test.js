@@ -129,6 +129,38 @@ test('automatic and manual pending opens give recovery advice and close only the
   }));
 });
 
+test('a cancelled USB chooser does not start a read or fall back to a remembered port', async () => {
+  const remembered = port();
+  const chosen = port();
+  const steps = [];
+  let resolveChoice, cancelChoice;
+  const options = {
+    serial: {
+      getPorts: async () => { steps.push('remembered'); return [remembered]; },
+      requestPort: () => new Promise((resolve, reject) => {
+        steps.push('chooser');
+        resolveChoice = resolve;
+        cancelChoice = reject;
+      }),
+    },
+    onSelected: () => steps.push('selected'),
+    free: async selected => { assert.equal(selected, chosen); steps.push('free'); return true; },
+    hello: async ({ port }) => { assert.equal(port, chosen); steps.push('hello'); return hello; },
+  };
+  const first = chooseUsbCard(options);
+  assert.deepEqual(steps, ['chooser']);
+  cancelChoice(new DOMException('No port', 'NotFoundError'));
+  const result = await first;
+  assert.equal(result.ok, false);
+  assert.deepEqual(steps, ['chooser']);
+  assert.match(result.message, /browser did not return a USB port/i);
+  const retry = chooseUsbCard(options);
+  assert.deepEqual(steps, ['chooser', 'chooser']);
+  resolveChoice(chosen);
+  assert.equal((await retry).ok, true);
+  assert.deepEqual(steps, ['chooser', 'chooser', 'selected', 'free', 'hello']);
+});
+
 test('an empty USB list says what to check; a silent card says what to do', async () => {
   const closed = { requestPort: async () => { throw Object.assign(new Error(), { name: 'NotFoundError' }); } };
   const none = await chooseUsbCard({ serial: closed });
