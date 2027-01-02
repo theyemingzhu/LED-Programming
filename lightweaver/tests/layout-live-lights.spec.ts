@@ -431,9 +431,14 @@ test('Wiring: Check colors lights each strip red, green and blue, and two answer
   await follows(page);
   const colors = page.getByTestId('wire-colors-check');
   expect(await status()).toMatchObject({ led: { colorOrder: 'GRB' } });
+  const row = page.getByTestId('wiring-panel').locator('[data-wire-row]').first();
+  await expect(row).toBeVisible();
+  const baseline = (await row.boundingBox())!;
   await colors.click();
   await expect(colors).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('wire-colors')).toContainText('red, then green, then blue');
+  expect(Math.abs((await row.boundingBox())!.y - baseline.y)).toBeLessThan(1);
+  expect((await page.getByTestId('wire-colors').boundingBox())!.y).toBeGreaterThanOrEqual(baseline.y + baseline.height - 1);
   const kinds = () => {
     const frame = (card.frames.at(-1) || []).map(String);
     return ['400000', '004000', '000040'].map(hex => frame.filter(value => value.toLowerCase() === hex).length);
@@ -456,6 +461,7 @@ test('Wiring: Check colors lights each strip red, green and blue, and two answer
   await page.getByTestId('wire-colors-yes').click();
   await expect(page.getByTestId('wire-colors')).toHaveCount(0);
   await follows(page);
+  expect(Math.abs((await row.boundingBox())!.y - baseline.y)).toBeLessThan(1);
   expect(orderWrites(card)).toHaveLength(1);
   expect(await status()).toMatchObject({ streaming: true });
 });
@@ -470,10 +476,12 @@ test('Wiring: when the card still holds earlier wiring, Test lights still lights
   await expect(page.getByTestId('wiring-panel')).toBeVisible();
   // Matching wiring shows no warning.
   await expect(page.getByTestId('wiring-card-differs')).toHaveCount(0);
+  const rows = page.getByTestId('wiring-panel').locator('[data-wire-row]');
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.first().boundingBox();
 
   // The card is found holding a second data wire this project does not have.
-  // The test used to be held back here with its reason at the foot of the
-  // panel, which read as a dead button (2026-12-26, the tree).
+  // The explanation must stay visible without moving the strip being edited.
   const held = (await card.handleBridge('status', {})).response.outputs[0];
   card.state.explicitOutputs = [
     { id: 'out2', pin: held.pin === 17 ? 18 : 17, pixels: 12, segments: [{ id: 'run-extra', count: 12, direction: 'forward' }] },
@@ -494,9 +502,11 @@ test('Wiring: when the card still holds earlier wiring, Test lights still lights
   const line = page.getByTestId('wiring-card-differs');
   await expect(line).toContainText('is on the card but not in this project');
   await expect(page.getByTestId('wiring-card-save')).toBeVisible();
-  // It sits with the button, not at the foot of the panel.
-  const [button, words] = [await page.getByTestId('wire-check').boundingBox(), await line.boundingBox()];
-  expect(words!.y - (button!.y + button!.height)).toBeLessThan(60);
+  await page.screenshot({ path: test.info().outputPath('wiring-notice.jpg') });
+  expect(Math.abs((await rows.first().boundingBox())!.y - before!.y)).toBeLessThan(1);
+  const last = (await rows.last().boundingBox())!;
+  expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height - 1);
+  await expect(page.getByTestId('wiring-card-save')).toBeInViewport({ ratio: 0.95 });
 });
 
 // Responsiveness. These run on the Real-timing practice card, with its random

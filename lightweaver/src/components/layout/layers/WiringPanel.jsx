@@ -947,33 +947,46 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                 onClick={toggleColors}>
           <i className="is-r" aria-hidden="true"/><i className="is-g" aria-hidden="true"/><i className="is-b" aria-hidden="true"/><span>Check colors</span>
         </button>
-        {!colorCheck && <span className="lyr-wire-markers">
+        <span className="lyr-wire-markers">
           <span className="lyr-wire-scope" data-testid="wire-test-scope" title={`Test lights shows ${scopeLabel}. Select a GPIO or a strip to narrow it.`}>{scopeLabel}</span>
-          <span className="lyr-wire-legend" title="Blue is the first LED of a strip, red is the last.">
+          <span className="lyr-wire-legend" aria-hidden={colorCheck || undefined} title="Blue is the first LED of a strip, red is the last.">
             <i className="is-first" aria-hidden="true"/>blue first<i className="is-last" aria-hidden="true"/>red last
           </span>
-        </span>}
+        </span>
       </div>
-      {colorCheck && (
-        <WireColorCheck key={JSON.stringify([cardId, projectId, wholePiece, scopeLabel, scopeIds])}
-                        cardId={cardId} projectId={projectId} wholePiece={wholePiece} scopeLabel={scopeLabel}
-                        testSession={live?.testSession}
-                        connected={card.connected && !wiringGuard.noSharedPin} sending={colorsShown && liveSending}
-                        setController={setStandaloneController} onDone={() => setTestLights(false)}/>
-      )}
-
-      {(() => {
-        const testActive = Boolean(guide) || Boolean(pinTest) || testLights;
-        const fromCheck = testActive || refusal?.from === 'check';
-        // Following itself is said once, in the top bar. This line is about the test just asked for.
-        const lightsState = lightsStateOf({ wanted: liveWanted, live, reason: liveReason || (refusal?.from === 'check' ? refusal.text : '') });
-        return fromCheck && <LightsStateLine testId="wire-check-lights-state" state={lightsState}/>;
-      })()}
-
-      {/* Right under the button that asked for the lights, never at the foot of the panel. */}
-      {!trial && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
-
       <div className="lyr-scroll">
+        {groups.map(pinGroup)}
+        {emptyPins.map(emptyGroup)}
+        {unplaced.length > 0 && (
+          <div className="lyr-wire-group" role="group" aria-label="Strips not on a pin">
+            <div className="lyr-row lyr-wire-head" data-testid="wire-nopin">
+              <span className="lyr-eye" aria-hidden="true"/>
+              <span className="lyr-tab is-mix" aria-hidden="true">-</span>
+              <span className="lyr-name lyr-layer-name">Not on a pin</span>
+            </div>
+            {unplaced.map((strip, index) => stripRow(strip, index + 1))}
+          </div>
+        )}
+      </div>
+
+      {/* Keep feedback outside the row scroller so test results never displace a strip. */}
+      <div className="lyr-wire-feedback">
+        {(() => {
+          const testActive = Boolean(guide) || Boolean(pinTest) || testLights;
+          const fromCheck = testActive || refusal?.from === 'check';
+          // Following itself is said once, in the top bar. This line is about the test just asked for.
+          const lightsState = lightsStateOf({ wanted: liveWanted, live, reason: liveReason || (refusal?.from === 'check' ? refusal.text : '') });
+          return fromCheck && <LightsStateLine testId="wire-check-lights-state" state={lightsState}/>;
+        })()}
+        {!trial && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
+        {colorCheck && (
+          <WireColorCheck key={JSON.stringify([cardId, projectId, wholePiece, scopeLabel, scopeIds])}
+                          cardId={cardId} projectId={projectId} wholePiece={wholePiece} scopeLabel={scopeLabel}
+                          testSession={live?.testSession}
+                          connected={card.connected && !wiringGuard.noSharedPin} sending={colorsShown && liveSending}
+                          setController={setStandaloneController} onDone={() => setTestLights(false)}/>
+        )}
+        {message && <p className="lyr-foot-error" role="alert">{message}</p>}
         {actions.legacyGpioPending?.() && (
           <div className="lyr-row lyr-wire-notice" role="alert" data-testid="wire-legacy-confirm">
             <span className="lyr-name">Check that these pins match your card.</span>
@@ -1033,21 +1046,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                     }}>Trace artwork</button>
           </div>
         )}
-        {groups.map(pinGroup)}
-        {emptyPins.map(emptyGroup)}
-        {unplaced.length > 0 && (
-          <div className="lyr-wire-group" role="group" aria-label="Strips not on a pin">
-            <div className="lyr-row lyr-wire-head" data-testid="wire-nopin">
-              <span className="lyr-eye" aria-hidden="true"/>
-              <span className="lyr-tab is-mix" aria-hidden="true">-</span>
-              <span className="lyr-name lyr-layer-name">Not on a pin</span>
-            </div>
-            {unplaced.map((strip, index) => stripRow(strip, index + 1))}
-          </div>
-        )}
       </div>
-
-      {message && <p className="lyr-foot-error" role="alert">{message}</p>}
 
       {/* Same foot height as Layers, so switching Wiring and Arrange moves nothing. */}
       <div className="lyr-foot lyr-foot-arrange">
