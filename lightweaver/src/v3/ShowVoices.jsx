@@ -17,6 +17,7 @@
    `touch-action: none` on the row is what stops the page scrolling under the
    drag. A plain click still commits, so keyboard and assistive tech keep
    working; committing the same value twice is a no-op. */
+import { InspectorChevron } from './InspectorSection.jsx';
 import React, { useCallback, useRef } from 'react';
 import { voiceSentenceTokens, groundSentenceTokens } from '../lib/showVoiceSentence.js';
 import { BAND_CHOICES, CHARACTER_CHOICES, bandLabel } from '../lib/showEnsembleBench.js';
@@ -196,7 +197,7 @@ function VoiceCard({ voice, levels, expanded, soloed, dimmed, onExpand, onSolo, 
           style={{ flex: 1, minWidth: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2, cursor: 'pointer' }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{voice.name}</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><InspectorChevron />{voice.name}</span>
             {voice.fold > 1 && (
               <span className="mono" style={{ fontSize: 'var(--text-micro)', padding: '1px 5px', borderRadius: 99, border: '1px solid var(--border-soft)', color: 'var(--text-faint)' }}>×{voice.fold}</span>
             )}
@@ -294,7 +295,7 @@ function GroundCard({ ground, expanded, dimmed, onExpand, onGround }) {
         aria-expanded={expanded}
         style={{ width: '100%', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2, cursor: 'pointer' }}
       >
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)' }}>Ground</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)' }}><InspectorChevron />Ground</span>
         <span style={{ fontSize: 11.5, lineHeight: 1.45, color: 'var(--text-lo)' }}>{summary}</span>
       </button>
       {expanded && (

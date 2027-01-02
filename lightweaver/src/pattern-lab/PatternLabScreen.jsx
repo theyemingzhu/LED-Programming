@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import { IconSavedWork } from '../components/card/CardIcons.jsx';
 import { BackChevron } from '../components/ui/BackChevron.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -2497,7 +2498,7 @@ export default function PatternLabScreen({
                 data-preview-time={previewTime}
                 data-source-recipe-snapshot={JSON.stringify(sourceRecipe)}
               >
-                <summary>Card compatibility &amp; diagnostics</summary>
+                <summary><InspectorChevron />Card compatibility &amp; diagnostics</summary>
                 <div className="plab-runtime-tools-body">
                   <ul className="plab-compatibility-outcomes" aria-label="Card compatibility outcomes">
                     {COMPATIBILITY_OUTCOMES.map(([classification, label]) => (

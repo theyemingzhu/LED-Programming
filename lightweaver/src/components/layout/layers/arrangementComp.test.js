@@ -21,7 +21,7 @@ function render({ groupings: arrangements, activeId }) {
     arrangements, arrangementCount: arrangements.length,
     shownIndexes: arrangements.map((_, i) => i), mode: 'arrange', hiddenN: 0, hideUses: false, useCounts: new Map(),
     tabsRef: null, renaming: null, menu: null, inPlaylist: false, compsUsingSwatch: new Set(), Icon: {},
-    newComp: assert.fail, toggleComp: assert.fail, layerTint: () => '', liftHandlers: () => ({}),
+    newComp: assert.fail, duplicateArrangement: assert.fail, toggleComp: assert.fail, layerTint: () => '', liftHandlers: () => ({}),
   };
   const Row = Function(...Object.keys(deps), code + '\nreturn Row;')(...Object.values(deps));
   const html = renderToStaticMarkup(React.createElement(Row));
@@ -29,13 +29,13 @@ function render({ groupings: arrangements, activeId }) {
   return {
     tabs: [...html.matchAll(/class="arr-tab-name">([^<]+)</g)].map(match => match[1]),
     foot: html.match(/class="lyr-foot-count[^"]*" title="([^"]+)">([^<]+)</)?.slice(1),
-    hint: html.includes('data-testid="comps-empty"'),
+    hint: html.includes('data-testid="comps-empty-new"') && html.includes('New arrangement'),
   };
 }
 
 test('one arrangement names its selected comp and invites a second only while it has one', () => {
   const original = { activeId: 'pins', groupings: [{ id: 'pins', name: 'By GPIO', layers: [] }] };
-  const first = { tabs: ['By GPIO'], foot: ['By GPIO', 'By GPIO'], hint: true };
+  const first = { tabs: ['By GPIO'], foot: undefined, hint: true };
   assert.deepEqual(render(original), first);
   const made = keepComp(original, 'pins');
   const named = renameColumn(made.state, 'pins', made.columnId, 'TEST');
@@ -44,5 +44,5 @@ test('one arrangement names its selected comp and invites a second only while it
   assert.deepEqual(render(removeColumn(named, 'pins', made.columnId)), first);
   const second = { id: 'edges', name: 'Edges', layers: [] };
   assert.deepEqual(render({ activeId: second.id, groupings: [...named.groupings, second] }),
-    { tabs: ['By GPIO', 'Edges'], foot: ['Edges', 'Edges'], hint: false });
+    { tabs: ['By GPIO', 'Edges'], foot: undefined, hint: false });
 });

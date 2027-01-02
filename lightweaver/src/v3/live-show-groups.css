@@ -188,10 +188,6 @@
   .sh .sh-engine-switch button { min-height: var(--lw-tap); }
 }
 
-.sh .sh-source-options svg {
-  margin-inline-start: var(--space-2);
-  vertical-align: middle;
-}
 .sh .sh-strip-note {
   flex-basis: 100%;
   margin: 0;

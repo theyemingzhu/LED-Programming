@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import { RecordedSequenceChoice } from '../components/RecordedSequenceChoice.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { download } from '../lib/export.js';
@@ -278,7 +279,7 @@ export default function PatternLabExport({
 
       {changes.length > 0 && (
         <details className="plab-advanced">
-          <summary>{changesResolveCompatibility ? 'Proposed card-safe changes' : 'Optional cleanup changes'}</summary>
+          <summary><InspectorChevron />{changesResolveCompatibility ? 'Proposed card-safe changes' : 'Optional cleanup changes'}</summary>
           <ul>{changes.map((change, index) => <li key={`${change.action}-${index}`}>{change.label}</li>)}</ul>
           <p>
             {changesResolveCompatibility

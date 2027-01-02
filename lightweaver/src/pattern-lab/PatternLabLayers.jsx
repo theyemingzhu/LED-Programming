@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import { useEffect, useState } from 'react';
 import { PATTERN_LAB_BLEND_MODES } from '../lib/patternLabCompositor.js';
 import { PATTERN_LAB_MAX_LAYERS } from '../lib/patternLabRecipe.js';
@@ -40,7 +41,7 @@ export default function PatternLabLayers({ recipe, patterns, areas, scoped = fal
     <section className="plab-layers" aria-label="Pattern layers" data-testid="pattern-lab-layers">
       <div className="plab-layers-heading">
         <button type="button" className="plab-layers-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-          <span>Layers</span><small>Base + {layers.length} of {PATTERN_LAB_MAX_LAYERS}</small><span aria-hidden="true">{open ? '−' : '+'}</span>
+          <InspectorChevron /><span>Layers</span><small>Base + {layers.length} of {PATTERN_LAB_MAX_LAYERS}</small>
         </button>
         <button type="button" className="btn" disabled={!recipe || layers.length >= PATTERN_LAB_MAX_LAYERS} onClick={add}>{scoped ? 'Edit whole look to add layer' : 'Add layer'}</button>
       </div>
@@ -56,7 +57,7 @@ export default function PatternLabLayers({ recipe, patterns, areas, scoped = fal
           return <div key={layer.id} className="plab-layer-entry" data-invalid={issue ? 'true' : undefined}>
             <div className="plab-layer-row">
               <button type="button" className="plab-layer-select" aria-expanded={selectedId === layer.id} aria-label={`Edit ${layer.name || 'layer'}`} onClick={() => setSelectedId(selectedId === layer.id ? null : layer.id)}>
-                <strong>{index + 1}. {layer.name || 'Layer'}</strong><span>{targetName}</span>
+                <strong><InspectorChevron />{index + 1}. {layer.name || 'Layer'}</strong><span>{targetName}</span>
               </button>
               <label className="plab-layer-enabled"><input type="checkbox" checked={layer.enabled !== false} onChange={event => onChange(layer.id, { enabled: event.target.checked })} /><span>On</span></label>
             </div>

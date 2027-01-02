@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import { useRef } from 'react';
 import { normalizeColorJourney } from '../lib/colorJourney.js';
 
@@ -290,7 +291,7 @@ export default function ColorJourneyComposer({
       )}
 
       <details className="plab-journey-details">
-        <summary>Journey timing</summary>
+        <summary><InspectorChevron />Journey timing</summary>
         <div>
           <label className="plab-journey-policy">Interpolation
             <select aria-label="Interpolation" value={journey.easing} onChange={event => updateJourney({ ...journey, easing: event.target.value })}>

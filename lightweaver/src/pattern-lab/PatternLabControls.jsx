@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import {
   PATTERN_LAB_GENERATOR_CONTROLS,
   PATTERN_LAB_GENERATOR_IDS,
@@ -141,7 +142,7 @@ export default function PatternLabControls({
             aria-expanded={activeWorkflowStep === 0}
             onClick={() => onOpenStep?.(0)}
           />
-          <h2 id="plab-source-heading">Choose</h2>
+          <InspectorChevron /><h2 id="plab-source-heading">Choose</h2>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-choose">{chooseSummary}</span>
         </div>
         <div className="plab-compact-step-body plab-source-field">
@@ -178,7 +179,7 @@ export default function PatternLabControls({
             aria-expanded={activeWorkflowStep === 1}
             onClick={() => onOpenStep?.(1)}
           />
-          <h2 id="plab-sculpt-heading" tabIndex="-1">Edit</h2>
+          <InspectorChevron /><h2 id="plab-sculpt-heading" tabIndex="-1">Edit</h2>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-sculpt">{sculptSummary}</span>
         </div>
         <div className="plab-compact-step-body">
@@ -226,6 +227,7 @@ export default function PatternLabControls({
                   <span className="plab-macro-label"><strong>{label}</strong><output aria-label={`${label} value`}>{valueText}</output></span>
                   <input
                     aria-label={label}
+                    aria-description={hint}
                     aria-valuetext={valueText}
                     type="range"
                     min={minimum}
@@ -238,7 +240,7 @@ export default function PatternLabControls({
                       else onMacroChange(key, nextValue);
                     }}
                   />
-                  <small>{hint}</small>
+                  {group !== 'playback' && <small>{hint}</small>}
                 </label>
               );
             })}

@@ -78,6 +78,7 @@
   align-self: center;
   width: var(--space-2);
   height: var(--space-1);
+  order: -2;
   margin-inline: var(--space-1);
   color: var(--text-lo);
   background: radial-gradient(circle at center, currentColor 0.6px, transparent 1px) 0 0 / 3px 3px repeat;
@@ -90,12 +91,15 @@
 .dock-panel[data-dragging] .pnl-bar, body.is-dock-dragging, body.is-dock-dragging * { cursor: grabbing !important; }
 .dock-panel .pnl-title { font-weight: 500; color: var(--text-hi); }
 .dock-panel .pnl-sub { color: var(--text-hi); }
-/* Fold and menu: small, quiet and at the far right, fold first. Neither has a ground until hover. */
-.dock-panel .pnl-bar .pnl-fold { order: 8; margin-left: auto; width: var(--space-4); height: var(--space-4); min-width: 0; min-height: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
+/* Keep the disclosure before its label and panel actions at the opposite edge. */
+.dock-panel .pnl-bar .pnl-fold { order: -1; margin-inline-start: 0; width: calc(5 * var(--space-1)); height: calc(5 * var(--space-1)); min-width: 0; min-height: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
 .dock-panel .pnl-bar .pnl-fold:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
-.dock-panel .pnl-bar .pnl-fold svg { width: calc(var(--space-1) * 2.25); height: calc(var(--space-1) * 2.25); stroke-width: 1.8; }
+.dock-panel .pnl-bar .pnl-fold svg { width: var(--space-3); height: var(--space-3); stroke-width: 1.8; }
+.dock-panel .pnl-bar .pnl-fold[aria-expanded="false"] svg { transform: none; }
 .dock-panel[data-floating] .pnl-bar { box-shadow: inset 0 2px 0 var(--accent-hi); }
 
+.dock-panel .pnl-bar > .dock-shrink-btn,
+.dock-panel .pnl-bar:not(:has(.dock-shrink-btn)) > .dock-menu-btn { margin-inline-start: auto; }
 .dock-menu-btn { order: 9; display: inline-grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); margin-left: var(--space-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); cursor: pointer; }
 .dock-menu-btn svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .dock-menu-btn:hover, .dock-menu-btn[aria-expanded="true"] { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }

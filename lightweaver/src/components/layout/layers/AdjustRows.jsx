@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { selectedScope } from './arrangeLabels.js';
 import { findLayer, layerCanFlow, layerRef, parseRef, stripIdsIn, updateSwatch } from '../../../lib/groupings.js';
 import { adjustOwnLook, adjustRows, parentLayerId, readAdjust, shortSwatchName, uncoverRows } from '../../../lib/adjust.js';
 import { isBuiltPatternId } from '../../../lib/builtPattern.js';
@@ -119,9 +120,9 @@ export function AdjustRows({
         </div>
         {!focused && (
           <div className="adj-scope" role="group" aria-label="What a change applies to">
-            <button type="button" aria-pressed={scope === 'only'} data-testid="adjust-only" onClick={() => setEvery(false)}>{refs.length > 1 ? `Only these ${refs.length}` : 'Only here'}</button>
+            <button type="button" aria-pressed={scope === 'only'} data-testid="adjust-only" onClick={() => setEvery(false)}>{selectedScope(refs)}</button>
             <button type="button" aria-pressed={scope === 'every'} data-testid="adjust-every" disabled={!read.elsewhere}
-                    title={read.elsewhere ? 'Change it everywhere it plays' : 'It plays nowhere else'} onClick={() => setEvery(true)}>{names.length > 1 ? 'Everywhere' : `Every ${label}`}</button>
+                    title={read.elsewhere ? `Change ${label} everywhere it plays` : 'This pattern only plays on the selection'} onClick={() => setEvery(true)}>{names.length > 1 ? 'All using these' : `All using ${label}`}</button>
           </div>
         )}
       </div>
@@ -129,8 +130,8 @@ export function AdjustRows({
       <LookSlider prefix="adj" label="Speed" testId="adjust-speed" value={lookSpeedToSliderValue(first.speed)} min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1}
                   shown={mixedSpeed ? 'Mixed' : !many && pace?.short ? pace.short : `${first.speed.toFixed(2)}×`} onChange={position => edit({ speed: sliderValueToLookSpeed(position) }, 'speed')}/>
       {slowDown && (
-        <p className="adj-note"><span>Busy on a wall.</span>
-          <button type="button" className="adj-word" data-testid="adjust-gallery-pace" onClick={() => edit({ speed: pace.gallerySpeed })}>Slow it down</button></p>
+        <p className="adj-note">
+          <button type="button" className="adj-word" data-testid="adjust-gallery-pace" onClick={() => edit({ speed: pace.gallerySpeed })}>Slow to gallery pace</button></p>
       )}
       <OpenRow kind="colors" label="Colors"
                tray={canColour && <ColorsTray entries={colourable.length ? colourable : entries} groupings={groupings} palette={own(colourable[0] || first)} resetKey={key} rework={rework} edit={edit}/>}>

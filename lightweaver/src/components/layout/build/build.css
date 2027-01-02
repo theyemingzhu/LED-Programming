@@ -1,5 +1,5 @@
 /* The Build tab: sheets of wood and the lights between them, front to back. */
-.bld { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg-panel); color: var(--text-md); font-size: var(--text-small); }
+.bld { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg-panel); color: var(--text-mid); font-size: var(--text-small); }
 .bld > * { flex: none; }
 .bld .bld-fold {
   display: flex;
@@ -11,7 +11,7 @@
   font: inherit;
   text-align: start;
 }
-.bld .bld-fold svg { order: 1; margin-inline-start: auto; }
+.bld .bld-fold svg { color: var(--text-mid); }
 .bld .bld-fold .pnl-title {
   flex: 0 1 auto;
   overflow: hidden;
@@ -45,10 +45,7 @@
 .bld-aim button:hover, .bld-kind button:hover:not(:disabled) { color: var(--text-hi); }
 .bld-aim button[aria-checked="true"], .bld-kind button[aria-checked="true"] { background: var(--accent-soft, color-mix(in oklch, var(--accent) 28%, transparent)); color: var(--text-hi); }
 .bld svg.bld-side { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 300 / 132; stroke: none; background: var(--wall-back); }
-.bld svg.bld-side text { stroke: none; fill: white; opacity: 0.55; font-size: var(--text-caption); }
-.bld-side-wall { fill: color-mix(in oklab, white 26%, var(--wall-back)); }
-.bld-side-wood rect { fill: color-mix(in oklab, var(--wall-wood) 78%, black); }
-.bld-side-light rect { fill: white; }
+.bld svg.bld-side text { stroke: none; fill: white; opacity: 0.9; font-size: var(--text-caption); }
 .bld-beam { fill: var(--live); opacity: 0.42; }
 .bld svg.bld-side [data-picked] rect { stroke: var(--live); stroke-width: 1.5; }
 [data-picked] .bld-beam { opacity: 0.8; }
@@ -60,3 +57,42 @@
 .bld-wall { align-self: stretch; justify-content: center; margin-inline: var(--space-3); gap: var(--space-2); }
 .bld-film { padding-inline: var(--space-2); border: 0; background: none; color: var(--accent-hi); font: inherit; font-size: var(--text-caption); cursor: pointer; }
 .bld-film:hover { text-decoration: underline; }
+
+.bld-material {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2);
+  line-height: var(--leading-body);
+}
+.bld-material .btn {
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-1);
+}
+.bld-material summary { cursor: pointer; color: var(--accent-hi); }
+.bld .bld-sight { fill: none; stroke: var(--on-plate); }
+.bld-side-key, .bld-side-key span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.bld-side-key {
+  padding: var(--space-2);
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  color: var(--text-mid);
+}
+.bld-side-key i {
+  display: block;
+  width: var(--space-2);
+  height: var(--space-3);
+  border: var(--hair) solid var(--border);
+}
+.bld-key-wall, .bld-side-wall { background: var(--text-lo); fill: var(--text-lo); }
+.bld-key-wood, .bld-side-wood rect { background: var(--wall-wood); fill: var(--wall-wood); }
+.bld-key-light, .bld-side-light rect { background: var(--on-plate); fill: var(--on-plate); }
+.bld-key-light { border-radius: var(--r-md); }

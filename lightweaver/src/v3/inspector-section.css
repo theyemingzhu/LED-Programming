@@ -51,7 +51,9 @@
 }
 .inspector-section .inspector-disclosure:hover { background: var(--bg-elev-2); }
 .inspector-section .inspector-disclosure[aria-disabled] { cursor: default; }
-.inspector-section .inspector-disclosure svg {
+.inspector-chevron {
+  pointer-events: none;
+  vertical-align: middle;
   flex: none;
   width: var(--space-3);
   height: var(--space-3);
@@ -59,7 +61,25 @@
   stroke: currentColor;
   stroke-width: 1.6;
 }
-.inspector-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+:is(button[aria-expanded="true"], details[open] > summary, .plab-compact-step[data-active="true"] > .plab-compact-step-heading) .inspector-chevron {
+  transform: rotate(90deg);
+}
+.plab-screen .plab-compact-step-heading > .inspector-chevron { pointer-events: none; }
+.sh .sh-insp .inspector-chevron,
+.plab-screen .plab-layer-select .inspector-chevron,
+.plab-controls summary .inspector-chevron { margin-inline-end: var(--space-1); }
+.sh .sh-insp .inspector-disclosure .inspector-chevron { margin-inline-end: 0; }
+.sh .sh-sound-help summary,
+.plab-controls summary:has(.inspector-chevron),
+.inspector-help summary { list-style: none; cursor: pointer; }
+.sh .sh-sound-help summary::-webkit-details-marker,
+.plab-controls summary:has(.inspector-chevron)::-webkit-details-marker,
+.inspector-help summary::-webkit-details-marker { display: none; }
+.plab-controls .plab-advanced summary:has(.inspector-chevron) { justify-content: start; gap: var(--space-1); }
+.pm .pmx-advanced > summary:has(.inspector-chevron)::before { content: none; }
+.inspector-help summary { text-decoration: underline dotted var(--text-lo); text-underline-offset: .25em; }
+.inspector-help summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.inspector-help .hint { display: block; margin-top: var(--space-1); overflow-wrap: anywhere; }
 .inspector-heading .inspector-disclosure .t,
 .inspector-heading .inspector-disclosure .m {
   min-width: 0;

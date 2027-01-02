@@ -44,7 +44,7 @@ test('Sound starts quiet with built-in tracks collapsed and one shared mode sele
 test('Show labels the local preview once and keeps sound help keyboard accessible', () => {
   const html = show(false);
   assert.ok(html.includes('Studio preview') && !html.includes('>Live sound<'));
-  assert.match(html, /<details[^>]*><summary>How sound works<\/summary>/);
+  assert.match(html, /<details[^>]*><summary><svg class="inspector-chevron" aria-hidden="true"[^>]*><path[^>]*><\/path><\/svg>How sound works<\/summary>/);
   assert.match(html, /role="status"[^>]*>Quiet/);
 });
 
@@ -78,7 +78,7 @@ test('Show consistently names the piece and marks the built-in source as a discl
   const html = show(false);
   assert.match(html, /data-testid="show-template-connected"[^>]*>Piece layout</);
   assert.match(html, /data-testid="show-destination".*Whole piece/);
-  assert.match(html, /data-testid="show-source-demo"[^>]*>Built-in<svg aria-hidden="true"/);
+  assert.match(html, /<button type="button"[^>]*data-testid="show-source-demo"[^>]*aria-expanded="false"[^>]*><svg class="inspector-chevron" aria-hidden="true"[^>]*><path[^>]*><\/path><\/svg>Built-in<\/button>/);
   assert.ok(!html.includes('show-strip-note'));
 });
 

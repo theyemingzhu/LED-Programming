@@ -1,4 +1,4 @@
-import { InspectorSection } from './InspectorSection.jsx';
+import { InspectorChevron, InspectorSection, SliderHelp } from './InspectorSection.jsx';
 import { showCompBoards } from './pattern-tabs.js';
 import { LayoutPrompt } from './CreativeStates.jsx';
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
@@ -325,9 +325,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   function Slider({ k, hint, v, value, min, max, step, onChange, testId }) {
     return (
       <div className="slider-row">
-        <div className="lab"><span className="k">{k}</span>{hint ? <span className="hint">{hint}</span> : null}</div>
+        <div className="lab"><SliderHelp label={k} hint={hint} /></div>
         <div className="sl-bar">
-          <input className="lw" type="range" aria-label={k} style={{ '--fill': `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%` }} min={min} max={max} step={step} value={value} data-testid={testId ? `${testId}-slider` : undefined} onChange={(e) => onChange(parseFloat(e.target.value))} />
+          <input className="lw" type="range" aria-label={k} aria-description={hint} aria-valuetext={v} style={{ '--fill': `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%` }} min={min} max={max} step={step} value={value} data-testid={testId ? `${testId}-slider` : undefined} onChange={(e) => onChange(parseFloat(e.target.value))} />
           <span className="v" data-testid={testId ? `${testId}-readout` : undefined}>{v}</span>
         </div>
       </div>);
@@ -5860,7 +5860,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
                   {/* Advanced: Breathe / Drift + Hue-shift, tucked in the mockup idiom */}
                   <details className="pmx-advanced">
-                    <summary><span>Advanced</span><span className="pmx-advanced-summary" data-testid="breathe-summary">{breatheSummary}</span></summary>
+                    <summary><InspectorChevron /><span>Advanced</span><span className="pmx-advanced-summary" data-testid="breathe-summary">{breatheSummary}</span></summary>
                     <div className="pmx-advanced-body">
                       <div className="pmx-switches">
                         <label><input type="checkbox" checked={look.customBreathe} onChange={(e) => updatePreviewLook({ customBreathe: e.target.checked })} /> Breathe</label>

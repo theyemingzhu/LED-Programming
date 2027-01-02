@@ -1,4 +1,4 @@
-import { InspectorSection } from './InspectorSection.jsx';
+import { InspectorChevron, InspectorSection } from './InspectorSection.jsx';
 /* Light Weaver v3 — Show (sound-reactive) screen */
 /* The piece listens: nine hand-tuned mandala modes driven by live audio
    (microphone or a song file), previewed on canvas with the simulator's
@@ -277,11 +277,11 @@ function ChipRow({ children }) {
 
 const rangeFill = (value, min, max) => `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%`;
 
-function Slider({ k, v, value, min, max, step, onChange }) {
+function Slider({ k, hint, v, value, min, max, step, onChange }) {
   return (
     <div className="slider-row">
       <div className="lab"><span className="k">{k}</span><span className="v">{v}</span></div>
-      <input className="lw" type="range" aria-label={k} aria-valuetext={typeof v === 'string' ? v : undefined} style={{ '--fill': rangeFill(value, min, max) }} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
+      <input className="lw" type="range" aria-label={k} aria-description={hint} title={hint} aria-valuetext={typeof v === 'string' ? v : undefined} style={{ '--fill': rangeFill(value, min, max) }} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
     </div>
   );
 }
@@ -1420,9 +1420,7 @@ function ShowScreen({
                 <Chip buttonRef={fileButtonRef} on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
                 <button type="button" ref={demoButtonRef} data-testid="show-source-demo" aria-expanded={showTracks}
                   style={chipStyle(source === 'demo')} onClick={() => setShowTracks(open => !open)}>
-                  Built-in<svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12">
-                    <path d={showTracks ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="1.5" />
-                  </svg>
+                  <InspectorChevron />Built-in
                 </button>
                 <Chip on={source === 'quiet'} onClick={goQuiet} title="Stop listening: the piece settles to a dim glow">Quiet</Chip>
               </div>
@@ -1489,7 +1487,7 @@ function ShowScreen({
                 <Slider k="Sensitivity" v={`${sensitivity.toFixed(1)}×`} value={sensitivity} min={0.3} max={3} step={0.05} onChange={changeSensitivity} />
               </div>
               <details className="sh-sound-help">
-                <summary>How sound works</summary>
+                <summary><InspectorChevron />How sound works</summary>
                 <p>Built-in music works without a microphone. If the meters barely move, raise Sensitivity.</p>
                 <p>Quiet stops audio only. To end live output, choose Stop playing on the lights.</p>
               </details>
@@ -1580,12 +1578,12 @@ function ShowScreen({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
                 <button
                   type="button"
-                  data-testid="show-tune-toggle"
+                  data-testid="show-tune-toggle" aria-expanded={tuneOpen}
                   onClick={() => setTuneOpen((v) => !v)}
                   style={{ ...chipStyle(tuneOpen), fontSize: 11 }}
                   title="Adjust how this mode responds to the sound, and save it as the default"
                 >
-                  {tuneOpen ? 'Hide tuning' : `Tune ${modeInfo.name}`}{isTunedAway(knobs) ? ' ·' : ''}
+                  <InspectorChevron />{tuneOpen ? 'Hide tuning' : `Tune ${modeInfo.name}`}{isTunedAway(knobs) ? ' ·' : ''}
                 </button>
                 {tuneOpen && (
                   <button type="button" className="btn" style={{ fontSize: 11 }} onClick={resetKnobs} title="Return this mode to its shipped defaults">
@@ -1599,6 +1597,7 @@ function ShowScreen({
                     <Slider
                       key={key}
                       k={label}
+                      hint={hint}
                       v={key === 'freq'
                         ? (knobs[key] < -0.05 ? 'Deep' : knobs[key] > 0.05 ? 'Bright' : 'Even')
                         : `${knobs[key].toFixed(2)}×`}

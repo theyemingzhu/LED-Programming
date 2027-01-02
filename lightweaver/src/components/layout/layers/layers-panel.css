@@ -78,6 +78,19 @@
 .la-mode-hooks .la-mode-hook { position: absolute; top: 25px; left: var(--space-2); z-index: 6; width: 1px; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; opacity: 0; }
 .la-mode-hooks .la-side-switch-hidden { position: absolute; width: 1px; aspect-ratio: 1; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; pointer-events: none; }
 .arr-tabs { display: flex; box-sizing: border-box; height: 26px; overflow: hidden; background: var(--bg-elev); }
+/* Selection stays above the scrolling dock. Reserve the row even while idle
+   so the layer being picked never moves away from the pointer. */
+.arr-selection { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); padding-inline: var(--space-2); border-bottom: var(--hair) solid var(--border); color: var(--text-mid); font-size: var(--text-caption); }
+.arr-selection strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-hi); }
+.la--rail .arr-selection { display: none; }
+.arr-create, .dock-panel .lyr-foot .lyr-icon.arr-new-comp { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); width: auto; padding-inline: var(--space-2); border: none; background: transparent; color: var(--text-hi); font-size: var(--text-small); white-space: nowrap; }
+.arr-create svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.6; }
+.arr-create:hover, .dock-panel .lyr-foot .arr-new-comp:hover { background: var(--bg-elev-2); color: var(--accent-hi); }
+.arr-create:focus-visible { outline: var(--hair) solid var(--accent-hi); outline-offset: calc(-1 * var(--hair)); }
+.arr-strip:has(.arr-create) .arr-tab.is-open { flex-shrink: 1; }
+.arr-new-comp:first-child { margin-inline-end: auto; }
+.arr-tools { display: inline-flex; flex: none; align-items: center; }
+.arr-tools + .arr-tools, .arr-tools + .lyr-trash, .arr-new-comp + .lyr-icon { margin-inline-start: var(--space-1); box-shadow: calc(-1 * var(--hair)) 0 var(--border); }
 .arr-strip { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .arr-tab {
   position: relative;

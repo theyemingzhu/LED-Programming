@@ -1,6 +1,20 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import './inspector-section.css';
 
+export function InspectorChevron() {
+  return <svg className="inspector-chevron" aria-hidden="true" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" /></svg>;
+}
+
+export function SliderHelp({ label, hint }) {
+  if (!hint) return <span className="k">{label}</span>;
+  return (
+    <details className="inspector-help">
+      <summary className="k" title={hint}>{label}</summary>
+      <span className="hint">{hint}</span>
+    </details>
+  );
+}
+
 // Avoid scrollIntoView here: the containing page and stage must not move.
 export function revealInspectorSection(section) {
   const column = section?.closest('.sh-insp-body, .pm-aside');
@@ -36,7 +50,7 @@ export function InspectorSection({ title, value, action, className = '', heading
             userOpened.current = !expanded;
             setExpanded(!expanded);
           }}>
-          <svg aria-hidden="true" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" /></svg>
+          <InspectorChevron />
           <span className="t">{title}</span>
           {value != null && <span className="m">{value}</span>}
         </button>

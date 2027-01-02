@@ -49,3 +49,19 @@ test('Opening a section reveals only what is clipped inside its column and prese
   show(200, 980);
   assert.equal(column.scrollTop, 200);
 });
+
+test('Slider explanations remain available on demand without repeating them below labels', () => {
+  const { SliderHelp } = loadInspector();
+  const html = renderToStaticMarkup(createElement(SliderHelp, { label: 'Speed', hint: 'How fast it moves' }));
+  assert.match(html, /^<details class="inspector-help"><summary.*Speed<\/summary>/);
+  assert.match(html, /How fast it moves/);
+  assert.doesNotMatch(html, / open=/);
+});
+
+test('Nested disclosures and outer sections use the same decorative left chevron', () => {
+  const { InspectorSection, InspectorChevron } = loadInspector();
+  const icon = renderToStaticMarkup(createElement(InspectorChevron));
+  const heading = renderToStaticMarkup(createElement(InspectorSection, { title: 'Sound' }));
+  assert.ok(heading.includes(icon));
+  assert.match(icon, /aria-hidden="true"/);
+});

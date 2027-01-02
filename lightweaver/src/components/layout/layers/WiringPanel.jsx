@@ -873,7 +873,7 @@ export function WiringPanel({ state, stripAdvanced, actionsRef, locked, reveal =
       <div key={`pin-${pin}`} className="lyr-wire-group" role="group" aria-label={`GPIO ${pin}`}>
         <div className={`lyr-row lyr-wire-head${selectedPin === pin ? ' is-selected' : ''}`} role="row" aria-selected={selectedPin === pin}
              data-testid={`wire-pin-${pin}`} data-wire-pin-head={pin} data-drop={headMark(pin)}
-             tabIndex={-1} title={`GPIO ${pin}. Click to see its settings in Advanced.`} style={{ '--pin-ground': pinGround(pin) }}
+             tabIndex={-1} title={`GPIO ${pin}. Click to see Pin settings.`} style={{ '--pin-ground': pinGround(pin) }}
              onClick={() => { if (suppressClickRef.current) return; clearLayoutSelection?.(); selectStrips?.([]); onSelectPin?.(pin); }}>
           <button type="button" className="lyr-eye" data-no-drag tabIndex={-1} data-testid={`wire-pin-eye-${pin}`}
                   aria-label={`${allHidden ? 'Show' : 'Hide'} everything on GPIO ${pin}`} title={allHidden ? 'Show these strips on the artwork again' : 'Hide these strips on the artwork so you can see what is under them. The lights are not changed.'}
@@ -898,7 +898,7 @@ export function WiringPanel({ state, stripAdvanced, actionsRef, locked, reveal =
             </span>
           )}
           <PinTotal pin={pin} total={pixels} readOnly={locked || lockedPins.has(pin)}
-                    title={`${locked ? 'Wiring is locked.' : lockedPins.has(pin) ? 'Total locked: unlock it in Advanced to type a new total.' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}${drawLine(pixels)}`}
+                    title={`${locked ? 'Wiring is locked.' : lockedPins.has(pin) ? 'Total locked: unlock it in Pin settings to type a new total.' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}${drawLine(pixels)}`}
                     onCommit={count => {
                       const result = state.setPinLedCount?.(ids, count);
                       if (result && result.ok === false) showMessage(result.error || 'That total could not be set.');
