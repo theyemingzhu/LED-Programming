@@ -807,7 +807,3 @@
   flex-shrink: 0;
   min-width: 0;
 }
-.plab-screen .plab-sheet-scroll .plab-compact-step {
-  --plab-step-surface: var(--bg-panel);
-  background: var(--bg-panel);
-}
