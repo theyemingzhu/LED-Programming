@@ -8,7 +8,9 @@ import { cardForProject, describeFoundCard, lastPieceForCard } from '../lib/card
 import { findCardById, stopQuietCardSearch } from '../lib/cardFindById.js';
 import { NO_ANSWER, NO_OTHER, cardSearchMessage, laterStation, mergeFoundCard, searchRowStatus, wifiScanPending } from '../lib/cardSearchStatus.js';
 import { pickerCardFromStatus, readCardPickerRecords, searchPickerCards, wifiJoinPending } from '../lib/cardPicker.js';
-import { isCardLinkConnected } from '../lib/cardLink.js';
+import { getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
+import { cardSwitchPending } from '../lib/cardSwitch.js';
+import { captureUsbSelection } from '../lib/usbCardHelloFollowUp.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { directReach } from '../lib/cardReach.js';
 import { chooseUsbCard, putUsbCardOnWifi, readUsbCards } from '../lib/usbCards.js';
@@ -30,7 +32,8 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const [usbNote, setUsbNote] = useState('');
   const [usbReload, setUsbReload] = useState(false);
   // Ending a Wi-Fi search must not release a browser chooser still on screen.
-  const [usbBusy, setUsbBusy] = useState(false);
+  const [usbPhase, setUsbPhase] = useState('');
+  const usbBusy = Boolean(usbPhase);
   const choosing = useRef(false);
   const [usbWorking, setUsbWorking] = useState(false);
   const usbSession = useRef(null);
@@ -175,13 +178,20 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const lookOnUsb = async () => {
     if (occupied()) return;
     choosing.current = true;
-    setUsbBusy(true);
+    setUsbPhase('choosing');
     const controller = beginCableCheck();
-    const result = await chooseUsbCard({ signal: controller.signal }).catch(() => ({
+    const result = await chooseUsbCard({
+      signal: controller.signal,
+      onSelected: () => setUsbPhase('reading'),
+      pairedCheck: liveId && !cardSwitchPending() ? {
+        link: cardLink, selection: captureUsbSelection(),
+        currentLink: () => choosing.current && cable.current === controller && !cardSwitchPending() ? getCardLinkState() : null,
+      } : null,
+    }).catch(() => ({
       ok: false, message: 'Studio could not finish reading the cable. Try again.',
     }));
     choosing.current = false;
-    setUsbBusy(false);
+    setUsbPhase('');
     if (controller.signal.aborted) return;
     if (result.ok) await showUsbCards([result.card], controller.signal);
     else if (result.silent) setCableState('silent');
@@ -356,7 +366,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     connected: Boolean(liveId),
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId && !installedHere),
     usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, setupUsbId: firstCable?.setupId, inspectedUsbId: firstCable?.inspectedId,
-    usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
+    usbBusy, usbWorking, cableState: usbPhase || cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
     look, stop, reset, act, checkStation, clearChosen: () => setChosen(null),
   };
 }

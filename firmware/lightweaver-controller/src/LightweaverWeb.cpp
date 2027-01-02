@@ -18,9 +18,12 @@
 #include "LightweaverWifiChannelPolicy.h"
 #include "LightweaverUsbWifiPolicy.h"
 #include "LightweaverWifiCredentialPolicy.h"
+#include "LightweaverController.h"
+#include "LightweaverLiveLookSave.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverDay.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -36,6 +39,7 @@
 #include "LightweaverPatterns.h"
 #include "LightweaverPageText.h"
 #include "LightweaverVisitorPlaylist.h"
+#include "LightweaverVisitorDay.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -80,18 +84,25 @@ class ClientOriginGuard final : public RequestHandler {
   void reject() { web_.send(403, "application/json", "{\"ok\":false,\"error\":\"client operation unavailable\"}"); }
   bool handle(WebServer& web, HTTPMethod method, String uri) override {
     if (denied()) { reject(); return true; }
+    if (!admitControllerMutation(web)) return true;
     return delegate_->handle(web, method, uri);
   }
   void raw(WebServer& web, String uri, HTTPRaw& body) override {
     if (denied()) { if (body.status == RAW_START) { reject(); web.client().stop(); } return; }
+    if (body.status == RAW_START) {
+      refused_ = !admitControllerMutation(web);
+      if (refused_) web.client().stop();
+    }
+    if (refused_) return;
     delegate_->raw(web, uri, body);
   }
   void upload(WebServer& web, String uri, HTTPUpload& body) override {
-    if (!denied()) delegate_->upload(web, uri, body);
+    if (!denied() && admitControllerMutation(web)) delegate_->upload(web, uri, body);
   }
  private:
   WebServer& web_;
   RequestHandler* delegate_;
+  bool refused_ = false;
 };
 class ClientGuardedWebServer final : public WebServer {
  public:
@@ -385,11 +396,11 @@ void sendCors() {
   const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
       server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
-      server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
+      server.uri() == "/api/day" || server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
   if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
     server.sendHeader("Access-Control-Allow-Origin", origin);
     server.sendHeader("Vary", "Origin");
-    server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+    server.sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     server.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     server.sendHeader("Access-Control-Allow-Private-Network", "true");
   }
@@ -587,10 +598,11 @@ String studioBridgeScript() {
                 "return{handoffGeneration,expectedCardId,expectedBootId,studioOrigin}"
               "};"
               "let lwHandoffAckFlight=null,lwHandoffAckResult=null;"
-              "const lwRelayWifiHandoffAck=async ev=>{"
+              "const lwRelayWifiHandoffAck=async(ev,send=post)=>{"
                 "const h=lwHandoffParams();if(!h||ev.source!==window.opener||ev.origin!==h.studioOrigin)throw new Error('invalid handoff correlation');"
                 "if(lwHandoffAckResult)return lwHandoffAckResult;if(lwHandoffAckFlight)return lwHandoffAckFlight;"
                 "lwHandoffAckFlight=(async()=>{"
+                  "const post = send;"
                   "const pageIp=lwPrivateStationIp(location.hostname);if(!pageIp)throw new Error('handoff acknowledgement requires station IP');"
                   "const r=await fetch('/api/status',{cache:'no-store'});const s=await r.json().catch(()=>null);"
                   "if(!r.ok||!s||s.app!=='Lightweaver'||s.provisioningContractVersion!==1||typeof s.firmwareVersion!=='string'||(!/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,47}$/.test(s.firmwareVersion))||typeof s.buildId!=='string'||(!/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$/.test(s.buildId))||typeof s.knownGoodProject!=='boolean'||typeof s.commandReady!=='boolean'||typeof s.outputReady!=='boolean')throw new Error('fresh card status incomplete');"
@@ -653,6 +665,7 @@ String studioBridgeScript() {
                 "const s={i:p.pixels};if(Number.isInteger(p.seg))s.id=p.seg;"
                 "if(Number.isInteger(p.start)&&p.start>0)s.start=p.start;"
                 "const frame={seg:[s]};if(p.lwPhysical===1)frame.lwPhysical=1;"
+                "if(p.lwController)frame.lwController=p.lwController;"
                 "try{lwFrameWs.send(JSON.stringify(frame));return lwFrameLastResult={relayed:true,reason:''}}catch(_){lwFrameNext=p;lwFrameLastResult={relayed:false,reason:'relay-send-failed'};try{lwFrameWs.close()}catch(_){};lwFrameRetryLater();return lwFrameLastResult}"
               "};"
               "let lwFrameLastResult={relayed:false,reason:'relay-not-open'};"
@@ -675,6 +688,9 @@ String studioBridgeScript() {
                 "if(lwFrameWs.readyState===0)return{relayed:false,reason:'relay-connecting'};"
                 "if(lwFrameWs.bufferedAmount>8192)return{relayed:false,reason:'relay-congested'};"
                 "try{lwFrameWs.send(b);return{relayed:true,reason:''}}catch(_){return{relayed:false,reason:'relay-send-failed'}}};"
+              // Bind credentials to this message only. Timers and queued
+              // frames must never inherit a later window's controller.
+              "const lwPostFor=guard=>guard?(p,b,t)=>request(p,{method:'POST',headers:{'Content-Type':'application/json',...guard},body:JSON.stringify(b||{})},t):post;"
               "window.addEventListener('message',async ev=>{"
                 "const m=ev.data||{};"
                 "if(m.app!=='LightweaverStudioBridge'||!lwBridgeAllowed(ev.origin))return;"
@@ -684,13 +700,28 @@ String studioBridgeScript() {
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:{released:true}});"
                   "setTimeout(()=>lwCloseBridgeUtility('disconnected'),0);return"
                 "}"
+                "const fail=e=>lwBridgeReply(ev,{id:m.id,type:m.type,ok:false,reason:e&&e.reason||(/^HTTP /.test(e&&e.message||'')?'http':'runtime-rejected'),error:e.message||String(e)});"
+                "const proof=m.controller;"
+                "if((proof||m.type==='controller')&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))return fail(lwBridgeError('forbidden','controller opener mismatch'));"
+                "if(proof&&(!proof.cardId||!proof.bootId||!proof.controllerId||!Number.isInteger(proof.generation)||proof.generation<1||proof.generation>4294967295))return fail(lwBridgeError('invalid-payload','controller proof incomplete'));"
+                "const guard=proof?{'X-Lightweaver-Card-Id':proof.cardId,'X-Lightweaver-Boot-Id':proof.bootId,'X-Lightweaver-Controller':proof.controllerId,'X-Lightweaver-Controller-Generation':String(proof.generation)}:null;"
+                "const post=lwPostFor(guard);"
+                // The phone can request an idle card but cannot evict a
+                // controller or reserve protected work. This is independent
+                // of the player's ordinary route allowlist below.
+                "if(m.type==='controller'){"
+                  "const p=m.payload||{};"
+                  "if(ev.origin==='https://light.mandalacodes.com'&&(!['claim','renew','release'].includes(p.action)||(p.busy!=null&&p.busy!==false)))return fail(lwBridgeError('forbidden','client controller operation unavailable'));"
+                  "try{return lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:await post('/api/controller',p)})}catch(e){return fail(e)}"
+                "}"
                 "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
                   "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
-                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels','day'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','playlistGoto','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
                   "}"
                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
+                  "else if(m.type==='day'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/day');else if(p.method==='POST')response=await post('/api/day',p.body||{});else throw lwBridgeError('invalid-payload','day method required')}"
                   "else if(m.type==='client-playlist'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/client-playlist');else if(p.method==='POST')response=await post('/api/client-playlist',p.body||{});else throw lwBridgeError('invalid-payload','playlist method required')}"
                   "else "
                   "if(m.type==='status'||m.type==='ping'){response=await get('/api/status')}"
@@ -712,15 +743,17 @@ String studioBridgeScript() {
                   // card id and boot id Studio verified are checked on the card itself.
                   "else if(m.type==='card-name'){const p=m.payload||{};"
                     "if(typeof p.cardName!=='string'||typeof p.expectedCardId!=='string'||typeof p.expectedBootId!=='string'||!p.expectedCardId||!p.expectedBootId)throw lwBridgeError('invalid-payload','card name and exact card identity required');"
-                    "const r=await fetch('/api/exact/v1/card-name',{method:'POST',headers:{'Content-Type':'application/json','X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({cardName:p.cardName})});"
+                    "if(proof&&(proof.cardId!==p.expectedCardId||proof.bootId!==p.expectedBootId))throw lwBridgeError('binding-changed','card identity changed');"
+                    "const r=await fetch('/api/exact/v1/card-name',{method:'POST',headers:{'Content-Type':'application/json',...guard,'X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({cardName:p.cardName})});"
                     "response=await r.json().catch(()=>({ok:false}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
                   "else if(m.type==='owner-capability'){response=await post('/api/owner/capability',m.payload||{})}"
                   "else if(m.type==='media-begin'||m.type==='media-chunk'||m.type==='media-commit'||m.type==='media-abort'){response=await post('/api/media/'+m.type.slice(6),m.payload||{},30000)}"
                   "else if(m.type==='media-read'){response=await post('/api/media/read',m.payload||{},30000)}"
-                  "else if(m.type==='wifi-handoff-ack'){response=await lwRelayWifiHandoffAck(ev)}"
+                  "else if(m.type==='wifi-handoff-ack'){response=await lwRelayWifiHandoffAck(ev,post)}"
+                  "else if(m.type==='levels'&&proof){response=await post('/api/sound/levels',{l:(m.payload||{}).levels});response.relayed=true}"
                   "else if(m.type==='levels'){const sent=lwLevelsSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
-                  "else if(m.type==='frame'){const sent=lwFrameSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
+                  "else if(m.type==='frame'){if(proof)m.payload={...m.payload,lwController:proof};const sent=lwFrameSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
                   "else if(m.type==='control'){const c=ev.origin==='https://light.mandalacodes.com'?(m.payload||{}):Object.assign({},m.payload||{},{lwFromStudio:true});if(c.cancelStream)lwFrameCancel();response=await post('/api/control',c)}"
                   "else if(m.type==='recover-lights'){response=await post('/api/recover-lights',m.payload||{})}"
                   // clear-project (bridge v5): the non-destructive "clear
@@ -734,19 +767,19 @@ String studioBridgeScript() {
                   "else if(m.type==='wiring-rollback'){response=await post('/api/wiring/rollback',m.payload||{})}"
                   "else if(m.type==='wiring-discover'){response=await post('/api/wiring/discover',m.payload||{})}"
                   "else if(m.type==='reboot'){"
-                    "const r=await fetch('/api/reboot',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});"
+                    "const r=await fetch('/api/reboot',{method:'POST',headers:{'Content-Type':'application/json',...guard},body:'{}'});"
                     "response=await r.json().catch(()=>({ok:r.ok}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
                   "}"
                   "else if(m.type==='config'){"
-                    "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload||{})});"
+                    "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json',...guard},body:JSON.stringify(m.payload||{})});"
                     "response=await r.json().catch(()=>({ok:r.ok}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
                     "const shouldReboot=response.state!=='staged'&&(response.requiresReboot===true||(ev.origin!=='https://light.mandalacodes.com'&&(m.reboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false))));"
                     "if(shouldReboot){response.rebooting=true;setTimeout(()=>post('/api/reboot',{}),250)}"
                   "}else{throw lwBridgeError('invalid-payload','unknown bridge request')}"
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response})"
-                "}catch(e){lwBridgeReply(ev,{id:m.id,type:m.type,ok:false,reason:e&&e.reason||(/^HTTP /.test(e&&e.message||'')?'http':'runtime-rejected'),error:e.message||String(e)})}"
+                "}catch(e){fail(e)}"
               "});");
   return script;
 }
@@ -1034,6 +1067,7 @@ void handleRoot() {
             "<div class='section-row' id='section-row'></div>"
             "<div class='grid' id='grid'></div>");
   page += FPSTR(LW_VISITOR_PLAYLIST_HTML);
+  page += FPSTR(LW_VISITOR_DAY_HTML);
   page += F("<div class='foot'>"
               "<div class='lights-row'>"
                 "<span class='lights-name'>Lights</span>"
@@ -1261,9 +1295,10 @@ void handleRoot() {
             "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
             // The same 1Hz status poll also clears the AP-fallback WiFi warning
             // banner if the background rejoin succeeds while the page is open.
-            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
+            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);dayStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
             );
   page += FPSTR(LW_VISITOR_PLAYLIST_JS);
+  page += FPSTR(LW_VISITOR_DAY_JS);
   page += F("pollStream();setInterval(pollStream,1000);"
             "</script></body></html>");
 
@@ -1825,6 +1860,78 @@ void sendRuntimeNotReady(const char* error) {
   server.send(423, "application/json", body);
 }
 
+// The legacy config path still restarts. Only an explicit current fingerprint
+// plus the same exact owner binding as the editable project can opt in.
+bool liveLookAuthorized() {
+  if (!controllerProofCurrent(server)) return false;
+  LightweaverOwnerBinding owner;
+  owner.cardId = server.header("X-Lightweaver-Card-Id");
+  owner.bootId = server.header("X-Lightweaver-Boot-Id");
+  owner.allowedOrigin = server.header("Origin");
+  owner.host = server.hostHeader();
+  owner.networkIdentity = runtimeNetworkIdentity();
+  owner.ownerSessionId = server.header("X-Lightweaver-Owner-Session");
+  owner.operationGeneration = lightweaver::liveLookGeneration(
+      server.header("X-Lightweaver-Operation-Generation").c_str());
+  owner.expectedProjectHead = server.header("X-Lightweaver-Expected-Head");
+  auto& repo = lightweaverProjectRepository();
+  if (!runtimeLiveLookAvailable() || lightweaverFirmwareBootProbationActive() ||
+      !lightweaverCardStudioMutationsEnabled() || !repo.available() || repo.stagingActive() ||
+      owner.cardId != runtimeCardId() || owner.bootId != runtimeBootId() ||
+      !owner.operationGeneration || !owner.expectedProjectHead.length() ||
+      owner.expectedProjectHead != repo.currentHead() ||
+      !runtimeConfigPtr->projectFingerprint.length() ||
+      server.header("X-Lightweaver-Live-Look") != runtimeConfigPtr->projectFingerprint)
+    return false;
+  const uint8_t source = runtimeFrameSource();
+  if (runtimeIsStreaming() && source != LW_SRC_HTTP && source != LW_SRC_HTTP_PHYSICAL)
+    return false;
+  if ((lightweaverHttpFrameStreamActive() || runtimeIsStreaming()) &&
+      !lightweaverHttpFrameStreamMatches(owner)) return false;
+  return lightweaverOwnerCapability().validate(
+      server.header("X-Lightweaver-Capability"), owner, millis()) ==
+      LightweaverOwnerValidation::Accepted;
+}
+
+bool handleLiveLookSave(const String& json) {
+  using Result = lightweaver::LiveLookResult;
+  String message;
+  lightweaverCrashNoteSave(true);
+  const Result result = saveLiveLookJson(json, *runtimeConfigPtr, liveLookAuthorized, message);
+  lightweaverCrashNoteSave(false);
+  if (result == Result::NormalInstall && liveLookAuthorized()) return false;
+  JsonDocument response;
+  const bool saved = result == Result::Saved;
+  response["ok"] = saved;
+  response["cardId"] = runtimeCardId();
+  response["bootId"] = runtimeBootId();
+  int status = 200;
+  if (saved) {
+    response["requiresReboot"] = false;
+    response["liveLookSaved"] = true;
+    response["stateRevision"] = runtimeAdvanceStateRevision();
+    response["projectId"] = runtimeConfigPtr->pieceId;
+    response["projectRevision"] = runtimeConfigPtr->projectRevision;
+    response["projectFingerprint"] = runtimeConfigPtr->projectFingerprint;
+    response["patternId"] = runtimeCurrentPatternId();
+  } else if (result == Result::Conflict || result == Result::NormalInstall) {
+    status = 409;
+    response["error"] = "active project, playback or owner changed; check the card again";
+  } else if (result == Result::Invalid) {
+    status = 400;
+    response["error"] = message;
+  } else {
+    status = 503;
+    response["error"] = result == Result::RecoveryRequired
+        ? "could not verify the saved project after rollback; check the card before saving"
+        : "could not apply the look; check the card before saving";
+  }
+  String body;
+  serializeJson(response, body);
+  server.send(status, "application/json", body);
+  return true;
+}
+
 void handleConfigPost() {
   sendCors();
   RuntimeRequestBodyRelease bodyRelease;
@@ -1846,6 +1953,8 @@ void handleConfigPost() {
                 "{\"ok\":false,\"error\":\"not enough memory to read the project; runtime unchanged\"}");
     return;
   }
+  const bool liveRequested = server.hasHeader("X-Lightweaver-Live-Look");
+  if (liveRequested && handleLiveLookSave(requestJson)) return;
   String message;
   bool wiringChanged = false;
   if (!runtimeConfigJsonChangesWiring(requestJson, *runtimeConfigPtr, wiringChanged, message)) {
@@ -1855,6 +1964,7 @@ void handleConfigPost() {
   if (wiringChanged) {
     String activationId;
     bool staged = stageRuntimeConfigJson(requestJson, activationId, message);
+    if (staged) noteControllerJob(ControllerJob::Candidate);
     JsonDocument response(lwPsramJsonAllocator());
     response["ok"] = staged;
     response["state"] = staged ? "staged" : "known-good";
@@ -1862,6 +1972,7 @@ void handleConfigPost() {
     response[staged ? "message" : "error"] = message;
     response["requiresReboot"] = false;
     response["requiresConfirmation"] = staged;
+    if (liveRequested) response["liveLookSaved"] = false;
     String body;
     serializeJson(response, body);
     server.send(staged ? 200 : 400, "application/json", body);
@@ -1877,6 +1988,21 @@ void handleConfigPost() {
   runtimeApplySavedConfig();
   runtimeMarkRestartPending();
   runtimeArmConfigRestartFallback();
+  // Only the recognized, authorized opt-in receives this acknowledgement.
+  // Old clients and a request missing the opt-in keep their original reply.
+  if (liveRequested) {
+    JsonDocument response(lwPsramJsonAllocator());
+    response["ok"] = true;
+    response["cardId"] = runtimeCardId();
+    response["bootId"] = runtimeBootId();
+    response["message"] = message;
+    response["requiresReboot"] = true;
+    response["liveLookSaved"] = false;
+    String body;
+    serializeJson(response, body);
+    server.send(200, "application/json", body);
+    return;
+  }
   server.send(200, "application/json", String("{\"ok\":true,\"message\":\"") + message + "\",\"requiresReboot\":true}");
 }
 
@@ -2016,6 +2142,7 @@ void handleWiringCandidate() {
   releaseRuntimeRequestBody();
   String activationId;
   bool ok = stageRuntimeConfigJson(candidateJson, activationId, message);
+  if (ok) noteControllerJob(ControllerJob::Candidate);
   sendWiringOperation(ok, ok ? "staged" : "known-good", activationId, message);
 }
 
@@ -2064,6 +2191,7 @@ void handleWiringRollback() {
   }
   String activationId = wiringActivationId(doc);
   bool ok = runtimeRollbackWiringCandidate(activationId, message);
+  if (ok) noteControllerJob(ControllerJob::Candidate, true);
   sendWiringOperation(ok, ok ? "rolled-back" : "testing", activationId, message, ok);
   if (ok) { delay(250); ESP.restart(); }
 }
@@ -2799,6 +2927,84 @@ void handleLookTuningControl(JsonObjectConst request) {
   server.send(200, "application/json", body);
 }
 
+// A legacy card rejects clockMs mixed with any look. A capable card takes
+// only this whole, bound command. No posted work survives the request.
+void handleLookWithClockControl(JsonDocument& doc) {
+  const String id = doc["patternId"] | "";
+  if (server.args() || !doc.is<JsonObject>() || doc.size() != 5 ||
+      !id.length() || id.length() > 32 || doc["patternId"].as<JsonString>().size() != id.length() ||
+      !doc["syncZones"].is<bool>() || !doc["syncZones"].as<bool>() ||
+      !doc["clockMs"].is<uint32_t>() ||
+      doc["projectFingerprint"].as<JsonString>().size() != 64 ||
+      doc["expectedHead"].as<JsonString>().size() != 64) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"incomplete clocked look\"}");
+    return;
+  }
+  const String card = runtimeCardId(), boot = runtimeBootId();
+  const auto& head = lightweaverProjectRepository().head().current;
+  if (!corsOriginAllowed(server.header("Origin")) || !runtimeConfigPtr ||
+      lightweaver::exactWriteIdentity(server.header("X-Lightweaver-Card-Id").c_str(),
+          server.header("X-Lightweaver-Boot-Id").c_str(), card.c_str(), boot.c_str()) !=
+          lightweaver::ExactWriteResult::accepted ||
+      runtimeConfigPtr->projectFingerprint != doc["projectFingerprint"].as<const char*>() ||
+      head != doc["expectedHead"].as<const char*>()) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"card or project changed\"}");
+    return;
+  }
+  constexpr auto scope = ProvisioningOutputScope::AllOutputs;
+  const uint8_t count = runtimeAffectedOutputCount("", true, scope);
+  if (count != runtimeConfigPtr->outputCount || !provisioningControlAdvancesRevision(true, scope, count)) {
+    server.send(422, "application/json", "{\"ok\":false,\"error\":\"check the active outputs\"}");
+    return;
+  }
+  const uint32_t clockMs = doc["clockMs"].as<uint32_t>();
+  JsonDocument out(lwPsramJsonAllocator());
+  out["ok"] = true;
+  out["cardId"] = card;
+  out["bootId"] = boot;
+  out["projectFingerprint"] = runtimeConfigPtr->projectFingerprint;
+  out["projectHead"] = head;
+  out["clockMs"] = clockMs;
+  out["patternId"] = id;
+  out["confirmedLook"]["patternId"] = id;
+  out["confirmedLook"]["zone"] = "";
+  out["confirmedLook"]["syncZones"] = true;
+  out["affectedOutputCount"] = count;
+  out["affectedOutputScope"] = "all-active-outputs";
+  JsonArray affected = out["affectedOutputs"].to<JsonArray>();
+  for (uint8_t i = 0; i < count; ++i) {
+    const String output = runtimeAffectedOutputId("", true, scope, i);
+    if (!output.length() || output != runtimeConfigPtr->outputs[i].id || !affected.add(output)) {
+      server.send(422, "application/json", "{\"ok\":false,\"error\":\"output unavailable\"}");
+      return;
+    }
+  }
+  uint32_t appliedAt = 0;
+  if (out.overflowed() || !controllerProofCurrent(server) ||
+      !runtimePlayLookWithClock(id, clockMs, appliedAt)) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"clocked look unavailable\"}");
+    return;
+  }
+#if __has_include("LightweaverDay.h")
+  // A linked press is a manual look change too. The optional day module
+  // supplies the header above. Hold only after the first draw succeeded.
+  lightweaverDayHold();
+#endif
+  out["stateRevision"] = runtimeAdvanceStateRevision();
+  out["appliedAtUptimeMs"] = appliedAt;
+  out["appliedPatternId"] = runtimeCurrentPatternId();
+  out["blackout"] = runtimeIsBlackedOut();
+  out["outputCalibrationActive"] = runtimeHasTransientOutputCalibration();
+  if (out.overflowed() || id != (out["appliedPatternId"] | "") || !runtimeGetSyncZones() ||
+      runtimeIsBlackedOut() || runtimeHasTransientOutputCalibration()) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"check playback before another command\"}");
+    return;
+  }
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
 // capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
 // zone's animation clock at that value as of now. The body is the number on its
 // own (the exact-write ids may ride along as expectedCardId). It sets no look,
@@ -2876,6 +3082,11 @@ void handleControlPost() {
           key != "lookTuning") valid = false;
     }
     if (!valid) { server.send(403, "application/json", "{\"ok\":false,\"error\":\"client control unavailable\"}"); return; }
+  }
+  if (!doc["expectedHead"].isUnbound() || !doc["projectFingerprint"].isUnbound() ||
+      (!doc["clockMs"].isUnbound() && !doc["patternId"].isUnbound())) {
+    handleLookWithClockControl(doc);
+    return;
   }
   if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
     handleSharedClockControl(doc);
@@ -3079,6 +3290,7 @@ void handleControlPost() {
   cancelRequest.cancelAsked = cancelStreamAsked;
   cancelRequest.studioDriving = runtimeStudioStreaming();
   cancelRequest.fromStudio = controlFromStudio;
+  if (controlChangesLook || hasControlField(doc, "lookTuning")) lightweaverDayHold();
   cancelRequest.cancelOnly = !controlChangesLook;
   cancelRequest.changesLook = controlChangesLook;
   const StreamCancelDecision cancelDecision = decideStreamCancel(cancelRequest);
@@ -3541,6 +3753,41 @@ void handleCardNamePost() {
   String body;
   serializeJson(response, body);
   server.send(200, "application/json", body);
+}
+
+// The time of day (docs/day-light.md). Kept on the card, written at once, no
+// restart and no touch. The card asks nobody for the time: a person's own phone
+// or computer hands it over here when they open the piece.
+void sendDay() {
+  JsonDocument out(lwPsramJsonAllocator());
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  lightweaverDayRead(out);
+  sendJsonDocument(200, out);
+}
+void handleDayGet() {
+  sendCors();
+  sendDay();
+}
+void handleDayPost() {
+  sendCors();
+  JsonDocument doc(lwPsramJsonAllocator());
+  if (!server.hasArg("plain") || server.arg("plain").length() > 1024 ||
+      deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>()) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"a day must be a JSON object\"}");
+    return;
+  }
+  if (doc["expectedCardId"].as<String>() != runtimeCardId()) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"another card\"}");
+    return;
+  }
+  String message;
+  if (!lightweaverDayWrite(doc.as<JsonObjectConst>(), message)) {
+    server.send(message.startsWith("the card") ? 500 : 400, "application/json",
+                String("{\"ok\":false,\"error\":\"") + message + "\"}");
+    return;
+  }
+  sendDay();
 }
 
 // Clear the saved project WITHOUT touching WiFi or the owner's rename — the
@@ -4477,6 +4724,14 @@ bool usbWifiIdentityMatches(JsonDocument& request) {
       request["expectedBuildNumber"].as<uint32_t>() == LW_BUILD_NUMBER;
 }
 
+const char* usbWifiBusyReason() {
+  // A boot-time join of an already proven network has no new handoff.
+  // Leave ordinary playback available but let this radio attempt finish.
+  if (runtimeConfigPtr->wifiRuntime.connectivity.phase == lightweaver::ConnectivityPhase::Joining)
+    return "wifi-joining";
+  return controllerUsbWifiBusyReason();
+}
+
 template <typename Port>
 void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line) {
   JsonDocument request;
@@ -4509,10 +4764,10 @@ void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line
       !runtimeConfigPtr->pieceId.length() && !runtimeConfigPtr->wifi.proven;
   response["freshInstallEligible"] = eligible;
   const char* error = nullptr;
+  const char* busyReason = nullptr;
   if (command != "hello" && !usbWifiIdentityMatches(request)) error = "identity_mismatch";
   else if (command == "scan") {
-    if (usbWifiJoinStartAt || runtimeConfigPtr->wifiRuntime.connectivity.phase == lightweaver::ConnectivityPhase::Joining)
-      error = "busy";
+    if ((busyReason = usbWifiBusyReason())) error = "busy";
     else writeUsbWifiScan(response, request["refresh"] | false);
   } else if (command == "provision") {
     const auto ssid = request["ssid"].as<JsonString>();
@@ -4527,8 +4782,7 @@ void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line
       // Duplicate delivery reconciles the existing attempt instead of writing
       // credentials or advancing the handoff generation a second time.
       response["accepted"] = true;
-    } else if (usbWifiJoinStartAt || wifiJoinFencePending ||
-               runtimeConfigPtr->wifiRuntime.connectivity.phase == lightweaver::ConnectivityPhase::Joining) {
+    } else if ((busyReason = usbWifiBusyReason())) {
       error = "busy";
     } else {
       // A card that already has a proven network keeps it until the new one is
@@ -4558,6 +4812,7 @@ void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line
         if (kept) discardPreviousWifiCredentials();
         error = "persistence_failed";
       } else {
+        retireUsbWifiAuthority();
         usbWifiFallbackKept = kept;
         usbWifiRollbackPending = false;
         usbWifiPreviousRestored = false;
@@ -4589,6 +4844,7 @@ void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line
   }
   response["ok"] = error == nullptr;
   if (error) response["error"] = error;
+  if (busyReason) response["busyReason"] = busyReason;
   writeUsbWifiStatus(response);
   response["handoffGeneration"] = usbWifiAttemptGeneration;
   // No generic response serialization of the request, credentials, or NVS.
@@ -4665,6 +4921,18 @@ void handleUsbWifi() {
 
 }
 
+// USB waits for STA_STOP before the network state gets its generation.
+// Include that delay, its rollback and the web join fence. A previous
+// generation on a disconnected/recovering station is not an active join.
+bool lightweaverWifiJoinInFlight() {
+  if (usbWifiJoinStartAt || wifiJoinFencePending || usbWifiRollbackPending) return true;
+  if (!runtimeConfigPtr) return false;
+  const auto& state = runtimeConfigPtr->wifiRuntime.connectivity;
+  return state.phase == lightweaver::ConnectivityPhase::HandoffReady ||
+      (state.phase == lightweaver::ConnectivityPhase::Joining &&
+       (state.generation || usbWifiPreviousRestored));
+}
+
 // The control endpoints are unauthenticated, so never echo "*": with the old
 // wildcard (plus Allow-Private-Network) any public website the homeowner
 // visited could pass Chrome's private-network preflight and command the card,
@@ -4720,7 +4988,8 @@ bool admitLightweaverExactHttpRequest(WebServer& web, bool routeRegistered) {
     web.sendHeader("Access-Control-Allow-Headers",
         "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,"
         "X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,"
-        "X-Lightweaver-Expected-Head,X-Lightweaver-Capability,"
+        "X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Live-Look,"
+        "X-Lightweaver-Controller,X-Lightweaver-Controller-Generation,"
         "X-Lightweaver-Release-Build,X-Lightweaver-Ticket-Sha256");
     web.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     web.sendHeader("Access-Control-Allow-Private-Network", "true");
@@ -4805,6 +5074,9 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/reset-wifi", HTTP_OPTIONS, handleOptions);
   server.on("/api/reset-wifi", HTTP_POST, handleResetWifi);
+  server.on("/api/day", HTTP_OPTIONS, handleOptions);
+  server.on("/api/day", HTTP_GET, handleDayGet);
+  server.on("/api/day", HTTP_POST, handleDayPost);
   server.on("/api/card-name", HTTP_OPTIONS, handleOptions);
   server.on("/api/card-name", HTTP_POST, handleCardNamePost);
   server.on("/api/clear-project", HTTP_OPTIONS, handleOptions);
@@ -4854,7 +5126,8 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   static const char* kCollectedHeaders[] = {
     "Origin", "X-Lightweaver-Card-Id", "X-Lightweaver-Boot-Id",
     "X-Lightweaver-Owner-Session", "X-Lightweaver-Operation-Generation",
-    "X-Lightweaver-Expected-Head", "X-Lightweaver-Capability"
+    "X-Lightweaver-Expected-Head", "X-Lightweaver-Capability", "X-Lightweaver-Live-Look",
+    "X-Lightweaver-Controller", "X-Lightweaver-Controller-Generation"
   };
   server.collectHeaders(kCollectedHeaders,
       sizeof(kCollectedHeaders) / sizeof(kCollectedHeaders[0]));
@@ -4889,5 +5162,6 @@ void handleLightweaverWeb() {
     if (lastAnnouncedHostname.length()) announceMdns(lastAnnouncedHostname);
   }
   server.releaseSilentClient(LW_HTTP_SILENT_CLIENT_MS);
+  pollController();
   server.handleClient();
 }

@@ -348,7 +348,9 @@ test('[FA-remembered] a remembered complete install still opens lights as a door
 
 test('installed control leaves the footer’s pending draft save alone', async ({ page }) => {
   const card = await bootSetUp(page);
+  const hint = page.getByTestId('card-playback-home').getByText('Play patterns uses the card’s saved version. Edit layout opens a different draft.');
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'ready');
+  await expect(hint).toHaveCount(0);
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByTestId('setup-project-name-edit').click();
   await page.getByRole('textbox', { name: 'Project name', exact: true }).fill('Unsaved matrix draft');
@@ -358,10 +360,15 @@ test('installed control leaves the footer’s pending draft save alone', async (
   await expect(footer).toHaveAccessibleName(/Save to card/);
 
   await page.getByRole('button', { name: 'Back to playback' }).click();
+  await expect(hint).toBeVisible({ timeout: 2500 });
   await expectInstalledPlayback(page, card);
   await expect(footer).toHaveAccessibleName(/Save to card/);
   await expect(page.getByTestId('setup-project-name-edit')).toContainText('Unsaved matrix draft');
   expect(card.state.projectName).toBe('Matrix piece');
+  await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.lw_autosave_v3).name)).toBe('Unsaved matrix draft');
+  expect(card.requests.filter(request => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
 });
 
 for (const differentProject of [false, true]) {

@@ -60,7 +60,10 @@ const status = capabilities(functionBody(storage, 'String runtimeStatusJson(', '
 assert.ok(info.includes('timeline') && status.includes('timeline'), 'timeline capability in firmware-info and status');
 assert.match(main, /doc\["capabilities"\]\["timeline"\] = LW_TIMELINE_VERSION;/);
 assert.match(storage, /doc\["capabilities"\]\["timeline"\] = LW_TIMELINE_VERSION;/);
-assert.deepEqual(info.filter((k) => !status.includes(k)).sort(), ['nativeRenderArm', 'outputColor', 'physicalFrameOrder'],
+for (const cap of ['physicalFrameOrder', 'streamLeaseFrame']) {
+  assert.ok(info.includes(cap) && status.includes(cap), cap + ' must be in both status documents');
+}
+assert.deepEqual(info.filter((k) => !status.includes(k)).sort(), ['nativeRenderArm', 'outputColor'],
   'a capability added to /api/firmware-info is also added to /api/status');
 assert.deepEqual(status.filter((k) => !info.includes(k)).sort(), ['clientPattern', 'clientPlaylist', 'lookTuning'],
   'a capability added to /api/status is also added to /api/firmware-info');

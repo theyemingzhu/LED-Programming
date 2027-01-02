@@ -16,7 +16,7 @@ import { departingTabPickup } from '../lib/cardTabRecovery.js';
 import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
 import { switchTargetKey } from '../lib/cardTabs.js';
-import { canControlCard, cardControlGeneration } from '../lib/cardController.js';
+import { canControlCard, cardControlGeneration, watchTabDestination } from '../lib/cardController.js';
 import { getFrameEvidence, getLightsDirector } from '../lib/lightsDirector.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
@@ -76,12 +76,14 @@ function switchCheckFor(selected, stillSelected, signal, expectedProject) {
   const frozen = { ...selected.readiness };
   const { bootId, projectRevision, projectFingerprint } = frozen;
   const { host, operationGeneration, disconnectGeneration } = selected;
-  let checkingLayout = false, unanswered = false;
+  let checkingLayout = false, passiveView = false, unanswered = false;
   // A join can start during the read without changing the boot or project.
   // Once seen, this switch must stop, even if a later cached answer looks ready.
   let wifiPending = wifiJoinPending(selected.readiness?.wifi);
   const matches = next => {
     if (next?.cardId !== cardId) return false;
+    if (passiveView && (next.controller?.active || next.controller?.busy || next.requestedPixels !== frozen.requestedPixels || !next.knownGoodProject
+      || !next.commandReady || !next.outputReady || next.safeMode || next.provisionalSetup)) return false;
     if (wifiJoinPending(next.wifi)) wifiPending = true;
     if (blank && classifyCardReadiness(next, { expectedCardId: cardId }).blank !== true) return false;
     const live = getCardLinkState();
@@ -97,8 +99,9 @@ function switchCheckFor(selected, stillSelected, signal, expectedProject) {
       && live.operationGeneration === operationGeneration && live.disconnectGeneration === disconnectGeneration))
       && matches(live.readiness);
   };
-  const verifyTarget = async ({ offlineLayout = false } = {}) => {
-    checkingLayout = offlineLayout && selected.state === 'connected-direct';
+  const verifyTarget = async ({ offlineLayout = false, passiveView: passive = false } = {}) => {
+    passiveView ||= passive;
+    checkingLayout ||= offlineLayout && selected.state === 'connected-direct';
     if (!current()) return false;
     if (selected.state !== 'connected-direct') return true;
     // After streaming the offline copy a busy card may take longer to
@@ -149,7 +152,7 @@ function liveTabGuard(before, card, tab) {
   if (!key) return null;
   const { host, transport } = before;
   const generation = cardControlGeneration(id);
-  const destination = cardControlGeneration(card.id);
+  const destination = watchTabDestination(next);
   const started = performance.now();
   return () => {
     const live = getCardLinkState();
@@ -157,7 +160,7 @@ function liveTabGuard(before, card, tab) {
     const elapsed = performance.now() - started;
     return elapsed >= 0 && elapsed < 4000 && !live.missedPings && live.host === host && live.transport === transport
       && switchTargetKey(live) === key && generation === cardControlGeneration(id)
-      && destination === cardControlGeneration(card.id) && canControlCard(live);
+      && destination() && canControlCard(live);
   };
 }
 
@@ -374,7 +377,7 @@ export function useFoundCard() {
   const readTabRecords = cloud?.readRecentBrowserProjects || listProjectLibraryRecords;
   // Never carry a departing tab's selection across a change of session.
   const tabPickups = useMemo(() => ({ records: readTabRecords, prior: new Map() }), [readTabRecords]);
-  const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
+  const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false, tabView } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
     const pressedTab = preferInstalled && !foundProject ? tab : null;
     const previous = preferInstalled && getCardLinkState();
@@ -394,6 +397,8 @@ export function useFoundCard() {
       const current = lifecycle();
       const unedited = leaving && from.generation === current.generation && from.editedRevision === current.editedRevision;
       const prior = preferInstalled && !starter && switchCheck.projectId !== project.id && tabPickups.prior.get(card.id);
+      if (pressedTab && !starter && !prior && previous?.card?.id && previous.card.id !== card.id
+        && switchCheck.projectId !== project.id) switchCheck.tabView = tabView;
       const checkEditor = guardSwitchedEditor(selected, readProjectLifecycle);
       const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled, prior, readTabRecords: tabPickups.records });
       if (result?.ok) checkEditor();

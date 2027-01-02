@@ -9,16 +9,18 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const here = new URL('.', import.meta.url);
+const policyHeader = fileURLToPath(new URL('../src/LightweaverClientPolicy.h', here)).split(sep).join('/');
 const read = path => readFileSync(new URL(path, here), 'utf8');
 
 // 1. The HTTP policy, compiled and asked, not pattern-matched.
 const dir = mkdtempSync(join(tmpdir(), 'client-policy-'));
 writeFileSync(join(dir, 'policy.cpp'), `#include <cstdio>
-#include "${new URL('../src/LightweaverClientPolicy.h', import.meta.url).pathname}"
+#include "${policyHeader}"
 int main() {
   const char* methods[] = {"GET", "POST", "OPTIONS", "PUT", "DELETE"};
   const char* uris[] = {"/api/status", "/api/patterns", "/api/zones", "/api/firmware-info", "/api/control", "/api/client-playlist", "/api/client-pattern",
@@ -27,7 +29,7 @@ int main() {
 }
 `);
 execFileSync('g++', ['-std=c++17', '-o', join(dir, 'policy'), join(dir, 'policy.cpp')]);
-const allowed = new Set(execFileSync(join(dir, 'policy'), { encoding: 'utf8' }).trim().split('\n').filter(line => line.endsWith(' 1')).map(line => line.slice(0, -2)));
+const allowed = new Set(execFileSync(join(dir, 'policy'), { encoding: 'utf8' }).trim().split(/\r?\n/).filter(line => line.endsWith(' 1')).map(line => line.slice(0, -2)));
 assert.deepEqual([...allowed].sort(), [
   'GET /api/client-pattern', 'GET /api/client-playlist', 'GET /api/firmware-info', 'GET /api/patterns', 'GET /api/status', 'GET /api/zones',
   'OPTIONS /api/client-pattern', 'OPTIONS /api/client-playlist', 'OPTIONS /api/config', 'OPTIONS /api/control', 'OPTIONS /api/firmware-info', 'OPTIONS /api/patterns',

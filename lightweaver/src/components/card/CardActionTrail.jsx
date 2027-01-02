@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cardActionLabel, clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail,
-  betweenPreviewText, earlierPreviewText, frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, timingHeading,
+  betweenPreviewText, earlierPreviewText, frameCountText, frameTimeoutText, pauseText, recentSaveTiming, saveReasonText, subscribeCardActionTrail, tabReasonText, timingHeading,
 } from '../../lib/cardActionTrail.js';
 import { CURRENT_BOOT_MAX_AGE_MS, currentBootReport } from '../../lib/cardCrashReport.js';
 import './card-action-trail.css';
@@ -19,7 +19,7 @@ function summary(event) {
     : event.step === 'ok' && event.code === 'opened' && ['usb', 'install'].includes(event.kind) ? 'card identified'
     : event.step === 'ok' ? 'confirmed' : event.step === 'start' ? 'started' : event.step;
   const duration = event.elapsed < 1000 ? event.elapsed + ' ms' : (event.elapsed / 1000).toFixed(1) + ' s';
-  const reason = saveReasonText(event.saveReason);
+  const reason = saveReasonText(event.saveReason) || tabReasonText(event);
   const result = layoutSummary(event) || (event.step === 'timer' && reason ? reason : [titles[event.kind], outcome, reason].filter(Boolean).join(' · '));
   return ['#' + event.click, result, duration, event.studioBuild && 'Studio ' + event.studioBuild].filter(Boolean).join(' · ');
 }

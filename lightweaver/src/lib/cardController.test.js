@@ -3,6 +3,7 @@ import test from 'node:test';
 import { beginControllerTest, cardControlBinding, controllerForCommand, controllerMenuScope, createCardController,
   holdConfigCommand, requestCardControl, observeCardController, setCardControllerTest } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
+import { beginCardSwitch } from './cardSwitch.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
 import { findPiece, pieceFromReads, readCardTab } from './placeSession.js';
 
@@ -766,6 +767,81 @@ test('an idle local save grant can expire off-screen before its timer wakes, wit
     assert.ok(c.get(sky).generation > old);
     assert.equal(c.get(spirit).reason, 'save');
     assert.equal(c.sent.length, 0);
+  }
+});
+
+test('a final Stop between tabs cannot renew the idle editor, while other work keeps its heartbeat', async () => {
+  for (const action of ['idle', 'selected again', 'group', 'command', 'save']) {
+    const memory = storage();
+    const c = bench({ storage: memory });
+    const target = link(status(sky, { capabilities: {} }));
+    const other = link(status(spirit, { capabilities: {} }));
+    const expiry = id => JSON.parse(memory.getItem('lw_card_controller_v1:' + id)).expiresAt;
+    c.select(target);
+    await c.request(target, { screen: 'Layout', editor: true, save: action === 'save' });
+    if (action === 'group') c.note(target, 'All together', { groupSignal: new AbortController().signal });
+    const finish = action === 'command' && c.holdCommand(target, c.get(sky).generation);
+    c.select(null);
+    c.advance(1000);
+    c.headers(target); // Last Stop after the opening dialog removed the live controls.
+    c.select(action === 'selected again' ? target : other);
+    if (action !== 'selected again') await c.request(other, { screen: 'Layout', editor: true });
+    c.advance(4000);
+    await c.renew(sky);
+    assert.equal(expiry(sky), action === 'idle' ? 16000 : 21000, action);
+    if (finish) finish();
+    if (action !== 'selected again') {
+      await c.renew(spirit);
+      assert.equal(expiry(spirit), 21000);
+      assert.equal(c.canControl(other), true);
+    }
+  }
+});
+
+test('a read-only return can span only the natural expiry of this window’s idle local destination', async () => {
+  for (const action of ['idle', 'rival', 'rival after expiry', 'release', 'busy', 'missing', 'deadline', 'inactive',
+    'route', 'boot', 'remote', 'unparked', 'group', 'used', 'other layout', 'cancelled']) {
+    const memory = storage();
+    let busy = false;
+    const c = bench({ storage: memory, blocked: () => busy });
+    const target = link(status(sky, action === 'remote' ? {} : { capabilities: {} }));
+    const key = 'lw_card_controller_v1:' + sky;
+    c.select(target);
+    await c.request(target, { screen: 'Layout', editor: true });
+    if (action === 'group') c.note(target, 'All together', { groupSignal: new AbortController().signal });
+    c.select(action === 'unparked' ? null : link(status(spirit)));
+    if (action === 'used') c.headers(target);
+    c.advance(14900);
+    const generation = c.get(sky).generation;
+    const finish = beginCardSwitch(sky);
+    const current = c.watchTabDestination({ ...target.readiness, host: target.host,
+      ...(action === 'other layout' && { projectHead: 'b'.repeat(64) }) });
+    assert.equal(current(), true, action);
+    c.select(null);
+    const before = memory.getItem(key);
+    const other = () => memory.setItem(key, JSON.stringify({ ...JSON.parse(before), owner: 'other', generation: 2, expiresAt: 20000 }));
+    if (action === 'rival') other();
+    if (action === 'release') await c.release(target);
+    if (action === 'busy') busy = true;
+    if (action === 'cancelled') finish();
+    if (action === 'missing') memory.removeItem(key);
+    c.advance(200);
+    await c.renew(sky);
+    if (action === 'rival after expiry') other();
+    if (action === 'deadline') memory.setItem(key, JSON.stringify({ ...JSON.parse(before), expiresAt: 15999 }));
+    if (action === 'inactive') memory.setItem(key, JSON.stringify({ ...JSON.parse(before), active: false }));
+    if (action === 'route') c.observe({ ...target, host: '192.168.1.55' });
+    if (action === 'boot') c.observe(link({ ...target.readiness, bootId: 'other' }));
+    assert.ok(c.get(sky).generation > generation, action);
+    assert.equal(current(), action === 'idle', action);
+    finish();
+    assert.equal(c.canControl(target), false, action);
+    if (action === 'idle') {
+      assert.equal(memory.getItem(key), before);
+      assert.equal(c.get(sky).state, 'free');
+      assert.throws(() => c.headers(target), { reason: 'controller-required' });
+      assert.deepEqual(c.sent, []);
+    }
   }
 });
 

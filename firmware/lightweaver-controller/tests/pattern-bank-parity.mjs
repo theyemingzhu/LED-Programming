@@ -67,7 +67,7 @@ try {
     '-o', binary,
   ], { stdio: 'inherit' });
 
-  assert.deepEqual(run(['--ids']).trim().split('\n'), BANK2_PATTERNS.map(pattern => pattern.id), 'card ids match Studio ids, in order');
+  assert.deepEqual(run(['--ids']).trim().split(/\r?\n/), BANK2_PATTERNS.map(pattern => pattern.id), 'card ids match Studio ids, in order');
   process.stdout.write(run(['--render']));
 
   const rows = [];
@@ -78,7 +78,7 @@ try {
     const settle = bank2PreviewSettleSeconds(pattern);
     const elapsed = ms => (settle > 0 ? Math.round(((ms / 1000) % settle) * 1000) : ms);
     for (const ms of [...TIMES, ...(settle > 0 ? FADE_TIMES : [])]) for (const count of COUNTS) cases.push({ ms, count });
-    const out = run(['--cases'], `${cases.map(c => `${pattern.id} ${c.ms} ${elapsed(c.ms)} ${c.count}`).join('\n')}\n`).trim().split('\n');
+    const out = run(['--cases'], `${cases.map(c => `${pattern.id} ${c.ms} ${elapsed(c.ms)} ${c.count}`).join('\n')}\n`).trim().split(/\r?\n/);
     assert.equal(out.length, cases.length);
     let samples = 0; let within = 0; let max = 0; let worst = '';
     cases.forEach((c, n) => {

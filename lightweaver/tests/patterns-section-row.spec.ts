@@ -62,6 +62,10 @@ async function mockReadyCard(page, project, cardZones, cardId = 'lw-5ec710000001
   await page.route('**/api/control', async route => {
     const body = JSON.parse(route.request().postData() || '{}');
     controlPosts.push(body);
+    const zone = cardZones.find(z => z.id === body.zone);
+    if (zone && body.syncZones === false && !body.patternId && typeof body.brightness === 'number') {
+      zone.brightness = Math.fround(body.brightness);
+    }
     await route.fulfill({ json: { ok: true, cardId, patternId: body.patternId, revision: body.revision } });
   });
   await page.addInitScript(({ id, savedProject }) => {
@@ -92,7 +96,7 @@ test('section rows show their patterns and keep Edit layout available', async ({
     { id: 'out1', name: 'Outer output', pin: 16, runIds: ['run-default-outer-circle'] },
     { id: 'out2', name: 'Inner output', pin: 17, runIds: ['run-default-inner-circle'] },
   ];
-  const zones = compiledZones(project).map(zone => ({ id: zone.id, label: zone.label, ranges: zone.ranges }));
+  const zones = compiledZones(project).map(zone => ({ id: zone.id, label: zone.label, ranges: zone.ranges, brightness: 1 }));
   await mockReadyCard(page, project, zones);
 
   await expect(page.getByTestId('section-pattern-patch-default-outer-circle')).toHaveText('Fire');
@@ -148,6 +152,30 @@ test('section rows show their patterns and keep Edit layout available', async ({
   expect(overflow).toBe(false);
   await editLayout.click();
   await expect(page).toHaveURL(/#screen=layout&mode=draw/);
+});
+
+test('a section highlight uses current neighbor levels and skips an unverified one on the same boot', async ({ page }) => {
+  const project = sectionProject('section-row-refresh');
+  const zones = compiledZones(project).map(zone => ({ ...zone, brightness: 0.8 }));
+  await mockReadyCard(page, project, zones);
+  const inner = page.getByTestId('section-target-patch-default-inner-circle');
+  const outer = zones.find(zone => zone.id === 'default-outer-circle')!;
+  await expect.poll(() => page.evaluate(async id => {
+    const { getCardJourneyEvidence } = await import('/src/lib/cardJourneyEvidence.js');
+    return getCardJourneyEvidence().zones?.find(zone => zone.id === id)?.brightness;
+  }, outer.id)).toBe(0.8);
+  // A live save changed this level without changing the card or boot.
+  outer.brightness = 0.4;
+  await inner.click();
+  const flashes = () => controlPosts.filter(post => post.zone === outer.id && !post.patternId);
+  await expect.poll(flashes).toEqual([
+    { zone: outer.id, syncZones: false, brightness: 0.4 * 0.2 },
+    { zone: outer.id, syncZones: false, brightness: 0.4 },
+  ]);
+  delete outer.brightness;
+  await inner.click();
+  await expect(page.getByText(/could not check the other sections’ brightness/)).toBeVisible();
+  expect(flashes()).toHaveLength(2);
 });
 
 test('dropping a pattern previews only the receiving strip on the verified card', async ({ page }) => {

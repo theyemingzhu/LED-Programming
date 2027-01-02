@@ -4,10 +4,14 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 const web = readFileSync(resolve(import.meta.dirname, '../src/LightweaverWeb.cpp'), 'utf8');
 // Execute the actual emitted browser helper, with a network that never answers.
-const blocks = [...web.matchAll(/"const (?:request|post)=[\s\S]*?"const get=[^\n]*/g)];
-assert.equal(blocks.length, 2);
-for (const block of blocks) {
- const script = [...block[0].matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+// Each page emits three adjacent literals. A bridge elsewhere also defines post.
+for (const handler of ['handleRoot', 'handleAdvancedRoot']) {
+ const start = web.indexOf(`void ${handler}() {`);
+ const end = web.indexOf('\n}', start);
+ assert.ok(start >= 0 && end > start, `missing page handler ${handler}`);
+ const blocks = web.slice(start, end).match(/"const request=[^\r\n]*"\s*"const post=[^\r\n]*"\s*"const get=[^\r\n]*"/g) ?? [];
+ assert.equal(blocks.length, 1, `${handler} needs exactly one request, post and get helper group`);
+ const script = [...blocks[0].matchAll(/"((?:[^"\\]|\\.)*)"/g)]
    .map(match => JSON.parse('"' + match[1] + '"')).join('');
  let aborted = false;
  const context = vm.createContext({setTimeout, clearTimeout, AbortController,

@@ -8,6 +8,9 @@ import { inspectUsbStation, openUsbWifiSession, retryUsbWifiScan, usbWifiErrorMe
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { acknowledgeJoinedCard, readJoinedCardStatus } from './joinedCard.js';
 import { getActiveUsbInspection } from './usbInspection.js';
+import { captureConnectedUsb, connectedUsbIdentity } from './connectedUsbCard.js';
+import { hasPendingUsbFirmwareRecovery } from './cardFirmwareUpdater.js';
+import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import {
   USB_OTHER_PROGRAM_MESSAGE, USB_OTHER_WINDOW_MESSAGE, USB_STUCK_MESSAGE, askOtherWindowsForCable, freeUsbPort, usbPortIsFree,
 } from './usbPortHold.js';
@@ -95,24 +98,47 @@ export async function readUsbCards({
   return results.flatMap(result => result.row ? [result.row] : []);
 }
 
+// An unprepared native close can reset a running card on Windows. Only
+// release the lines for the exact paired connection present at the press.
+// closeEspSerial rechecks this guard between the two driver calls.
+function pairedRelease(port, check) {
+  const { link, selection, currentLink } = check || {};
+  const paired = selection?.paired;
+  const selected = state => state?.expectedCard?.id === paired.id
+    && state.expectedCard.pickerSelectionId === paired.pickerSelectionId;
+  if (!paired?.id || !selected(link) || link.operationGeneration !== selection.operationGeneration) return;
+  return hello => {
+    const proof = captureConnectedUsb(link, { port, hello });
+    if (!proof || !selection.current() || getActiveUsbInspection() || hasStudioHardwareOperation()
+      || hasPendingUsbFirmwareRecovery(paired.id)) return false;
+    const live = currentLink();
+    return selected(live) && Boolean(connectedUsbIdentity(live, proof));
+  };
+}
+
 /** The browser's own list of USB devices. Must be called straight from a press. */
 export async function chooseUsbCard({
-  serial = globalThis.navigator?.serial, signal, hello = helloUsbCard, free = freeUsbPort, askOthers = askOtherWindowsForCable,
+  serial = globalThis.navigator?.serial, signal, hello = helloUsbCard, free = freeUsbPort, askOthers = askOtherWindowsForCable, pairedCheck, onSelected,
 } = {}) {
   if (signal?.aborted) return CANCELLED;
   if (typeof serial?.requestPort !== 'function') return { ok: false, message: 'USB needs Chrome or Edge on a computer.' };
   if (getActiveUsbInspection()) return { ok: false, message: 'Another USB task is using this card. Finish that first.' };
   let port;
   try { port = await serial.requestPort({ filters: USB_CARD_PORTS }); } catch (error) {
-    return { ok: false, message: error?.name === 'NotFoundError' ? 'No USB device was picked. If the list was empty, this computer does not see the card. Use a cable that carries data, not only power, then try again.' : 'The browser did not open its USB list. Try again.' };
+    return { ok: false, message: error?.name === 'NotFoundError'
+      ? 'The browser did not return a USB port. Try again. If the list was empty, check that the cable carries data.'
+      : 'The browser did not open its USB list. Try again.' };
   }
   if (signal?.aborted) return CANCELLED;
   if (!isCardDevice(port)) return { ok: false, message: 'That USB device is no longer there. Check its cable, then try again.' };
+  onSelected?.();
   if (!await free(port, { signal })) {
     return getActiveUsbInspection() ? { ok: false, message: 'Another USB task is using this card. Finish that first.' } : { ok: false, reload: true, message: USB_STUCK_MESSAGE };
   }
   // A port that will not open is told apart from a card that says nothing.
-  const read = () => hello({ port, signal, requireOpen: true, timeoutMs: PRESSED_READ_MS }).then(reply => ({ reply }), error => ({ error }));
+  const nativeReleaseCurrent = pairedRelease(port, pairedCheck);
+  const read = () => hello({ port, signal, requireOpen: true, timeoutMs: PRESSED_READ_MS, nativeReleaseCurrent })
+    .then(reply => ({ reply }), error => ({ error }));
   if (signal?.aborted) return CANCELLED;
   let { reply, error } = await read();
   if (signal?.aborted) return CANCELLED;

@@ -11,6 +11,15 @@ function bench() {
   return { trail: load(), load, storage, advance: ms => { at += ms; }, raw: () => raw };
 }
 
+test('a draft switch reports bounded local comparisons and fixed reasons without project data', () => {
+  const b = bench(), t = b.trail;
+  t.finish(t.begin('switch'), 'draft', { code: 'mismatch', tabReason: 'layout-differs', tabCopies: 3, tabMatches: 2 });
+  t.finish(t.begin('switch'), 'draft', { code: 'mismatch', tabReason: 'Private copy', tabCopies: 25, tabMatches: -1 });
+  const saved = b.load().read();
+  assert.match(formatCardActionTrail(saved), /Saved layout differs from playback · Browser copies 3 · Playback matches 2/);
+  assert.doesNotMatch(b.raw(), /Private copy|"tabCopies":25|"tabMatches":-1/);
+});
+
 test('save timer notes follow one accepted edit, stay bounded and stop at a new action or Clear', () => {
   const b = bench(), t = b.trail;
   const press = () => t.begin('pattern', { screen: 'pattern', cardId: 'private-card', projectId: 'secret-piece' });

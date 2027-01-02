@@ -209,11 +209,17 @@ test('an unmount, changed foreground or newer selection cancels exactly the outs
 
 test('Recent check describes the draft without claiming confirmation', () => {
   const source = read('../components/card/CardActionTrail.jsx');
-  const summary = Function('saveReasonText', 'layoutSummary', source.slice(source.indexOf('const titles ='), source.indexOf('const durationLabel'))
-    + 'return summary;')(trail.saveReasonText, trail.layoutSummary);
+  const summary = Function('saveReasonText', 'layoutSummary', 'tabReasonText',
+    source.slice(source.indexOf('const titles ='), source.indexOf('const durationLabel'))
+    + 'return summary;')(trail.saveReasonText, trail.layoutSummary, trail.tabReasonText);
   const label = code => summary({ click: 2, kind: 'switch', step: 'draft', elapsed: 12, code });
   assert.match(label('mismatch'), /Card switch · editing a separate draft/);
   assert.match(label('unverified'), /editing a draft · match unverified/);
+  trail.finishCardAction(trail.beginCardAction('switch'), 'draft', {
+    code: 'mismatch', tabReason: 'layout-differs', tabCopies: 2, tabMatches: 0,
+  });
+  assert.match(summary(recent().at(-1)),
+    /Card switch · editing a separate draft · Saved layout differs from playback · Browser copies 2 · Playback matches 0/);
 });
 
 test('a group click distinguishes two commands, an actual reply and a lost reply verified by readback', async () => {

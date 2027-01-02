@@ -300,7 +300,14 @@ test('a late Recent file cannot take the project under the pointer', async ({ pa
 });
 
 test('a late Recent file preserves the arrow-key target and both menu actions', async ({ page }) => {
+  // Opening across an account change retires the menu's selection. Settle
+  // the guest session first so only the remembered file arrives late.
+  await new LibraryFixture(null).install(page);
   await openSwitcherLayout(page);
+  await page.getByTestId('topbar-brand').click();
+  await expect(home(page).getByTestId('home-status')).toContainText('Not signed in');
+  await home(page).getByRole('button', { name: 'Close Projects' }).click();
+  await expect(home(page)).toHaveCount(0);
   await seedBrowserProjects(page, ['One', 'Two', 'Three', 'Four', 'Five']);
   await delayRecentFile(page);
   const trigger = page.getByTestId('topbar-project-switcher');
@@ -324,6 +331,33 @@ test('a late Recent file preserves the arrow-key target and both menu actions', 
   await page.keyboard.press('Enter');
   await expect(rows.first()).toContainText('Newer file');
   await expect(rows).toHaveCount(7);
+});
+
+test('a session change closes a held Recent selection without opening a project', async ({ page }) => {
+  await new LibraryFixture('worker').install(page);
+  let release!: () => void;
+  const response = new Promise<void>(done => { release = done; });
+  await page.route('**/api/account/session', async route => {
+    await response;
+    await route.fallback();
+  });
+  const trigger = page.getByTestId('topbar-project-switcher');
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  try {
+    await openSwitcherLayout(page);
+    await seedBrowserProjects(page, ['One', 'Two']);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('menuitem', { name: /^One/ })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: /^Two/ })).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', /^Account:/);
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.locator('.crumb .proj')).toHaveText('Untitled Project');
 });
 
 test('the quick switcher checks a remembered file renamed after hover', async ({ page }) => {

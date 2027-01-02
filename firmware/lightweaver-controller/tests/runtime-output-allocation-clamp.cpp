@@ -55,6 +55,9 @@ struct HostColorPipeline {
 };
 HostColorPipeline outputColorPipeline;
 
+// The day turns colors only (day-light.mjs); it touches no index.
+#include "LightweaverDayLight.h"
+static uint16_t lightweaverDayEmberWeight() { return 0; }
 #include "extracted-output-clamp.inc"
 
 namespace {

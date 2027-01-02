@@ -39,10 +39,21 @@ const openedLayouts = new WeakMap();
 const copyKey = (status, generation, revision) => JSON.stringify([generation, revision,
   status.cardId, status.bootId, status.projectId, status.projectHead, status.projectRevision, status.projectFingerprint]);
 
-export function noteOpenedPickerCopy(read, status, backup, marker) {
+export function noteOpenedPickerCopy(read, status, backup, marker, passiveView = false) {
   if (!read || !marker || !status?.projectHead || status.projectHead !== backup?.head
     || !status.projectId || status.projectId !== backup.projectId || backup.project?.id !== status.projectId) return;
-  openedLayouts.set(read, copyKey(status, marker.generation, marker.revision));
+  openedLayouts.set(read, { key: copyKey(status, marker.generation, marker.revision),
+    view: passiveView && { bootId: status.bootId, projectHead: status.projectHead } });
+}
+
+// The link has moved by the time the outgoing save runs. Match this editor's
+// receipt and installation, never the newly selected card or a persisted ID.
+export function isPassivePickerView(read, project, marker) {
+  const opened = openedLayouts.get(read);
+  const installed = currentInstallation(read());
+  return Boolean(opened?.view && marker.revision === 0 && installed?.verified
+    && installed.cardId === project.origin?.cardId && installed.projectFingerprint === installed.studioFingerprint
+    && opened.key === copyKey({ ...opened.view, ...installed, projectId: project.id }, marker.generation, marker.revision));
 }
 
 // Only the explicit Connect action may switch from an untouched, installed
@@ -57,7 +68,7 @@ export function canFollowPickerCopy({ project, read, status, next, pending = fal
     || !next?.id || next.id === status.cardId || !next.projectId || next.noProject) return false;
   const sharedId = next.projectId === project.id;
   if (!sharedId && status.projectHead && project.origin?.kind === 'card-partial' && project.origin.cardId === status.cardId
-    && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision)) return true;
+    && openedLayouts.get(read)?.key === copyKey(status, state.generation, state.editedRevision)) return true;
   // A reconstruction has an installation receipt and its own saved first
   // view, not a layout receipt. The source may have no offline layout at all.
   // Keep the stricter shared-ID and full-library requirements unchanged.

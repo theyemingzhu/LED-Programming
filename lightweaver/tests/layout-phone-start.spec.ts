@@ -80,6 +80,9 @@ test.describe('by finger', () => {
     await panel.getByRole('button', { name: 'Undo point' }).tap();
     await expect(panel).toContainText('2 points');
     await panel.getByRole('button', { name: 'Finish' }).tap();
+    // While it gets its name, the line stays in view and nothing asks for artwork.
+    await expect(page.getByTestId('pending-draw-line')).toBeVisible();
+    await expect(page.getByTestId('canvas-empty')).toHaveCount(0);
     await page.getByRole('button', { name: '+ Add Strip' }).tap();
     await expect(page.locator('[data-strip-hit]')).toHaveCount(1);
   });

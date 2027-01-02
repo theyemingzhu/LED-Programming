@@ -38,6 +38,12 @@ int main() {
   assert(timelineLevelFactor(200) == 1.0f);
   input.timelineLevel = 1.0f;
 
+  // The time of day, the same way (LightweaverDayLight.h).
+  input.dayLevel = 0.15f;
+  assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 38);
+  assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 255);
+  input.dayLevel = 1.0f;
+
   input.blackedOut = true;
   assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 0);
   assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 0);

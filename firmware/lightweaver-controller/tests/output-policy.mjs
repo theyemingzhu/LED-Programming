@@ -299,3 +299,6 @@ try {
 } finally {
   rmSync(tempDir, { force: true, recursive: true });
 }
+
+// The day is one more factor in this sum, so its own checks run along with it.
+await import('./day-light.mjs');

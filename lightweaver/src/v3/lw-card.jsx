@@ -1869,6 +1869,9 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                     {stripCount > 0 && ` · ${stripCount} ${stripCount === 1 ? 'strip' : 'strips'}`}
                   </p>
                 )}
+                {canPlay && !cardBlackedOut && !freshWorkspace && !cards?.switchingCard && cardLifecycle.state === 'content-mismatch' && (
+                  <p>Play patterns uses the card’s saved version. Edit layout opens a different draft.</p>
+                )}
                 {!canPlay ? (
                   <>
                     <p role="status">{cardLink.activity === 'failed' || cardLink.reason === 'operation-uncertain'

@@ -75,7 +75,8 @@ import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { useStudioFingerprintReader } from '../hooks/useStudioFingerprints.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
-import { matchingPickupRecords } from '../lib/cardPickup.js';
+import { isPassivePickerView, matchingPickupRecords } from '../lib/cardPickup.js';
+import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { confirmCardStudioDraft, writeCardStudioDraft } from '../lib/cardStudioDraft.js';
 import { stagePatternEditHandoff } from '../lib/patternEditSession.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
@@ -1517,6 +1518,21 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     if (fresh && (!original || pickup.firstView !== projectFingerprintRef.current)) return false;
     const records = listProjectLibraryRecords();
     const matches = matchingPickupRecords(original ? pickup.source : project, records, { leaving: !fresh });
+    // An offline layout can already have several identical, unbound copies.
+    // Leaving that untouched view needs no new slot. Never pick one of those
+    // records for editing or use this shortcut as fresh installation evidence.
+    if (!fresh && !original && !project.cardBinding && matches.length > 1) {
+      // An untouched tab view may share its complete contents with both a
+      // clean recovery and an edited draft. Only the clean recovery counts.
+      const clean = row => Number.isSafeInteger(row.createdAt) && row.createdAt > 0 && row.createdAt === row.updatedAt;
+      return !pickup?.pending && !projectLifecycleRef.current.restored && !hasUnsavedChanges(projectLifecycleRef.current)
+        && !readKeepOwed().includes(project.id) && !readActiveProjectLibraryRecordId()
+        && projectFingerprintRef.current === JSON.stringify(project)
+        && project.layout && !project.layout.svgText && !project.layout.layers?.length && !project.layout.backgroundImage
+        && new Set(matches.map(row => row.id)).size === matches.length
+        && matches.every(row => row.id)
+        && (matches.every(clean) || (matches.some(clean) && isPassivePickerView(readProjectLifecycle, project, marker)));
+    }
     if (matches.length || fresh) return matches.length === 1;
     // Opening an older partial directly can add its first verified binding.
     // After a reload this receipt alone must not fork the active document.

@@ -90,6 +90,7 @@ export function whereItLooked(find, cards, canUseUsb) {
     return `${wifi}. USB checked earlier.`;
   }
   if (!canUseUsb) return `${wifi}.`;
+  if (find.cableState === 'choosing') return `${wifi}. Choose the USB port in your browser, then press Connect.`;
   if (find.cableState === 'silent') return `${wifi}. ${USB_NO_REPLY}`;
   if (activeOnly && !onUsb && !find.cableState && find.setupUsbId === find.liveId) {
     return `${wifi}. USB checked during setup.`;

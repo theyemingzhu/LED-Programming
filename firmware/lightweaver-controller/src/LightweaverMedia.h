@@ -10,6 +10,7 @@ static constexpr size_t LW_SEQUENCE_MEDIA_CHUNK_BYTES = 2048;
 static constexpr size_t LW_SEQUENCE_MEDIA_HTTP_MAX_BODY_BYTES = 4096;
 
 void registerLightweaverMedia(WebServer& server);
+bool lightweaverMediaControllerBusy(uint32_t now);
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include <ArduinoJson.h>

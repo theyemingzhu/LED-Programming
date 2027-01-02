@@ -8,6 +8,10 @@ import { LibraryFixture, json, portable } from './harness/libraryFixture';
 import { MIN_TAP } from './harness/tapSize';
 import { chooseProjectAction, projectAction, projectActionsOf } from './harness/projectActions';
 import { openPreferences } from './harness/canvasView';
+import { migrateProject } from '../src/lib/projectModel.js';
+import { compileWiring } from '../src/lib/wiringCompiler.js';
+import { bakeSceneExpressionFlow } from '../src/lib/sceneExpressionRecording.js';
+import { createRecordedSequenceAsset } from '../src/lib/recordedSequenceAsset.js';
 
 async function openTopBarOnlineLibrary(page: Page) {
   await page.getByTestId('topbar-brand').click();
@@ -2251,6 +2255,131 @@ test('losing the session at the replacement prompt keeps the current draft', asy
     await expect(page.getByLabel('Project name')).toHaveValue('Tree draft', { timeout: 2000 });
   } finally {
     fixture.releaseUpdate();
+  }
+});
+
+function olderDrawing(emptyFieldsOnly: boolean) {
+  const project = portable('Mandala', 'lwproj-older-mandala');
+  project.origin = { kind: 'card-partial', cardId: 'lw-012345bbbb02', at: 1 };
+  project.layout.starterPending = false;
+  project.devices.standaloneController.playlist = [
+    { id: 'aurora', patternId: 'aurora', type: 'pattern', label: 'Aurora', enabled: true, createdAt: 0 },
+  ];
+  const saved = migrateProject(project);
+  if (!emptyFieldsOnly) {
+    delete saved.layout.wiring.migrationWarnings;
+    delete saved.layout.wiring.controllerAnchor;
+    delete saved.layout.projectWarnings;
+    const controller = saved.devices.standaloneController;
+    delete controller.playlist[0].dwellSeconds;
+    controller.controls.encoder.patternCycleIds = [];
+  }
+  return saved;
+}
+
+async function openOlderDrawing(page: Page, emptyFieldsOnly: boolean, legacyRecording = false) {
+  const fixture = new LibraryFixture('worker');
+  const original = olderDrawing(emptyFieldsOnly);
+  if (legacyRecording) {
+    // Produce a real reference on the fixture side. The reopened browser has
+    // neither the recording bytes nor a portable bundle to recover them from.
+    const { strips, wiring } = original.layout;
+    const scene = { format: 'lightweaver-expression-scene', version: 1, id: 'legacy', name: 'Legacy recording',
+      defaults: { pattern: { rendererId: 'chase', speed: 1 }, color: { kind: 'palette', colors: ['#ff0000', '#000000'] }, intensity: { brightness: 1 } },
+      steps: [{ id: 'one', label: 'One', holdMs: 1000, transitionFromPrevious: { mode: 'cut', durationMs: 0 },
+        assignments: [{ selection: { domain: 'continuous', areaIds: strips.map(strip => 'strip:' + strip.id),
+          flow: { version: 1, directions: {} } } }] }], loop: { mode: 'once' } };
+    const bakeResult = await bakeSceneExpressionFlow({ scene, strips, wiring, compiledWiring: compileWiring({ strips, wiring }), fps: 1 });
+    const { asset } = await createRecordedSequenceAsset({ kind: 'expression-scene', bakeResult });
+    original.devices.standaloneController.sequenceAssets = [asset];
+  }
+  const project = fixture.seed(original.name, { revisions: [original] });
+  await fixture.install(page);
+  await openLibrary(page);
+  await page.getByTestId('cloud-project-row').getByRole('button', { name: 'Open' }).click();
+  const saved = page.getByTestId('project-online-status');
+  await expect(saved).toHaveText('Saved online');
+  const link = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_cloud_active_project_v1')!));
+  const acknowledged = await link();
+  expect(acknowledged).toMatchObject({ id: project.id, syncedRevision: 1 });
+  return { project, original, fixture, acknowledged, link, saved };
+}
+
+for (const emptyFieldsOnly of [true, false]) test('reopening an untouched older drawing keeps its online revision, empty fields only=' + emptyFieldsOnly, async ({ page }) => {
+  const { project, original, fixture, acknowledged, link, saved } = await openOlderDrawing(page, emptyFieldsOnly);
+  for (let round = 0; round < 2; round++) {
+    const read = page.waitForResponse('**/api/library/projects/' + project.id);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await read;
+    await expect(saved).toHaveText('Saved online');
+    // Observe beyond the normal 900 ms online save, even if the saved label
+    // appeared before the reload's association check completed.
+    await page.waitForTimeout(1200);
+    expect(fixture.updateCount).toBe(0);
+    expect(project.revision).toBe(1);
+    expect(project.document).toEqual(original);
+    expect(await link()).toEqual(acknowledged);
+  }
+});
+
+for (const dropReference of [false, true]) test('a missing legacy recording blocks automatic recovery, dropped reference=' + dropReference, async ({ page }) => {
+  const { project, original, fixture, acknowledged, link } = await openOlderDrawing(page, true, true);
+  await expect(page.locator('body')).toContainText('Recording missing.');
+  if (dropReference) await page.addInitScript(() => {
+    for (const key of ['lw_autosave_v3', 'lw_autosave_v3_backup']) {
+      const draft = JSON.parse(localStorage.getItem(key) || '{}');
+      if (draft.id !== 'lwproj-older-mandala') continue;
+      draft.devices.standaloneController.sequenceAssets = [];
+      localStorage.setItem(key, JSON.stringify(draft));
+    }
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect.soft(page.locator('body')).toContainText('Online conflict', { timeout: 6000 });
+  expect(fixture.updateCount).toBe(0);
+  expect(project.document).toEqual(original);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3')!)
+    .devices.standaloneController.sequenceAssets.length)).toBe(dropReference ? 0 : 1);
+  expect(await link()).toEqual(acknowledged);
+});
+
+for (const change of ['revision', 'content'] as const) test('opening defaults cannot acknowledge changed online ' + change, async ({ page }) => {
+  const { project, fixture, acknowledged, link } = await openOlderDrawing(page, false);
+  if (change === 'revision') project.revision++;
+  // A change that also produces the same defaults must still invalidate
+  // the raw server digest, even if its revision did not advance.
+  if (change === 'content') project.document.layout.sectionFamilies = [];
+  const online = structuredClone(project.document);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('body')).toContainText('Online conflict', { timeout: 6000 });
+  expect(fixture.updateCount).toBe(0);
+  expect(project.document).toEqual(online);
+  expect(await link()).toEqual(acknowledged);
+});
+
+for (const change of ['control', 'layout', 'foreign partial'] as const) test('reopening an older drawing protects a recovered ' + change, async ({ page }) => {
+  const { project, original, fixture } = await openOlderDrawing(page, false);
+  // The same cloud link survives, but the recovered document has independently
+  // changed. Even a clean lifecycle record cannot stand in for a content check.
+  await page.addInitScript(({ change, id }) => {
+    const draft = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    if (draft.id !== id) return;
+    if (change === 'control') draft.devices.standaloneController.controls.encoder.brightnessStep = 24;
+    if (change === 'layout') draft.layout.stripDensities = { [draft.layout.strips[0].id]: 72 };
+    if (change === 'foreign partial') draft.origin.cardId = 'lw-012345aaaa01';
+    for (const key of ['lw_autosave_v3', 'lw_autosave_v3_backup']) localStorage.setItem(key, JSON.stringify(draft));
+  }, { change, id: original.id });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  if (change === 'foreign partial') {
+    await expect(page.locator('body')).toContainText('Online conflict', { timeout: 6000 });
+    expect(fixture.updateCount).toBe(0);
+    expect(project.document).toEqual(original);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3')!).origin.cardId)).toBe('lw-012345aaaa01');
+  } else {
+    await expect.poll(() => fixture.updateCount).toBe(1);
+    await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+    expect(project.revision).toBe(2);
+    if (change === 'control') expect(project.document.devices.standaloneController.controls.encoder.brightnessStep).toBe(24);
+    if (change === 'layout') expect(project.document.layout.stripDensities).toEqual({ [original.layout.strips[0].id]: 72 });
   }
 });
 
