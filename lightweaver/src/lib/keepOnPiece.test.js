@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as keep from './keepOnPiece.js';
 import { KEEP_TRIES, cardHoldsDesign, cardSaveHoldsUpdate, holdUpdateForCardSave, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
 import { followOf, followRetryDelay } from './followState.js';
+import { layoutBackupWarning } from './cardLayoutBackup.js';
 
 const due = { pending: true, owed: ['a'], projectId: 'a', held: false, saving: false, tries: 0 };
 
@@ -232,14 +233,16 @@ test('Layout cannot schedule an unverified, stale or incomplete installation eve
 test('Layout compares the last quiet firmware read with the verified binding before syncing a project', async () => {
   const app = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
   const code = app.slice(app.indexOf('const saveProjectToCard = useCallback'), app.indexOf('// The card holds what this browser last saved'));
-  const attempt = async (installation, before, byItself = true, { switching = false, current = true, returned = live } = {}) => {
+  const attempt = async (installation, before, byItself = true, { switching = false, current = true, returned = live, reason } = {}) => {
     const noop = () => {};
     const writes = [];
     const backups = [];
+    const warnings = [];
     let reading = before;
     const deps = { ...keep, cardLink: { card: { id }, readiness: live, host: 'lightweaver.local', validatedBootId: 'boot' },
       cloudLibrary: { session: null }, isProjectLifecycleMarkerCurrent: () => current, cardSwitchPending: () => switching,
-      saveCardBackupAfterInstall: async options => { backups.push(options); return { ok: true }; },
+      saveCardBackupAfterInstall: async options => { backups.push(options); return reason ? { ok: false, reason } : { ok: true }; },
+      layoutBackupWarning, getCardLinkState: () => ({ card: { id } }), publishNotice: notice => warnings.push(notice),
       projectLifecycle: { installation }, currentProjectId: 'tree', cardStatus: {}, cardSaveRef: {}, setCardSavePending: noop,
       dismissNoticeKey: noop, beginEditorSave: noop, noteCardAction: noop, finishCardAction: noop, useCallback: fn => fn,
       prepareEditorSave: async () => () => true, withStudioHardwareOperation: (_kind, work) => work(),
@@ -265,6 +268,10 @@ test('Layout compares the last quiet firmware read with the verified binding bef
       assert.equal(backups[0].project.id, live.projectId);
       assert.equal(backups[0].previousStatus, live);
       assert.equal(backups[0].sameBootSave.evidence, returned);
+      if (reason) {
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0].title, reason === 'too-big' ? /did not fit/ : /Playback saved.*previous layout.*SVG/);
+      }
     }
     return writes;
   };
@@ -272,6 +279,7 @@ test('Layout compares the last quiet firmware read with the verified binding bef
   assert.deepEqual(await attempt(record, { ...live, bootId: 'restart' }), []);
   assert.deepEqual(await attempt(record, { ...live, projectFingerprint: undefined }), []);
   assert.deepEqual(await attempt(record, live), [false]);
+  for (const reason of ['too-big', 'svg-protected']) assert.deepEqual(await attempt(record, live, true, { reason }), [false]);
   assert.deepEqual(await attempt({ ...record, verified: false }, live, false), [true]);
   assert.deepEqual(await attempt(record, live, true, { switching: true }), [false]);
   assert.deepEqual(await attempt(record, live, true, { current: false }), [false]);

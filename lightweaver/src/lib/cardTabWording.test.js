@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { cardFooterNeedsSave, cardReportedLedCount, deriveCardLifecycle } from './cardLifecycle.js';
 import { deriveCardSessionView } from './cardSessionView.js';
 import * as bar from './cardTabs.js';
+import { CHIP_FRESH_MS, chipFirmware } from './cardChipFirmware.js';
 
 // Render the actual tab and its open menu together, without mounting any transport.
 const source = file => readFileSync(new URL('../components/card/' + file, import.meta.url), 'utf8')
@@ -25,7 +26,7 @@ function render(project, { live = true, selected = true } = {}) {
   const lifecycle = deriveCardLifecycle({ link, project: open });
   const session = deriveCardSessionView({ link, lifecycle, project: open });
   const deps = {
-    ...React, React, ...bar, cardFooterNeedsSave, cardReportedLedCount, openTabId: tab.id,
+    ...React, React, ...bar, CHIP_FRESH_MS, chipFirmware, cardFooterNeedsSave, cardReportedLedCount, openTabId: tab.id,
     useCardTabs: () => ({ tabs: [tab], edited: selected ? tab : null, liveId: id, connected: true, artworks: [] }),
     useLiveCardMenu: () => ({ cardLink: link, summary: { project: { state: 'matches', line: 'Tree is on this card' } } }),
     useProject: () => ({ projectId: 'tree' }), useFoundCard: () => ({}), useOptionalCloudLibrary: () => null,

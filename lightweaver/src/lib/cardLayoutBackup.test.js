@@ -3,31 +3,40 @@ import assert from 'node:assert/strict';
 import { createDefaultProject } from './projectModel.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { CARD_PROJECT_MAX_BYTES, layoutBackupFromProject, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
+import { canonicalProjectJson, createProjectEnvelope } from './projectRepository.js';
 
 function artworkProject() {
   const project = createDefaultProject();
   project.id = 'lwproj-gallery-lotus';
   project.name = 'Gallery Lotus';
-  project.layout.svgText = `<svg>${'<path d="M0 0L10 10"/>'.repeat(200)}</svg>`;
-  project.layout.layers = [{ layerId: 'art', name: 'Lotus', pathData: 'M0 0L5 5' }];
-  project.layout.layerOrder = [{ type: 'layer', id: 'art' }];
+  project.layout.svgText = '<svg viewBox="0 0 20 20"><title>Lotus 花</title><path d="M0 0L3 4"/><path d="M0 0L6 8"/></svg>';
+  project.layout.layers = [
+    { layerId: 'art', name: 'Lotus', pathData: 'M0 0L3 4', subPaths: [{ pathId: 'petal', pathData: 'M0 0L3 4', svgLength: 5 }] },
+    { layerId: 'stem', name: 'Stem', pathData: 'M0 0L6 8', svgLength: 10 },
+  ];
+  project.layout.layerOrder = [{ type: 'layer', id: 'stem' }, { type: 'layer', id: 'art' }];
   project.layout.logo = 'data:image/png;base64,AAAA';
   return project;
 }
 
-test('the backup drops artwork and keeps the layout, with an owner marker', () => {
+test('the layout backup keeps the SVG, measured paths and order alongside the wiring and owner', () => {
   const project = artworkProject();
+  project.live = { ...project.live, recording: true };
+  project.embeddedCustomPatterns = [{ id: 'private', source: 'custom pattern' }];
+  const original = structuredClone(project);
   const backup = layoutBackupFromProject(project, { owner: { accountId: 'adrian', name: 'Adrian' }, at: 1234 });
-  assert.equal(backup.layout.svgText, null);
-  assert.deepEqual(backup.layout.layers, []);
+  assert.equal(backup.layout.svgText, project.layout.svgText);
+  assert.deepEqual(backup.layout.layers, project.layout.layers);
+  assert.deepEqual(backup.layout.layerOrder, project.layout.layerOrder);
   assert.equal(backup.layout.logo, '');
+  assert.equal(backup.live.recording, false);
+  assert.equal(backup.embeddedCustomPatterns, undefined);
   assert.equal(backup.id, project.id);
   assert.equal(backup.name, 'Gallery Lotus');
   assert.deepEqual(backup.layout.strips, project.layout.strips);
   assert.deepEqual(backup.layout.wiring, project.layout.wiring);
   assert.deepEqual(backup.backup, { kind: 'layout-only', owner: { accountId: 'adrian', name: 'Adrian' }, at: 1234 });
-  assert.ok(JSON.stringify(backup).length < JSON.stringify(project).length);
-  assert.equal(project.layout.svgText.startsWith('<svg>'), true, 'the input is never changed');
+  assert.deepEqual(project, original, 'the input is never changed');
 });
 
 test('an unsigned backup has no owner', () => {
@@ -35,11 +44,14 @@ test('an unsigned backup has no owner', () => {
   assert.equal(layoutBackupFromProject(artworkProject(), { owner: { accountId: '' } }).backup.owner, null);
 });
 
-test('stripping artwork keeps the card fingerprint identical', () => {
+test('adding the drawing to the layout backup keeps the playback fingerprint identical', () => {
   const project = artworkProject();
   const original = cardProjectFingerprint(project);
   assert.ok(original);
   assert.equal(cardProjectFingerprint(layoutBackupFromProject(project)), original);
+  const legacy = layoutBackupFromProject(project);
+  Object.assign(legacy.layout, { svgText: null, layers: [], layerOrder: [] });
+  assert.equal(cardProjectFingerprint(legacy), original);
 });
 
 function fakeAuthority({ ownerCapability = 'cap' } = {}) {
@@ -73,18 +85,50 @@ test('a card that needs a touch is skipped, never written', async () => {
   assert.equal(called, false);
 });
 
-test('a no-touch card is written once and the result reports the bytes', async () => {
+test('a no-touch card stores the exact drawing once and reports all bytes on readback', async () => {
   let seen;
+  let writes = 0;
+  const head = 'a'.repeat(64);
+  const project = artworkProject();
   const result = await writeCardLayoutBackup({
-    authority: fakeAuthority(), project: artworkProject(), card: { capabilities: { ownerNoTouch: 1 } },
-    owner: { accountId: 'adrian', name: 'Adrian' }, expectedHead: 'abc',
-    saveSource: async args => { seen = args; return { ok: true }; },
+    authority: fakeAuthority(), project, card: { capabilities: { ownerNoTouch: 1 } },
+    owner: { accountId: 'adrian', name: 'Adrian' }, expectedHead: head,
+    saveSource: async args => { writes++; seen = args; return { ok: true, envelope: args.envelope }; },
   });
   assert.equal(result.ok, true);
   assert.ok(result.bytes > 0 && result.bytes < CARD_PROJECT_MAX_BYTES);
-  assert.equal(seen.expectedHead, 'abc');
+  assert.equal(writes, 1);
+  assert.equal(seen.expectedHead, head);
   assert.equal(seen.envelope.project.backup.kind, 'layout-only');
-  assert.equal(seen.envelope.project.layout.svgText, null);
+  const { envelope } = seen;
+  assert.equal(result.bytes, new TextEncoder().encode(canonicalProjectJson(envelope)).byteLength);
+  assert.equal(result.verifiedHead, envelope.contentHash);
+  const found = await readCardLayoutBackup({
+    authority: fakeAuthority(), repositoryFactory: () => ({
+      list: async () => [{ projectId: project.id, head: result.verifiedHead }],
+      read: async () => JSON.parse(canonicalProjectJson(envelope)),
+    }),
+  });
+  assert.ok(found);
+  assert.equal(found.project.layout.svgText, project.layout.svgText);
+  assert.deepEqual(found.project.layout.layers, project.layout.layers);
+  assert.deepEqual(found.project.layout.layerOrder, project.layout.layerOrder);
+});
+
+test('an oversized SVG fails the whole layout backup before any upload, even when its character count fits', async () => {
+  const project = artworkProject();
+  project.layout.svgText = `<svg><desc>${'花'.repeat(CARD_PROJECT_MAX_BYTES / 3)}</desc><path d="M0 0L3 4"/></svg>`;
+  assert.ok(project.layout.svgText.length < CARD_PROJECT_MAX_BYTES);
+  let writes = 0;
+  const result = await writeCardLayoutBackup({
+    authority: fakeAuthority(), project, card: { ownerNoTouch: 1 }, expectedHead: 'a'.repeat(64),
+    saveSource: async () => { writes++; return { ok: true }; },
+  });
+  assert.equal(result.reason, 'too-big');
+  assert.equal(result.ok, false);
+  assert.ok(result.bytes > CARD_PROJECT_MAX_BYTES);
+  assert.equal(writes, 0);
+  assert.equal(result.verifiedHead, undefined);
 });
 
 test('only the matching readback supplies a new layout head for a later card switch', async () => {
@@ -141,7 +185,6 @@ test('a backup over the card limit says too-big and sends nothing; failures neve
 });
 
 test('one lost read keeps the same permission and repeats only the interrupted GET', async () => {
-  const { createProjectEnvelope } = await import('./projectRepository.js');
   const envelope = createProjectEnvelope(layoutBackupFromProject(artworkProject()));
   for (const stage of ['list', 'read']) {
     const calls = [];
@@ -185,7 +228,6 @@ test('a refused or revoked layout read stops and an interrupted read has one ret
 });
 
 test('a different project or revision returned after the list cannot inherit its head', async () => {
-  const { createProjectEnvelope } = await import('./projectRepository.js');
   const envelope = createProjectEnvelope(layoutBackupFromProject(artworkProject()));
   for (const entry of [{ projectId: 'different', head: envelope.contentHash }, { projectId: envelope.projectId, head: 'old' }]) {
     const repositoryFactory = () => ({ list: async () => [entry], read: async () => envelope });
@@ -193,9 +235,9 @@ test('a different project or revision returned after the list cannot inherit its
   }
 });
 
-test('reading returns the stored backup, or null on any failure', async () => {
+test('a legacy layout-only copy without artwork remains readable, or null on any failure', async () => {
   const stripped = layoutBackupFromProject(artworkProject(), { owner: { accountId: 'adrian', name: 'Adrian' } });
-  const { createProjectEnvelope } = await import('./projectRepository.js');
+  Object.assign(stripped.layout, { svgText: null, layers: [], layerOrder: [] });
   const envelope = createProjectEnvelope(stripped);
   const repositoryFactory = () => ({ list: async () => [{ projectId: envelope.projectId, head: envelope.contentHash }], read: async () => envelope });
   const found = await readCardLayoutBackup({ authority: fakeAuthority(), card: { ownerNoTouch: 1 }, repositoryFactory });
@@ -203,6 +245,7 @@ test('reading returns the stored backup, or null on any failure', async () => {
   assert.equal(found.head, envelope.contentHash);
   assert.deepEqual(found.owner, { accountId: 'adrian', name: 'Adrian' });
   assert.equal(found.project.name, 'Gallery Lotus');
+  assert.equal(found.project.layout.svgText, null);
   const empty = await readCardLayoutBackup({ authority: fakeAuthority(), repositoryFactory: () => ({ list: async () => [], read: async () => null }) });
   assert.equal(empty, null);
   const broken = await readCardLayoutBackup({ authority: fakeAuthority(), repositoryFactory: () => ({ list: async () => { throw new Error('x'); } }) });

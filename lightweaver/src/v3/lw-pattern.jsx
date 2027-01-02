@@ -15,7 +15,7 @@ import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useS
 import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx';
 import { useCardTabs } from './CardTabsContext.jsx';
 import { cardSwitchPending } from '../lib/cardSwitch.js';
-import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
+import { layoutBackupWarning } from '../lib/cardLayoutBackup.js';
 import { awaitingPatternSave, passivePatternAccessLoss, splitPatternCardNotice, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
 import { canRetryPreviewTile, stockPreviewKey } from '../lib/previewRecovery.js';
@@ -592,7 +592,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       () => manualLayoutIssue(link, projectId, installation, generation));
     return issue ? (
       <div role="status" data-testid="card-layout-warning">
-        <UiCard tone="warning" title={issue === 'full' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE : 'Studio could not verify the offline layout copy.'} />
+        <UiCard tone="warning" title={layoutBackupWarning(issue) || 'Studio could not verify the offline layout copy.'} />
       </div>
     ) : null;
   }
@@ -3754,7 +3754,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           setRestartPick(pick => pick?.plan === plan ? { ...pick, verifiedBoot: evidence.bootId } : null);
         }
         if (projectAuthorizationRef.current === authorizationAtSave && !backup.ok) {
-          if (backup.reason === 'too-big') setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+          const warning = layoutBackupWarning(backup.reason);
+          if (warning) setStatus(warning);
           else if (!['touch-required', 'missing-evidence', 'card-changed', 'project-changed'].includes(backup.reason)) {
             setStatusKind('info');
             setStatus('The lights are updated. The offline layout copy was not refreshed.');

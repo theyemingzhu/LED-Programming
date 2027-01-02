@@ -247,6 +247,7 @@ const layoutStages = {
 };
 const layoutResults = {
   verified: 'verified', timeout: 'timed out', refused: 'request refused', protected: 'previous copy protected',
+  'svg-protected': 'previous layout kept to protect the SVG',
   interrupted: 'interrupted', changed: 'card or project not confirmed', full: 'insufficient space', unconfirmed: 'unconfirmed',
 };
 export function layoutSummary(event) {
@@ -468,6 +469,7 @@ export function createCardActionTrail({ now = Date.now, storage = session(), stu
         const { cardId, bootId, projectId, revision, screen, transport } = receipt;
         const layoutResult = result?.ok === true && typeof result.verifiedHead === 'string' && /^[a-f0-9]{64}$/i.test(result.verifiedHead) ? 'verified'
           : result?.reason === 'too-big' ? 'full'
+          : result?.reason === 'svg-protected' ? 'svg-protected'
           : fields.layoutResult.has(check.issue) && check.issue !== 'verified' ? check.issue
           : ['card-changed', 'project-changed'].includes(result?.reason) ? 'changed'
           : ['head-conflict', 'full-project', 'different-project'].includes(result?.reason) ? 'protected'

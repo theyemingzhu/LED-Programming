@@ -40,7 +40,7 @@ function confirmPut(tab, item) {
   return { kind: 'confirm', item, expectedProject, empty: tab.empty, piece: tab.piece, confirmed: tab.saved?.confirmed };
 }
 
-export function CardTabMenu({ id, tab, live, editingNote, anchorRef, onClose, statusWord, connected, surface, onSurface, autoOpened, updateReady, releaseBuild, actions, firstStep = '', notice = '' }) {
+export function CardTabMenu({ id, tab, live, editingNote, anchorRef, onClose, statusWord, connected, surface, onSurface, autoOpened, installedFirmware, onReviewFirmware, releaseBuild, actions, firstStep = '', notice = '' }) {
   const popRef = useRef(null);
   const { projectId, projectName, layoutHasLights } = useProject();
   const cloud = useOptionalCloudLibrary();
@@ -183,7 +183,7 @@ export function CardTabMenu({ id, tab, live, editingNote, anchorRef, onClose, st
   });
 
   const firmware = summary?.firmware;
-  const installed = tab.answer?.firmwareBuild;
+  const installed = installedFirmware?.build;
   const lights = tab.isLive ? cardReportedLedCount(live?.cardLink?.readiness || {}) : tab.saved?.summary?.leds || 0;
   const playing = lookName(tab);
 
@@ -258,8 +258,8 @@ export function CardTabMenu({ id, tab, live, editingNote, anchorRef, onClose, st
               {firmware.verdict && <span className={`cs-verdict is-${firmware.kind}`} data-testid="card-summary-firmware-verdict">{firmware.verdict}</span>}
             </div>
           ) : installed ? (
-            <div className="ct-row"><span>Firmware {installed}{releaseBuild ? `, latest ${releaseBuild}` : ''}</span>
-              {updateReady && canChange && <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => withCard('update', actions.update)}>Update</button>}</div>
+            <div className="ct-row"><span>Firmware {installedFirmware.version && installedFirmware.version + ', build '}{installed}{releaseBuild ? `, latest ${releaseBuild}` : ''}</span>
+              {installedFirmware.update && canChange && <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => onReviewFirmware(tab)}>Update</button>}</div>
           ) : null}
           {lights > 0 && (
             <div className="ct-row"><span>Lights: {lights}</span>{canChange && connected && <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => withCard('check', actions.check)}>Check</button>}</div>

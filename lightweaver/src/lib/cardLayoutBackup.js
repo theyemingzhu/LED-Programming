@@ -1,12 +1,9 @@
-// The card's small OFFLINE BACKUP of a project: strip positions and wiring only.
+// The card's offline copy of an editable layout.
 //
-// The cloud library is the source of truth for projects and artwork. The card
-// keeps just enough to reopen the layout at an install with no internet or
-// sign-in: the strips, wiring, patch board, sections, looks and controller
-// settings, with no artwork, no SVG and no image assets. It rides the card's
-// EXISTING editable project store (/api/projects/*, 768 KB per project), so it
-// needs no firmware change. Nothing here ever throws; a backup that cannot be
-// written is a quiet "not saved", never a failed save.
+// Keep the original SVG together with its measured paths, layer order and
+// wiring so the layout can reopen offline. The existing 'layout-only' marker
+// also identifies older copies made without artwork. If the complete envelope
+// is too large, report that separately from the already verified playback.
 
 import { cardNeedsTouch } from './cardNeedsTouch.js';
 import { retryWhileTransient } from './cardTransientFailure.js';
@@ -19,6 +16,12 @@ export const LAYOUT_BACKUP_KIND = 'layout-only';
 /** The firmware's per-project limit (LW_PROJECT_MAX_BYTES). */
 export const CARD_PROJECT_MAX_BYTES = 768 * 1024;
 export const LAYOUT_BACKUP_TOO_BIG_SENTENCE = 'Saved. The offline backup did not fit on the card.';
+
+export function layoutBackupWarning(reason) {
+  if (reason === 'too-big' || reason === 'full') return LAYOUT_BACKUP_TOO_BIG_SENTENCE;
+  if (reason === 'svg-protected') return 'Playback saved. The card kept its previous layout to protect the SVG.';
+  return '';
+}
 
 function stripEmbeddedBlobs(value) {
   if (typeof value === 'string') return /^data:/i.test(value) ? '' : value;
@@ -35,11 +38,9 @@ function normalizeOwner(owner) {
   return { accountId, name: String(owner?.name || '').trim() };
 }
 
-/** A copy of the project with the artwork taken out and a `backup` marker added. Pure. */
+/** Copy the editable layout, excluding unrelated assets and custom pattern source. */
 export function layoutBackupFromProject(project, { owner = null, at = Date.now() } = {}) {
-  // Embedded custom pattern source stays out: the card's copy has a hard size budget.
   const copy = stripEmbeddedBlobs(structuredClone(withoutEmbeddedCustomPatterns(project || {})));
-  copy.layout = { ...(copy.layout || {}), svgText: null, layers: [], layerOrder: [] };
   // A recording is performance data, not layout.
   if (copy.live && typeof copy.live === 'object') copy.live = { ...copy.live, recording: false };
   copy.backup = { kind: LAYOUT_BACKUP_KIND, owner: normalizeOwner(owner), at: Number(at) || Date.now() };
@@ -84,8 +85,8 @@ export async function writeCardLayoutBackup({
       const status = await authority.request('/api/status');
       head = String(status?.projectHead || '') || null;
     }
-    const stripped = layoutBackupFromProject(project, { owner, at: now() });
-    const envelope = createProjectEnvelope(stripped, {
+    const backup = layoutBackupFromProject(project, { owner, at: now() });
+    const envelope = createProjectEnvelope(backup, {
       parentHash: head || null,
       localRevision: 1,
       modifiedAt: now(),

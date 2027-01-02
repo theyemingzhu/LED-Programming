@@ -4,6 +4,7 @@ import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { openVerifiedTabCopy } from './cardTabProject.js';
 import { createDefaultProject } from './projectModel.js';
 import { layoutBackupFromProject } from './cardLayoutBackup.js';
+import { createProjectEnvelope, validateProjectEnvelope } from './projectRepository.js';
 
 function tab() {
   const project = createDefaultProject();
@@ -202,6 +203,63 @@ function repeatedPartials() {
   }
   return fixture;
 }
+
+function illustratedBackup() {
+  const fixture = repeatedPartials();
+  const { options, records, copy } = fixture;
+  options.tabView = {};
+  records.shift();
+  for (const row of records) row.project.cardBinding.projectRevision = 18;
+  const project = structuredClone(copy.project);
+  delete project.origin;
+  project.cardBinding = { cardId: options.link.card.id, projectRevision: 18 };
+  project.layout.svgText = '<svg viewBox="0 0 3 4"><path d="M0 0L3 4"/></svg>';
+  project.layout.layers = [{ layerId: 'leaf', name: 'Leaf', pathData: 'M0 0L3 4', svgLength: 5 }];
+  project.layout.layerOrder = [{ type: 'layer', id: 'leaf' }];
+  const saved = validateProjectEnvelope(createProjectEnvelope(layoutBackupFromProject(project)));
+  copy.project = structuredClone(saved.project);
+  copy.head = options.link.readiness.projectHead = saved.contentHash;
+  return fixture;
+}
+
+test('a tab opens the exact illustrated card layout independently of older unillustrated partials', async () => {
+  const { options, records, copy, calls } = illustratedBackup();
+  const before = structuredClone({ records, copy, remote: options.remote });
+  const open = options.openLayout;
+  options.openLayout = (...args) => {
+    assert.deepEqual(args[4], { passiveView: true });
+    return open(...args);
+  };
+  assert.equal(cardProjectFingerprint(copy.project), options.link.readiness.projectFingerprint);
+  assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].head, copy.head);
+  assert.equal(calls[0].project.cardBinding, undefined);
+  assert.deepEqual(calls[0].project.layout, copy.project.layout);
+  assert.deepEqual({ records, copy, remote: options.remote }, before);
+});
+
+test('an illustrated tab still rejects local artwork, another card, a stale head or different playback', async () => {
+  for (const change of [
+    ({ records }) => { records[0].project.layout.svgText = '<svg/>'; },
+    ({ records }) => { records[1].project.layout.layers = [{ layerId: 'draft' }]; },
+    ({ records }) => { records[1].project.origin.cardId = 'other'; },
+    ({ records }) => { records[1].project.cardBinding.cardId = 'other'; },
+    ({ copy }) => { copy.project.cardBinding.cardId = 'other'; },
+    ({ copy }) => { copy.head = 'c'.repeat(64); },
+    ({ copy }) => { copy.project.devices.standaloneController.led.brightnessLimit = 0.45; },
+    ({ options }) => { options.link.validatedBootId = 'prior'; },
+    ({ options }) => { options.saved.ok = false; },
+    ({ options }) => { delete options.tabView; },
+  ]) {
+    const { options, records, copy, calls } = illustratedBackup();
+    change({ options, records, copy });
+    const before = structuredClone(records);
+    assert.equal(await openVerifiedTabCopy(options), null, String(change));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(records, before);
+  }
+});
 
 function editedCopies() {
   const fixture = repeatedPartials();

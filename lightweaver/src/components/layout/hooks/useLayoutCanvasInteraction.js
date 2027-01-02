@@ -440,15 +440,22 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // any pan or zoom moves the view off it, and a resize then keeps the drawing
   // exactly where it is on screen. Nothing else needs to clear it.
   const fitViewRef = useRef({ zoom: 1, panX: 0, panY: 0 });
+  const hasArtwork = Boolean(svgText);
+  const previousFit = useRef({ fitRequest, hasArtwork });
   useLayoutEffect(() => {
-    if (!fitRequest) return;
+    // An installed layout may first show only strips. Fit the drawing as
+    // soon as it arrives, even though the open project did not change.
+    const previous = previousFit.current;
+    previousFit.current = { fitRequest, hasArtwork };
+    const arrived = hasArtwork && !previous.hasArtwork;
+    if (!arrived && previous.fitRequest === fitRequest) return;
     const fit = measureFitAll();
     fitViewRef.current = fit;
-    const glide = fitGlideRef.current;
+    const glide = !arrived && fitGlideRef.current;
     fitGlideRef.current = false;
     if (glide) glideTo(fit);
     else { cancelGlide(); applyView(fit); }
-  }, [fitRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fitRequest, hasArtwork]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Stage borrows the canvas at another size: it notes the camera on the way in
   // and puts it back on the way out (a fitted view is simply fitted again).

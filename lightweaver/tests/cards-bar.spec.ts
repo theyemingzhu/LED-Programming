@@ -5,6 +5,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createDefaultProject, migrateProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
+import { projectSkeletonFromCardStatus } from '../src/lib/discoveryCommit.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
@@ -53,7 +54,7 @@ async function studio(page: Page, baseURL: string, {
   sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
   mixedHints = false, sameSuffix = false, sameElement = false, durablePair = false, guarded = false,
-  localStudio = false, mixedFirmware = false,
+  localStudio = false, mixedFirmware = false, accountOnlyName = '',
   mandalaBackup = null as typeof mandala | null,
   mandalaRevision = null as number | null,
   patternsReady = null as Promise<void> | null,
@@ -137,7 +138,7 @@ async function studio(page: Page, baseURL: string, {
   library.accountCards = [row(TREE_CARD, sharedProject ?? tree, TREE_HOST, 1), ...(mandalaRemembered ? [row(MANDALA_CARD, sharedProject ?? mandala, MANDALA_HOST, 2)] : []),
     ...Array.from({ length: extra }, (_, index) => {
       const id = sameElement ? `lw-ff${index.toString(16).padStart(6, '0')}4f7c` : `lw-0000000000${10 + index}`;
-      return row(id, null, `192.168.18.${100 + index}`, 3 + index);
+      return { ...row(id, null, `192.168.18.${100 + index}`, 3 + index), name: accountOnlyName || null };
     })];
   if (mixedHints) {
     // Sky moved. Its artwork has the good route. Spirit has only its full
@@ -414,7 +415,9 @@ test('a card tab opens the verified installed layout when the online drawing and
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
-test('the installed partial survives a reload and return when an old binding left a second copy', async ({ page, baseURL }) => {
+for (const artwork of ['none', 'card', 'library']) test(artwork === 'none'
+  ? 'the installed partial survives a reload and return when an old binding left a second copy'
+  : 'a tab returns with the SVG from the ' + artwork + ' after reload, without changing either older copy', async ({ page, baseURL }) => {
   const online = createDefaultProject();
   online.id = mandala.id;
   online.name = mandala.name;
@@ -422,6 +425,23 @@ test('the installed partial survives a reload and return when an old binding lef
   online.devices.standaloneController.defaultLook.patternId = 'aurora';
   online.devices.standaloneController.led.brightnessLimit = 0.45;
   const installed = structuredClone(online);
+  if (artwork !== 'none') {
+    const paths = online.layout.strips.map(strip => strip.pathData);
+    online.layout.svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><g id="rings">${paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
+    online.layout.layers = [{ layerId: 'rings', name: 'Rings', pathData: paths.join(' '),
+      subPaths: paths.map((pathData, index) => ({ pathId: 'rings-p' + index, pathData })) }];
+    online.layout.layerOrder = [{ type: 'layer', id: 'rings' }];
+    const { strips, wiring, patchBoard } = projectSkeletonFromCardStatus({
+      cardId: MANDALA_CARD, projectId: installed.id, outputReady: true, knownGoodProject: true,
+      outputs: [{ id: 'out1', pin: 16, pixels: 44, segments: online.layout.strips.map((strip, index) =>
+        ({ id: 'run-strip-' + (index + 1), count: strip.pixelCount, direction: 'forward' })) }],
+    });
+    online.layout.strips = online.layout.strips.map(({ generatedLayout, ...strip }, index) => ({
+      ...strip, id: strips[index].id, sourceLayerId: 'rings', sourcePathId: 'rings-p' + index, calibratedFromArtwork: true,
+    }));
+    Object.assign(installed.layout, { strips, wiring, patchBoard });
+    Object.assign(online.layout, { wiring, patchBoard });
+  }
   installed.origin = { kind: 'card-partial', cardId: MANDALA_CARD, at: 1 };
   installed.devices.standaloneController.defaultLook.patternId = 'plasma';
   installed.devices.standaloneController.led.brightnessLimit = 0.53;
@@ -434,8 +454,10 @@ test('the installed partial survives a reload and return when an old binding lef
     if (window.top !== window || localStorage.getItem('lw_project_library_v1')) return;
     localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records: rows }));
   }, records);
+  const onCard = structuredClone(installed);
+  if (artwork === 'card') onCard.layout = structuredClone(online.layout);
   const { cards, library } = await studio(page, baseURL!, {
-    installedMandala: cardProjectFingerprint(installed), mandalaDocument: online, mandalaBackup: installed, durablePair: true,
+    installedMandala: cardProjectFingerprint(onCard), mandalaDocument: online, mandalaBackup: onCard, durablePair: true,
     mandalaRevision: receipt.projectRevision,
     realTiming: defaultTimingName() === 'real',
   });
@@ -449,18 +471,38 @@ test('the installed partial survives a reload and return when an old binding lef
     await press(page, MANDALA_CARD);
     await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
     await expect.poll(() => openId(page)).toBe(installed.id);
+    if (artwork !== 'none') {
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3')!).layout.svgText))
+        .toBe(online.layout.svgText);
+      await expect(page.locator('[data-strip-hit="strip-1"]').first()).toHaveAttribute('d', online.layout.strips[0].pathData);
+    }
     const opened = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3')!));
     const hw = opened.devices.standaloneController;
     expect([opened.origin?.kind, opened.origin?.cardId, hw.defaultLook.patternId, hw.led.brightnessLimit])
       .toEqual(['card-partial', MANDALA_CARD, 'plasma', 0.53]);
-    expect(await readCopies()).toEqual(before);
+    const rows = await readCopies();
+    for (const row of before) expect(rows.find((item: any) => item.id === row.id)).toEqual(row);
+    return rows;
   };
-  await openInstalled();
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
-  await press(page, TREE_CARD);
-  await expect.poll(() => openId(page)).toBe(tree.id);
-  await openInstalled();
+  expect(await openInstalled()).toEqual(before);
+  async function returnAfterReload() {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+    await press(page, TREE_CARD);
+    await expect.poll(() => openId(page)).toBe(tree.id);
+    return openInstalled();
+  }
+  const first = await returnAfterReload();
+  if (artwork === 'none') expect(first).toEqual(before);
+  else {
+    // The original browser records are both missing the artwork. A switch
+    // after reload must keep the complete drawing once, without more forks.
+    const added = first.filter((row: any) => !before.some((item: any) => item.id === row.id));
+    expect(added.map((row: any) => row.project.layout.svgText)).toEqual([online.layout.svgText]);
+    expect(added[0].project.devices.standaloneController.led.brightnessLimit).toBe(0.53);
+    expect(added[0].project.devices.standaloneController.defaultLook.patternId).toBe('plasma');
+    expect(await returnAfterReload()).toEqual(first);
+  }
   expect(library.projects.get('c-mandala')).toEqual(original);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
   expect(cards.tree.frames.length + cards.mandala.frames.length).toBe(0);
@@ -1449,6 +1491,25 @@ test('a manually linked offline Spirit stays on the bar without taking control f
   expect(configWrites(cards.mandala)).toEqual([]);
 });
 
+test('an unavailable account-only card stays in More cards while both local cards are shown', async ({ page, baseURL }, info) => {
+  const { cards, library } = await studio(page, baseURL!, { extra: 1, accountOnlyName: 'Rhodium' });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  const more = page.getByTestId('card-tabs-more');
+  await expect(more).toHaveText('1 more', { timeout: 8_000 });
+  await expect(tab(page, 'lw-000000000010')).toHaveCount(0);
+  for (const id of [TREE_CARD, MANDALA_CARD]) await expect(tab(page, id)).toBeInViewport();
+  await more.click();
+  const away = page.getByRole('dialog', { name: 'More cards' }).getByRole('button', { name: /Rhodium/ });
+  await expect(away).toContainText('Not connected here');
+  await page.screenshot({ path: info.outputPath('shop-and-account.png') });
+  await away.click();
+  await expect(menu(page)).toContainText('Rhodium');
+  await expect(menu(page)).toContainText('lw-000000000010');
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+  expect(library.accountCards.some(row => row.name === 'Rhodium')).toBe(true);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+});
+
 test('a second card with a verified blank name keeps its browser label in the tab and picker after a blank restart', async ({ page, baseURL }) => {
   test.setTimeout(80_000);
   const { cards } = await studio(page, baseURL!, { extra: 1 });
@@ -1466,8 +1527,12 @@ test('a second card with a verified blank name keeps its browser label in the ta
   await expect.soft(tab(page, MANDALA_CARD).locator('.ct-name')).toHaveText('Sodium', { timeout: 3_000 });
   await expect(tab(page, TREE_CARD).locator('.ct-name')).toHaveText('Oxygen');
   const offline = 'lw-000000000010';
-  await expect(tab(page, offline)).toHaveAttribute('data-dot', 'off', { timeout: 20_000 });
-  await press(page, offline);
+  await expect(page.getByTestId('card-tabs-more')).toHaveText('1 more', { timeout: 20_000 });
+  await page.getByTestId('card-tabs-more').click();
+  const away = page.getByRole('dialog', { name: 'More cards' }).getByRole('button');
+  await expect(away).toHaveAttribute('data-dot', 'off');
+  await away.click();
+  await expect(menu(page)).toContainText(offline);
   await page.getByTestId('card-menu-connect').click({ timeout: 6500 });
   const picker = page.getByRole('region', { name: 'Lightweaver cards' });
   const row = picker.locator('[data-card-id="' + MANDALA_CARD + '"]');

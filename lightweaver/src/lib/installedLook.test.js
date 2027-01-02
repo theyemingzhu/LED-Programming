@@ -14,6 +14,38 @@ const paused = () => editorPaused('c1', 'tree');
 const edit = () => resumeEditor('c1', 'tree');
 test.afterEach(edit);
 
+test('opening a library version parks only the replaced picture, even when its playback matches', () => {
+  const control = { state: 'owned', reason: 'take', generation: 5 };
+  const readiness = { ...piece, projectRevision: 18, projectFingerprint: 'a'.repeat(64) };
+  const installation = { cardId: piece.cardId, projectRevision: 18, projectFingerprint: readiness.projectFingerprint, verified: true };
+  let document = { generation: 1, editedRevision: 0 };
+  const guard = () => guardSwitchedEditor({ readiness }, () => document, () => control);
+  const applied = guard();
+  assert.equal(paused(), false, 'the current picture keeps playing during the read');
+  applied({ untilEdit: true });
+  assert.equal(paused(), false, 'no replacement on a refused open');
+  document = { ...document, generation: 2, installedRevision: 0, installation };
+  applied({ untilEdit: true });
+  assert.ok(paused(), 'an installed match does not grant a preview for Open library version');
+  assert.equal(editorPaused('c1', 'other'), false);
+  assert.equal(editorPaused('c2', 'tree'), false);
+  assert.equal(control.reason, 'take');
+  edit();
+  assert.equal(paused(), false, 'a deliberate edit resumes the same grant');
+
+  const switched = guard();
+  document = { generation: 3, editedRevision: 0 };
+  switched();
+  assert.ok(paused());
+  const next = guard();
+  document = { ...document, generation: 4 };
+  next({ untilEdit: true });
+  document = { ...document, installedRevision: 0, installation };
+  assert.ok(paused(), 'a prior switch receipt cannot release the explicit library hold');
+  control.generation++;
+  assert.equal(paused(), false, 'a later grant is independent');
+});
+
 test('a delayed exact receipt releases a replacement once, never a missing or stale receipt', () => {
   const control = { state: 'owned', reason: 'tap', generation: 5 };
   const readiness = { ...piece, projectId: undefined, piece: { id: 'tree' }, projectRevision: 18, projectFingerprint: 'a'.repeat(64) };

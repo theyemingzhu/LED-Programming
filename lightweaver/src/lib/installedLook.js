@@ -38,13 +38,17 @@ export function resumeEditor(cardId, projectId) {
   if (editorPaused(cardId, projectId)) changePause(cardId, null);
 }
 
-function parkPreview({ cardId, projectId, generation }, controlFor, applies = () => true) {
+function parkPreview({ cardId, projectId, generation, untilEdit }, controlFor, applies = () => true) {
   const current = () => {
     const control = controlFor(cardId);
     return control.generation === generation && editorLeads(control) && applies();
   };
   if (!current()) return false;
-  if (!editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
+  // A library open outlasts an earlier wait for an install receipt. Keep
+  // any explicit installed-look hold, which has no controller predicate.
+  if (!editorPaused(cardId, projectId) || (untilEdit && pauses.get(cardId)?.current)) {
+    changePause(cardId, { projectId, generation, current });
+  }
   return true;
 }
 
@@ -58,12 +62,14 @@ export function guardSwitchedEditor(link, readLifecycle, controlFor = getCardCon
   if (!cardId || !projectId) return () => {};
   const control = controlFor(cardId);
   const before = readLifecycle().generation;
-  return () => {
+  return ({ untilEdit = false } = {}) => {
     if (readLifecycle().generation === before || !editorLeads(control)) return;
+    const target = { cardId, projectId, generation: control.generation };
+    if (untilEdit) return parkPreview({ ...target, untilEdit }, controlFor);
     // A later replacement alone cannot release the hold. A matching
     // receipt can settle after React commits, and retires it for good.
     let verified = false;
-    parkPreview({ cardId, projectId, generation: control.generation }, controlFor, () => {
+    parkPreview(target, controlFor, () => {
       verified ||= cardHoldsDesign({ installation: currentInstallation(readLifecycle()), readiness, cardId, projectId });
       return !verified;
     });

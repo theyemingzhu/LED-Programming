@@ -7,8 +7,8 @@
 //   library path   the card's project id is in the owner's online library
 //   fallback path  signed out, so only the card's own copy is reachable
 //
-// The fallback test pins the honest difference: the card keeps strips, wiring,
-// arrangements, looks and playlist, and drops only the artwork.
+// New card copies keep the drawing and its layers with the strips, wiring,
+// arrangements, looks and playlist. Older copies may lack the drawing.
 // Custom patterns are account assets, so they come with a sign-in, not with
 // the card's copy (it stays small on purpose). The project file does carry them:
 // see the last test.
@@ -77,8 +77,7 @@ function lotusProject() {
   return project;
 }
 
-// What the card holds for that project: its own layout copy (no artwork).
-function cardHolding(project: any) {
+function cardHolding(project: any, legacy = false) {
   const card = createCardSimulator({
     ...LAYOUT_BACKUP_CARD_STATE,
     projectId: PROJECT_ID,
@@ -86,8 +85,10 @@ function cardHolding(project: any) {
     pixels: OUTER.pixels + INNER.pixels,
     storedLayoutBackup: undefined,
   });
+  const copy = layoutBackupFromProject(project, { owner: { accountId: 'account-owner', name: 'owner@example.test' }, at: 1 });
+  if (legacy) Object.assign(copy.layout, { svgText: null, layers: [], layerOrder: [] });
   const envelope = createProjectEnvelope(
-    layoutBackupFromProject(project, { owner: { accountId: 'account-owner', name: 'owner@example.test' }, at: 1 }),
+    copy,
     { source: { kind: 'card', cardId: card.state.cardId } },
   );
   card.state.projectStore = { projectId: envelope.projectId, head: envelope.contentHash, text: canonicalProjectJson(envelope) };
@@ -167,9 +168,11 @@ test('signed-in owner on a new computer: Open brings the library project, artwor
   for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
 });
 
-test('signed out: the card has only its own copy, so everything but the artwork arrives', async ({ page }) => {
+for (const legacy of [false, true]) test(legacy
+  ? 'signed out: the card can still open a legacy copy with no SVG'
+  : 'signed out: the card opens its drawing with the layout in one step', async ({ page }) => {
   const project = lotusProject();
-  const card = cardHolding(project);
+  const card = cardHolding(project, legacy);
   const library = new LibraryFixture(null);
   await library.install(page);
   await card.install(page);
@@ -181,13 +184,19 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   await expect(primary).toHaveText('Open the offline copy');
   await primary.click();
 
-  // Layout: strips, counts and arrangements are there. The artwork is not.
+  // An old backup must not invent artwork. A new one must bring it along.
   await goTo(page, 'layout');
   await expect(page.getByTestId('project-name-edit')).toHaveText(PROJECT_NAME, { timeout: 30000 });
   // The canvas names every strip with its count.
   await expect(page.locator('svg title', { hasText: `${OUTER.name} \u00b7 ${OUTER.pixels} LEDs` })).toHaveCount(1);
   await expect(page.locator('svg title', { hasText: `${INNER.name} \u00b7 ${INNER.pixels} LEDs` })).toHaveCount(1);
-  await expect(page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"]`)).toHaveCount(0);
+  const outline = page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"] path`);
+  if (legacy) await expect(outline).toHaveCount(0);
+  else {
+    await expect(outline).toHaveAttribute('d', ARTWORK_PATH);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText))
+      .toBe(project.layout.svgText);
+  }
   await openArrangements(page);
   // The arrangements live in the project's own layout, which the card's copy keeps.
   for (const name of ARRANGEMENTS) await expect(arrangementTab(page, name)).toBeVisible();
@@ -202,6 +211,22 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   await page.evaluate(() => { window.location.hash = '#screen=layout&time=open'; });
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
   for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
+});
+
+test('an empty browser automatically picks up a card drawing even without the library', async ({ page }) => {
+  const project = lotusProject();
+  const card = cardHolding(project);
+  const library = new LibraryFixture(null);
+  await library.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  await goTo(page, 'layout');
+  const outline = page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"] path`);
+  await expect(outline).toHaveAttribute('d', ARTWORK_PATH, { timeout: 30_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(outline).toHaveAttribute('d', ARTWORK_PATH);
+  expect(card.frames).toHaveLength(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 // A browser holding only the untouched starter project picks the card's

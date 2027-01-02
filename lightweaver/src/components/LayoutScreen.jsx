@@ -1034,7 +1034,8 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const menus = menuSlot ? layoutMenus(menuContext) : null;
   const canvasProps = {
     chrome: canvasChrome ? {
-      controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
+      // Keep the artwork action in reach even without a selection panel or tool strip.
+      controlBar: Boolean(headerSlot) || (showLayers && !specsOpen), onControlSlot: setControlSlot,
       rulers, pxPerMm: state.pxPerMm, projectId,
       wallView: wallOn, stack, theme: `${theme}-${shade}`,
     } : null,
@@ -1371,11 +1372,15 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   const ICON_ADD = stripIcon(LW.addStrip);
   const ICON_DRAW = stripIcon(LW.draw);
   const ICON_SHAPES = stripIcon(LW.shapes);
-  const importButton = compact => (
-    <button type="button" className={`tb-btn ${compact ? 'icon' : 'solid'}`} onClick={() => fileRef.current?.click()}
-            aria-label={compact ? 'Import SVG' : undefined}
-            title={svgText || (!state.starterLayoutActive && strips.length) ? 'Import an SVG to replace this layout' : 'Import an SVG to map LED strips'}>
-      {compact ? ICON_IMPORT : 'Import SVG'}
+  const svgStatus = artworkHTML ? 'SVG loaded' : 'No SVG loaded';
+  const artworkStatus = <span className="la-svg-status" role="status">{svgStatus}</span>;
+  const importButton = (iconOnly = false) => (
+    <button type="button" className={`tb-btn ${iconOnly ? 'icon' : 'la-import-svg'}`} onClick={menuContext.importArtwork}
+            data-testid={starting && !iconOnly ? 'phone-start-import' : undefined}
+            aria-label={iconOnly ? 'Import SVG' : undefined} aria-description={svgStatus}
+            title={(toolStrip && !iconOnly) || svgText || (!state.starterLayoutActive && strips.length)
+              ? 'Choose an SVG or a Mapper project (.json)' : 'Import an SVG to map LED strips'}>
+      {ICON_IMPORT}{!iconOnly && <span>Import SVG</span>}
     </button>
   );
   const addStripButton = compact => addStrip.enabled && (
@@ -1585,6 +1590,11 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           return !carried && toolsMode === 'rail' && railToolsSlot ? createPortal(<div className="la-rail-tools">{strip}</div>, railToolsSlot) : strip;
         })()}
         {menus && createPortal(<MenuBar menus={menus}/>, menuSlot)}
+        {toolStrip && headerSlot && controlSlot && createPortal(
+          <div className="la-artwork-action">
+            {importButton()}
+            {artworkStatus}
+          </div>, controlSlot)}
         {toolStrip && headerSlot && createPortal(
           <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
             {saveInToolbar && refreshWarning}
@@ -1596,6 +1606,8 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           </div>, saveSlot)}
         {toolStrip && !headerSlot && (
           <div className="toolbar la-workspace-toolbar la-workspace-toolbar--slim">
+            {importButton()}
+            {artworkStatus}
             {saveInToolbar && refreshWarning}
             {previewTools}
             {saveGroup}
@@ -1608,7 +1620,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
           previewTrigger.current?.focus();
         }}>
           <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
-            {!starting && importButton(compactRow && phone)}
+            {importButton()}
             {addStripButton(compactRow)}
             {drawButton(compactRow)}
             {shapesButton(compactRow)}
@@ -1642,9 +1654,8 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         {drawerOn && <PhoneDrawerTabs open={drawerNow} height={drawerHeight} onOpen={openDrawer} onHeight={setDrawerHeight}>{renderSave('text')}</PhoneDrawerTabs>}
         {startOn && (
           <PhoneDrawerTabs tabs={[['start', startName]]} open={startOpen ? 'start' : null} onOpen={id => setStartOpen(id === 'start')}>
-            {starting ? <button type="button" className="btn" data-testid="phone-start-import" onClick={() => fileRef.current?.click()}>Import SVG</button>
-              : specsOpen ? <button type="button" className="btn" onClick={closeSpecs}>Done</button>
-                : canLeaveFlow ? <button type="button" className="btn" onClick={() => { leaveDetailsFlow(); chooseLayersMode(layersMode); }}>Done</button> : null}
+            {specsOpen ? <button type="button" className="btn" onClick={closeSpecs}>Done</button>
+              : !starting && canLeaveFlow ? <button type="button" className="btn" onClick={() => { leaveDetailsFlow(); chooseLayersMode(layersMode); }}>Done</button> : null}
           </PhoneDrawerTabs>
         )}
         {drawerOn && showCard && <div className="la-drawer-card">{showCard}</div>}

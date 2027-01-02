@@ -63,7 +63,7 @@ function StatusSamples({ readings }) {
   );
 }
 
-function DeviceSummary({ row, title, project, firmware, freshness }) {
+function DeviceSummary({ row, title, project, firmware, version, freshness }) {
   return <>
     <div className="ct-device-head">
       <DeviceChip title={title} />
@@ -89,14 +89,14 @@ function DeviceSummary({ row, title, project, firmware, freshness }) {
         {row.revision != null && <span>Revision <b>{row.revision}</b></span>}
       </div>}
       {firmware && <div>
-        {row.buildNumber && <span>Firmware build <b>{row.buildNumber}</b></span>}
+        {row.buildNumber && <span data-testid="card-chip-firmware">Firmware build <b>{row.buildNumber}</b>{version && <> · v{version}</>}</span>}
         {row.bootLabel && <span>Boot <code>{row.bootLabel}</code></span>}
       </div>}
     </div>}
   </>;
 }
 
-export function ControllerRow({ row, name, menu = false, selected = false, disabled = false, keepHeight = false, onControl, children }) {
+export function ControllerRow({ row, name, menu = false, selected = false, disabled = false, keepHeight = false, onControl, ownerInfo, installed, children }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const rowRef = useRef(null);
@@ -108,7 +108,7 @@ export function ControllerRow({ row, name, menu = false, selected = false, disab
       node.style.minHeight = `${node.getBoundingClientRect().height}px`;
     }
   }, [keepHeight, row?.owned, row?.label, row?.screen, row?.source, row?.project, name]);
-  if (!row) return children || null;
+  if (!row) return <>{ownerInfo}{children}</>;
   const owner = row.owned ? 'This window · ' + row.label : row.label || (row.busy ? 'Busy' : 'No one has control');
   const changeControl = async () => {
     setPending(true);
@@ -126,18 +126,19 @@ export function ControllerRow({ row, name, menu = false, selected = false, disab
   const result = [owner, row.screen, row.source].filter(Boolean).join(' · ');
   const release = row.owned && !selected && <button type="button" className="btn ghost-sm" data-testid="controller-row-release"
     aria-label={'Release control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled} onClick={changeControl}>Release</button>;
-  const ownership = children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>;
+  const ownership = ownerInfo || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>;
   return (
     <div ref={rowRef} role="group" aria-label={title + ' · ' + row.id} className="ct-control-row" data-testid="controller-row"
       data-card-id={row.id} data-stale={row.stale} data-owned={row.owned}>
       {menu ? <>
-        <DeviceSummary row={row} title={title} project={project} firmware={firmware} freshness={freshness} />
+        <DeviceSummary row={row} title={title} project={project} firmware={firmware} version={installed?.version} freshness={freshness} />
         <div className="ct-device-owner">
           {ownership}
           {release}
           {row.localOnly && !selected && <span>This browser only</span>}
         </div>
         {row.busy && <div>Save or test in progress</div>}
+        {children}
       </> : <>
         <div className="ct-head">
           <strong>{title}</strong>

@@ -3,7 +3,7 @@
 .ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
 .ct-opening { margin: auto; padding: var(--space-6); max-width: min(90vw, 34rem); background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; overflow-wrap: anywhere; }
 .ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 84%, transparent); }
-.ct-slot { flex: 0 1 var(--ct-slot-width); min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
+.ct-slot { flex: 0 1 var(--ct-slot-width); min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); container: card-slot / inline-size; }
 .ct-slot .ct-tab, .ct-slot .ct-main { flex: 1 1 auto; }
 .ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
 .ct-slot[data-start] { margin-inline-start: 0; border-inline-start: 1px solid var(--border-soft); border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
@@ -31,11 +31,20 @@
 [data-dot="busy"] > .ct-main .ct-dot { animation: ct-busy 1.2s ease-in-out infinite; }
 @keyframes ct-busy { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { [data-dot="busy"] > .ct-main .ct-dot { animation: none; } }
+.ct-tab-copy { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; gap: inherit; }
 .ct-name { flex: 0 1 auto; min-width: 0; max-width: calc(var(--space-12) * 3); overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-hi); }
 .is-edited .ct-name { color: inherit; }
 .ct-piece { flex: 0 2 auto; min-width: 0; max-width: calc(var(--space-12) * 3); overflow: hidden; text-overflow: ellipsis; }
 .ct-live { flex: none; padding: 0 var(--space-1); border-radius: 100px; background: var(--live); color: var(--live-solid-ink); font-weight: 600; font-size: var(--text-micro); line-height: var(--badge-h); }
-.ct-update, .status-bar .ct-tab button.sb-card-firmware { flex: none; display: grid; place-items: center; width: var(--badge-h); height: var(--badge-h); min-width: 0; min-height: 0; margin-inline-end: 5px; padding: 0; border: 1px solid var(--accent-line); border-radius: 50%; background: var(--bg-sel); color: var(--accent-hi); cursor: pointer; }
+.ct-firmware { flex: none; font-variant-numeric: tabular-nums; color: var(--text-mid); }
+.ct-tab.is-edited .ct-firmware { color: inherit; }
+.ct-update, .app .status-bar .ct-tab button.sb-card-firmware {
+  flex: none; display: grid; place-items: center; min-width: 0; min-height: 0;
+  margin-inline-end: var(--space-1); padding: 0 var(--space-1);
+  height: var(--tag-h); border: 1px solid var(--accent-line); border-radius: var(--r-sm);
+  background: var(--bg-sel); color: var(--accent-hi);
+  font: inherit; font-size: var(--text-caption); font-weight: 600; cursor: pointer;
+}
 .ct-update:hover, .status-bar .ct-tab button.sb-card-firmware:hover { border-color: var(--accent-hi); }
 .ct-add, .ct-more { flex: none; display: grid; place-items: center; height: var(--card-tab-h); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-caption); cursor: pointer; }
 .ct-add { width: 24px; }
@@ -168,6 +177,9 @@
 .ct-device-info span:nth-child(2) { flex: none; max-width: 48%; text-align: right; }
 .ct-device-info b, .ct-device-info code { margin-inline-start: var(--space-1); color: var(--text-hi); font-weight: 600; }
 .ct-device-info code { font-size: var(--text-caption); }
+.ct-device-update { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; color: var(--text-hi); }
+.ct-device-update .btn { background: var(--bg-sel); border-color: var(--accent-line); color: var(--accent-hi); }
+.ct-device-update .btn:hover { border-color: var(--accent-hi); }
 .ct-device-owner {
   display: flex;
   align-items: center;
@@ -185,7 +197,6 @@
   color: var(--text-mid);
 }
 .ct-device-selected .ct-device-actions {
-  margin-top: var(--space-2);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
@@ -252,10 +263,67 @@
 .status-bar:has(.ct-bar) { flex-wrap: nowrap; }
 .status-bar:has(.ct-bar) .sb-freshness { flex: 0 0 auto; }
 @media (max-width: 640px) {
-  /* No room for the mark, and a second dot would read as a second status: the
-     menu says it. Still there for a screen reader. */
-  .status-bar .ct-tab button.sb-card-firmware, .ct-update { position: absolute; width: var(--hair); height: var(--hair); min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   .ct-more, .ct-add { height: var(--card-tab-h-phone); min-height: var(--card-tab-h-phone); }
   .ct-tab:not(.is-edited) .ct-piece { display: none; }
   .ct-main { padding-inline: var(--space-2) var(--space-1); }
+}
+
+/* Keep the name, firmware and update separate when the adjacent tools
+   leave little width. Slot widths still depend on identity alone. */
+@container card-slot (max-width: 245px) {
+  .ct-tab { height: var(--card-linked-h); }
+  .ct-tab .ct-main {
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0; align-content: center; line-height: var(--space-3);
+  }
+  .ct-firmware { grid-column: 1 / -1; justify-self: start; }
+}
+@media (min-width: 641px) {
+  .status-bar:has(.ct-bar) { padding-block: 0; }
+  .status-bar .sb-card:has(.ct-bar[data-several]) ~ .sb-canvas { flex-basis: clamp(0px, 100vw - 660px, 24vw); }
+}
+/* Stack Control and Add on a small touch screen. This leaves room for
+   both names without cutting down the separate menu's touch target. */
+@media (max-width: 480px) and (pointer: coarse) {
+  .ct-bar[data-tight-pair] {
+    display: grid; grid-auto-flow: column; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, var(--card-slot-h-phone)); row-gap: 0;
+  }
+  .ct-bar[data-tight-pair] :is(.ct-slot, .ct-more) { grid-row: span 2; }
+}
+/* Give the cards their measured space before the bar decides what fits.
+   Key this to the card list, not the resulting More button, to avoid a
+   resize loop as a second card becomes visible. */
+@media (max-width: 380px) {
+  .status-bar:has(.ct-bar[data-several]) .sb-freshness {
+    display: grid; grid-template-columns: auto min-content; justify-content: center;
+    flex-basis: min-content; row-gap: 0; white-space: normal; text-align: center;
+  }
+  .status-bar:has(.ct-bar[data-several]) .sb-copy-versions {
+    grid-column: 1 / -1; justify-self: center; margin-inline: 0;
+  }
+}
+@media (max-width: 640px) {
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-slot { height: calc(var(--card-slot-h-phone) * 2); }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-tab {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr var(--card-slot-h);
+    height: calc(100% - var(--space-1));
+  }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-main {
+    grid-area: 1 / 1 / 2 / 2; display: grid; text-align: start;
+    grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0;
+    align-content: center; line-height: var(--space-3);
+  }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-tab-copy { display: contents; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-pencil { grid-area: 1 / 3; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-piece { display: block; grid-column: 1 / -1; grid-row: 2; text-align: start; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-main[data-following] { padding-block-end: 0; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-main[data-following] .ct-piece { display: none; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-live { position: static; grid-column: 1 / -1; grid-row: 2; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-arrow { grid-area: 1 / 2; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-firmware { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .status-bar .ct-bar:has(.ct-slot + .ct-slot) :is(.ct-update, button.sb-card-firmware, .ct-card-action) {
+    grid-column: 1 / -1; margin: 0 var(--comp-cell-pad) var(--comp-cell-pad);
+    height: var(--card-tab-h); min-height: 0;
+  }
 }

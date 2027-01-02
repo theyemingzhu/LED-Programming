@@ -7,8 +7,12 @@
 // "Open the card's version" after another window changed the card. The
 // adoption machine saves this window's own work first (the project-switch
 // save barrier), so nothing open here is lost.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
+import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
+import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
+import { canRecoverSvg, connectedSvgArtwork, readSvgConnection, svgImportTarget, svgRecoveryControl } from '../lib/reconnectSvg.js';
+import { BEFORE_ACCOUNT_CHANGE, watchAccountChanges } from '../lib/studioAccountEvents.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { deferPassiveLayoutRead, getCardLinkState } from '../lib/cardLink.js';
 import { whenPickupVisible } from '../lib/passiveCardPickup.js';
@@ -220,7 +224,7 @@ export function useOpenCardProject() {
     };
     const returning = prior && preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy && !cloudId && !rebuild
       ? returningTabPickup(getCardLinkState, prior, readTabRecords || listProjectLibraryRecords) : null;
-    // The card's offline layout copy: strips and wiring, no artwork.
+    // New card layouts keep the SVG. Older copies may carry only strips and wiring.
     const openBackup = async (found, selected = getCardLinkState(), tabCurrent, tabSaved, { passiveView = false } = {}) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
@@ -311,7 +315,63 @@ export function useOpenCardProject() {
   }, [cardActions, serializeProject, replaceProject, markProjectInstalled, readProjectLifecycle, isProjectLifecycleMarkerCurrent]);
 }
 
+// The card can be opened from any screen, including Card itself. Older
+// layouts may contain nothing but the physical strips. Once the install is
+// verified, read one listed drawing without opening it as the active project.
+function useCardArtwork(cardLink) {
+  const library = useOptionalCloudLibrary();
+  const { origin, svgText, projectLoading, projectLifecycle, readProjectLifecycle, serializeProject,
+    projectReplacementPending, isProjectLifecycleMarkerCurrent, recoverCardArtwork } = useProject();
+  const switching = useSyncExternalStore(subscribeCardSwitch, cardSwitchPending, cardSwitchPending);
+  const { generation, editedRevision: revision } = projectLifecycle;
+  const project = useMemo(() => origin?.kind === 'card-partial' && !svgText && !revision
+    && !projectLoading && !projectReplacementPending && !switching ? serializeProject() : null,
+  [origin, svgText, revision, projectLoading, projectReplacementPending, switching, serializeProject]);
+  const target = project && svgImportTarget(library, cardLink, project);
+  const key = target?.record?.summary?.art && projectLifecycle.installation?.verified ? target.key : '';
+  const latest = useRef(null);
+  const attempted = useRef(null);
+  useLayoutEffect(() => { latest.current = { library, project }; });
+  useEffect(() => {
+    if (!key || attempted.current === generation) return;
+    const marker = { generation, revision };
+    const control = svgRecoveryControl(cardLink);
+    let active = true;
+    const cancel = () => { active = false; };
+    const current = () => active && !document.hidden && !document.prerendering
+      && isProjectLifecycleMarkerCurrent(marker) && !cardSwitchPending()
+      && latest.current.project === project
+      && svgImportTarget(latest.current.library, getCardLinkState(), project).key === key;
+    const eligible = () => current() && canRecoverSvg(project, getCardLinkState(), readProjectLifecycle(), control);
+    const recover = async () => {
+      if (!eligible()) return;
+      attempted.current = generation;
+      const drawing = await readSvgConnection({ target, partial: project, library, current });
+      if (!drawing || !current()) return;
+      const { parseLayoutSvg } = await import('../lib/parseLayoutSvg.js');
+      if (!eligible()) return;
+      const parsed = parseLayoutSvg(drawing.text);
+      if (parsed.error || !current()) return;
+      const artwork = connectedSvgArtwork(parsed, project.layout, drawing);
+      recoverCardArtwork(project, marker, artwork, drawing.strips);
+    };
+    const unwatch = watchAccountChanges(cancel);
+    window.addEventListener(BEFORE_ACCOUNT_CHANGE, cancel);
+    const stop = whenPickupVisible(() => {
+      // A missing or unreadable drawing leaves the original project intact.
+      Promise.resolve().then(recover).catch(() => {});
+    });
+    return () => {
+      cancel();
+      stop?.();
+      unwatch();
+      window.removeEventListener(BEFORE_ACCOUNT_CHANGE, cancel);
+    };
+  }, [key, project, generation, revision, isProjectLifecycleMarkerCurrent, readProjectLifecycle, recoverCardArtwork]);
+}
+
 export function CardPickup({ cardLink, active }) {
+  useCardArtwork(cardLink);
   const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
   const openCardProject = useOpenCardProject();
   const doneRef = useRef('');

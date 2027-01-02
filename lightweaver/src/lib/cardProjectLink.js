@@ -318,7 +318,9 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
   if (signedIn && hasBackup && ownerIsMe) {
     return {
       state: 'removed-from-library',
-      line: `${cardName} was removed from your library. The card still has its strips and wiring, without the artwork.`,
+      line: hasRealArtwork(backup.project)
+        ? `${cardName} was removed from your library. The card still has its artwork, strips and wiring.`
+        : `${cardName} was removed from your library. The card still has its strips and wiring, without the artwork.`,
       primary: { id: 'open-offline-backup', label: "Open the card's copy" },
       secondary: keep,
       cardName,
