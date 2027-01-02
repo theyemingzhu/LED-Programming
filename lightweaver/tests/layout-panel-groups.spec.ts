@@ -74,6 +74,17 @@ const barEnd = async (page: any, id: string) => {
   return { x: box.x + box.width - 60, y: box.y + box.height / 2 };
 };
 async function groupAdvancedIntoSwatches(page: any) {
+  // Keep both ends of the drag in view, even with Adjust expanded between them.
+  const grip = bar(page, 'advanced');
+  // Selection can finish laying out Adjust after the tab is already active.
+  await expect.poll(async () => {
+    const start = await grip.boundingBox();
+    await page.waitForTimeout(250);
+    return JSON.stringify(start) === JSON.stringify(await grip.boundingBox());
+  }).toBe(true);
+  await grip.evaluate((el: HTMLElement) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+  await expect(grip).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator('[data-frame="swatches"]:not([data-tab-hidden]) .pnl-bar').first()).toBeInViewport({ ratio: 0.95 });
   await dragByGrip(page, 'advanced', await barEnd(page, 'swatches'));
   await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(3);
 }

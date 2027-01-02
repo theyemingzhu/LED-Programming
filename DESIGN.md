@@ -85,6 +85,15 @@ Use the Oxygen and Neon practice cards as the reference for grouping information
 
 **Check the result** at desktop width and on a phone, including 320 × 700. Try keyboard and touch, long names, a fresh draft, cancellation, failure and retry. Confirm that focus, Stop and the active selection remain reachable when scrolling. Use the isolated Studio design tests in `lightweaver/tests/studio-design-groups.spec.ts` alongside direct visual inspection. A screenshot cannot establish persistence or physical playback.
 
+## Right-hand panels
+
+Treat each docked column as a continuous stack. Align the title bars and use a single shared edge. Keep an object's name, current state and actions together. Place strip settings directly below the wiring rows and keep notices and totals at the foot.
+
+- Let control groups open to their content height. When the stack exceeds the available space, scroll the column. Keep independent scrolling for long collections such as Layers and Swatches, intentionally resized panels, and constrained floating windows.
+- Open just enough of the column to expose the requested controls. Leave the canvas, neighboring column and tools above the fold steady. Give spare space to the last open panel.
+- Preserve explicit heights, tab order, saved workspaces, floating panels and the icon rail. Keep actions next to headers independently operable. Folding a group must preserve edits.
+- Verify the small-window case, keyboard focus, double-clicks, divider drags, reduced motion, saved layouts and the production build. Check that the second click still lands on the same target.
+
 ## Change this → this changes
 
 | Token in v3-styles.css | What changes |

@@ -56,7 +56,7 @@
   /* Everything else in the side column steps aside. The panels stay mounted. */
   .la--rail:not(.specs-open) .side > :not(.side-rail):not(.la-mode-content) { display: none; }
   .la--rail:not(.specs-open) .la-mode-content { flex: none; height: 0; min-height: 0; overflow: visible; background-image: none; }
-  .la--rail:not(.specs-open) .lyr:not(.lyr-shell) { flex: none; height: 0; min-height: 0; }
+  .la--rail:not(.specs-open) .lyr:not(.lyr-shell):not(.lyr-wiring) { flex: none; height: 0; min-height: 0; }
   .la--rail:not(.specs-open) .lyr-modes { display: none; }
   .la--rail:not(.specs-open) .dock { flex: none; height: 0; min-height: 0; overflow: visible; }
   .la--rail:not(.specs-open) .dock-panel:not([data-floating]):not([data-stacked]) { display: none; }

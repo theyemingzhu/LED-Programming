@@ -272,10 +272,14 @@
   /* The panel's own title row said "Pattern inspector · Draft" and nothing
      else; the toolbar already says where you are. */
   .plab-screen .plab-controls > .plab-control-heading { display: none; }
-  .plab-screen .plab-sheet-scroll { scrollbar-width: thin; }
+  .plab-screen .plab-sheet-scroll {
+    scrollbar-width: thin;
+    scroll-padding-block: calc(var(--plab-row) + var(--space-2)) var(--space-3);
+  }
 
   .plab-screen .plab-compact-step-heading {
     position: sticky;
+    top: 0;
     z-index: 4;
     min-height: var(--plab-row);
     height: var(--plab-row);
@@ -283,9 +287,6 @@
     gap: 8px;
     background: var(--plab-panel, var(--bg-panel));
   }
-  .plab-screen [data-workflow-step="0"] > .plab-compact-step-heading { top: 0; }
-  .plab-screen [data-workflow-step="1"] > .plab-compact-step-heading { top: var(--plab-row); }
-  .plab-screen [data-workflow-step="2"] > .plab-compact-step-heading { top: calc(var(--plab-row) * 2); }
   .plab-screen .plab-control-section.plab-compact-step[data-active="true"] { border-bottom-color: var(--border-soft); }
   .plab-screen .plab-control-section.plab-compact-step[data-active="true"] .plab-compact-step-heading {
     border-bottom-color: var(--border-soft);
@@ -296,11 +297,7 @@
   .plab-screen .plab-step-summary { font: var(--plab-value); letter-spacing: 0; color: var(--text-mid); text-transform: capitalize; }
   .plab-screen .plab-evolution-toggle { font: 500 11px/1 var(--font-ui); min-height: 0; }
   .plab-screen .plab-compact-step-body { padding: var(--space-2) var(--plab-pad) var(--space-3); }
-  .plab-screen .plab-control-section.plab-compact-step[data-active="true"] > .plab-compact-step-body {
-    max-height: min(52vh, 560px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
+
 
   /* Choose: a dense wall of swatches, three across. */
   .plab-screen .plab-source-field { padding-block: var(--space-2) var(--space-2); }
@@ -802,4 +799,15 @@
 @media (max-width: 520px) {
   .plab-screen .plab-workflow-step:last-child { margin-inline-start: 0; }
   .plab-screen .plab-actions .plab-changed { width: var(--space-1); height: var(--space-1); }
+}
+
+/* All open groups grow in the sheet; only the sheet scrolls vertically. */
+.plab-screen .plab-sheet-scroll > *,
+.plab-screen .plab-sheet-scroll .plab-control-section {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.plab-screen .plab-sheet-scroll .plab-compact-step {
+  --plab-step-surface: var(--bg-panel);
+  background: var(--bg-panel);
 }

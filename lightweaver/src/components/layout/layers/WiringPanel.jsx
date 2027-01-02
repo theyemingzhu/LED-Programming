@@ -7,6 +7,7 @@ import { hasArtworkPaths, pathEntryForId, unplacedStripIds } from '../../../lib/
 import { guideQueue, joinedPathEntry, nextInQueue, previousInQueue, needsPlacing } from '../../../lib/placementGuide.js';
 import { nearestArtworkLine } from './nearestLine.js';
 import { RowDragGhost } from './RowDragGhost.jsx';
+import { SelectionSection } from './SelectionSection.jsx';
 import { PinAdvanced } from './PinAdvanced.jsx';
 import { PinTestButton } from '../modes/PinTestButton.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -222,7 +223,7 @@ function PinPopover({ free, taken, onPick, onClose, title = `New ${PIN_WORD}`, a
   );
 }
 
-export function WiringPanel({ state, actionsRef, locked, reveal = null, selectedPin = null, onSelectPin = null, onSplit, onCombine, onOpenOptions, onGuideStrip = null, continueLive = false, powerHold = '' }) {
+export function WiringPanel({ state, stripAdvanced, actionsRef, locked, reveal = null, selectedPin = null, onSelectPin = null, onSplit, onCombine, onOpenOptions, onGuideStrip = null, continueLive = false, powerHold = '' }) {
   const {
     strips: allStrips, layers, gpioColors, hidden, setHidden, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     placeStripOnPath, pathSel, clearLayoutSelection, selectStrips,
@@ -600,7 +601,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const onPanelKey = event => {
     if (!testLights || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    if (event.target.closest?.('input, select, textarea, [role="dialog"]')) return;
+    if (event.target.closest?.('input, select, textarea, [role="dialog"], .sadv, .sel[role="group"]')) return;
     const order = groups.flatMap(group => group.strips.map(strip => strip.id));
     if (!order.length) return;
     event.preventDefault();
@@ -954,7 +955,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           </span>
         </span>
       </div>
-      <div className="lyr-scroll">
+      <div className="lyr-scroll lyr-wire-stack">
+        <SelectionSection state={state}/>
         {groups.map(pinGroup)}
         {emptyPins.map(emptyGroup)}
         {unplaced.length > 0 && (
@@ -967,6 +969,11 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
             {unplaced.map((strip, index) => stripRow(strip, index + 1))}
           </div>
         )}
+        {selectedPin != null && pinSelected && (
+          <PinAdvanced pin={selectedPin} strips={pinSelected.strips} actionsRef={actionsRef} locked={locked}
+                       totalLocked={lockedPins.has(selectedPin)} onToggleTotalLock={() => toggleTotalLock(selectedPin)} onApplied={refresh}/>
+        )}
+        {stripAdvanced}
       </div>
 
       {/* Keep feedback outside the row scroller so test results never displace a strip. */}
@@ -1100,10 +1107,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           <span className="lyr-foot-unit">{totalLeds === 1 ? 'LED' : 'LEDs'} · {pinCount === 1 ? '1 pin' : `${pinCount} pins`}</span>
         </span>
       </div>
-      {selectedPin != null && pinSelected && (
-        <PinAdvanced pin={selectedPin} strips={pinSelected.strips} actionsRef={actionsRef} locked={locked}
-                     totalLocked={lockedPins.has(selectedPin)} onToggleTotalLock={() => toggleTotalLock(selectedPin)} onApplied={refresh}/>
-      )}
       {drag && <RowDragGhost drag={drag} slot={dropSlot}/>}
     </section>
   );

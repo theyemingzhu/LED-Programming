@@ -3,6 +3,9 @@
 const FALLBACK_MS = 160;
 export function quietMs() {
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
-  const ms = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--dur-quiet'));
-  return Number.isFinite(ms) ? ms : FALLBACK_MS;
+  // Production CSS may shorten 160ms to .16s. The caller always needs ms.
+  const token = window.getComputedStyle(document.documentElement).getPropertyValue('--dur-quiet').trim();
+  const value = parseFloat(token);
+  if (!Number.isFinite(value)) return FALLBACK_MS;
+  return token.endsWith('s') && !token.endsWith('ms') ? value * 1000 : value;
 }

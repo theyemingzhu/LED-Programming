@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { DensitySelect } from './LayerOptions.jsx';
 import { PIN_WORD, pinName } from './WiringPanel.jsx';
 import { useDockFold } from './dock/PanelDock.jsx';
@@ -18,6 +18,18 @@ export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLock
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [error, setError] = useState('');
   const sectionRef = useRef(null);
+  // On long pin lists, selecting a GPIO can put its settings below the
+  // visible rows. Reveal only within Wiring, keeping keyboard focus intact.
+  useLayoutEffect(() => {
+    const panel = sectionRef.current;
+    const list = panel?.closest('.lyr-wire-stack');
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    const editor = panel.getBoundingClientRect();
+    if (editor.top >= bounds.bottom || editor.bottom <= bounds.top) {
+      list.scrollTop += editor.top - bounds.top;
+    }
+  }, [pin]);
   const actions = actionsRef?.current || {};
   const densities = strips.map(strip => actions.densityOf?.(strip.id));
   const mixed = new Set(densities).size > 1;

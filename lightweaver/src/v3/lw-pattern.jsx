@@ -1,3 +1,4 @@
+import { InspectorSection } from './InspectorSection.jsx';
 import { showCompBoards } from './pattern-tabs.js';
 import { LayoutPrompt } from './CreativeStates.jsx';
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
@@ -5821,15 +5822,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                  {comp && <PatternsDock groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetName} nameOf={nameOfRow} stripIds={stripIdList}
                                         playlist={standaloneController?.playlist} update={updateArrangements} lookOf={lookOnStrip} onSelect={ref => selectRows([ref])}/>}
                  <div className="pm-instrument" data-testid="pattern-instrument" inert={handoffInvalid ? '' : undefined}>
-                <div className="card pm-pane pm-tune-pane">
-                  {/* Every panel in this vocabulary opens with a header bar and
-                      a status light — that is what makes it read as a module
-                      rather than a stack of controls. The tuning pane was the
-                      one panel on this screen with no head at all, so four
-                      faders floated between two headed modules. */}
-                  <div className="sec-h pm-tuning-scope" data-testid="pattern-tuning-scope">
-                    <span className="t">Tune · {tuningScope}</span><span className="m">{tuningPattern}</span>
-                  </div>
+                <InspectorSection className="pm-pane pm-tune-pane" headingClass="pm-tuning-scope"
+                  headingId="pattern-tuning-scope" title={`Tune · ${tuningScope}`} value={tuningPattern}>
                   {/* color picker (drives the live custom hue/sat) */}
                   <div className="pm-hue">
                     <div className="pm-hue-lab"><span>Hue</span><span className="hv" data-testid="look-hue-readout">{hueDeg}°</span></div>
@@ -5849,11 +5843,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     Sculpt in Lab
                   </button>
                   <button type="button" className="btn" data-testid="open-live-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button>
-                </div>
+                </InspectorSection>
                 </div>
 
-                <div className="card pm-pane">
-                  <div className="sec-h"><span className="t">Color</span><button type="button" className="pm-reset" data-testid="look-reset" onClick={() => updatePreviewLook({ brightness: DEFAULT_CARD_VISUAL_LOOK.brightness, speed: DEFAULT_CARD_VISUAL_LOOK.speed, customHue: DEFAULT_CARD_VISUAL_LOOK.customHue, customSaturation: DEFAULT_CARD_VISUAL_LOOK.customSaturation, hueShift: DEFAULT_CARD_VISUAL_LOOK.hueShift, customBreathe: false, breatheLowerPct: 85, breatheUpperPct: 100, breatheCycleSeconds: 9, customDrift: false })}>Reset</button></div>
+                <InspectorSection className="pm-pane" title="Color" action={<button type="button" className="pm-reset" data-testid="look-reset" onClick={() => updatePreviewLook({ brightness: DEFAULT_CARD_VISUAL_LOOK.brightness, speed: DEFAULT_CARD_VISUAL_LOOK.speed, customHue: DEFAULT_CARD_VISUAL_LOOK.customHue, customSaturation: DEFAULT_CARD_VISUAL_LOOK.customSaturation, hueShift: DEFAULT_CARD_VISUAL_LOOK.hueShift, customBreathe: false, breatheLowerPct: 85, breatheUpperPct: 100, breatheCycleSeconds: 9, customDrift: false })}>Reset</button>}>
                   <div className="pm-palette">
                     <span className="pm-palrow">{displayPattern.pal.map((c, i) => {
                       const h = c.replace('#', '');
@@ -5881,10 +5874,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <Slider k="Hue shift" hint="Rotates the palette" v={String(look.hueShift)} value={look.hueShift} min={-128} max={128} step={1} testId="look-hue-shift" onChange={(hueShift) => updatePreviewLook({ hueShift })} />
                     </div>
                   </details>
-                </div>
+                </InspectorSection>
 
-                <div className="card pm-pane">
-                  <div className="sec-h"><span className="t">Geometry</span><span className="m">{GEOMETRY.find((g) => g.id === geo).label}</span></div>
+                <InspectorSection className="pm-pane" title="Geometry" value={GEOMETRY.find((g) => g.id === geo).label}>
                   <div className="geo-seg">
                     {GEOMETRY.map((g) => <button key={g.id} className={geo === g.id ? "on" : ""} onClick={() => updateGeo(g.id)}>{g.id === "mirror" && I.mirror}{g.label}</button>)}
                   </div>
@@ -5952,7 +5944,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       );
                     })}
                   </div>
-                </div>
+                </InspectorSection>
 
               </aside>
               {panesOn && <PaneDock set={PATTERN_PANES}/>}

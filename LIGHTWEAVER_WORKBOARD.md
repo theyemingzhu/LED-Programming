@@ -7,6 +7,12 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Connected Studio panels · 2 Jan 2027
+
+- **done locally** · Wiring, Arrange, Build, Patterns, Look, Show and Pattern Lab share a continuous column for controls. Long lists and deliberately sized frames retain independent scrolling. Wiring notices stay below the rows.
+- 7,981 unit checks passed before the final library sizing change, then 88 focused checks passed. Chromium covered folds, keyboard, dragging, saved groups, floating frames, two columns and mobile. Blood Browser captured 15 isolated views. Its phone Lab preview timed out. Chromium rendered the same scene and passed playback and phone editing checks.
+- Local UI build only. No hardware access or release. Evidence in Blood Browser 0.1.14/Studio-29 under Engineering only.
+
 ## Sprint · Studio action clarity · 1 Jan 2027
 
 Done locally from 5989140b. Clarified setup, Projects, creative controls and

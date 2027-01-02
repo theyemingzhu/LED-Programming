@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 // The Layout side panel as a dock: panels reorder by their title bars, tear off
 // to float over the canvas, fold and resize, and the arrangement is remembered.
@@ -51,22 +52,32 @@ async function dragBar(page: any, id: string, to: { x: number; y: number }, rele
   if (release) await page.mouse.up();
 }
 
-test('Layers stays where it is, and no panel changes height, whatever is clicked', async ({ page }) => {
+test('selection keeps the list and library steady while Adjust and Advanced fit their controls', async ({ page }) => {
+  await useOwnerLayout(page);
   await openArrange(page);
-  const boxes = () => page.locator('.dock > .dock-panel').evaluateAll((items: HTMLElement[]) => items.map(item => {
+  const boxes = () => page.locator('.dock > .dock-panel:is([data-dock-panel="layers"],[data-dock-panel="comps"],[data-dock-panel="swatches"])').evaluateAll((items: HTMLElement[]) => items.map(item => {
     const box = item.getBoundingClientRect();
     return [item.dataset.dockPanel, Math.round(box.top), Math.round(box.height)];
   }));
   const idle = await boxes();
   expect(idle[0][0]).toBe('layers');
+  const controls = page.locator('.dock > .dock-panel[data-natural]');
+  const checkFit = async () => {
+    await expect(page.getByTestId('dock-panel-motion')).toHaveAttribute('data-natural', 'true');
+    await expect.poll(() => controls.evaluateAll(items => items
+      .filter(item => item.scrollHeight > item.clientHeight + 2)
+      .map(item => [item.getAttribute('data-dock-panel'), item.scrollHeight, item.clientHeight])
+    )).toEqual([]);
+    expect(await boxes()).toEqual(idle);
+  };
   // A layer, then a strip (Advanced fills with its settings), then a pattern swatch.
   await page.locator('.lyr-scroll [data-testid^="layer-row-"]').first().click();
-  expect(await boxes()).toEqual(idle);
+  await checkFit();
   await page.locator('.lyr-scroll [data-testid^="layer-strip-"]').first().click();
   await expect(page.getByTestId('dock-panel-advanced').locator('#sadv-content')).toBeVisible();
-  expect(await boxes()).toEqual(idle);
+  await checkFit();
   await page.getByTestId('pattern-swatches').locator('button').nth(2).click();
-  expect(await boxes()).toEqual(idle);
+  await checkFit();
 });
 
 test('the dock starts in the order layers, comps, patterns, advanced', async ({ page }) => {

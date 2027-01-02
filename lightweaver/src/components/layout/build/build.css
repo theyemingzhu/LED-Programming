@@ -1,6 +1,29 @@
 /* The Build tab: sheets of wood and the lights between them, front to back. */
 .bld { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg-panel); color: var(--text-md); font-size: var(--text-small); }
 .bld > * { flex: none; }
+.bld .bld-fold {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  font: inherit;
+  text-align: start;
+}
+.bld .bld-fold svg { order: 1; margin-inline-start: auto; }
+.bld .bld-fold .pnl-title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bld .bld-fold:focus-visible { outline-offset: calc(-1 * var(--hair)); }
+.bld .bld-note, .bld .bld-film { flex: none; color: var(--text-mid); }
+.bld .bld-film { height: 100%; color: var(--accent-hi); }
+.bld .bld-hint { color: var(--text-mid); line-height: var(--leading-body); }
+.bld .bld-count { font-variant-numeric: tabular-nums; }
+.bld .bld-row:focus-within { background-color: var(--bg-elev); }
 .bld-note { padding-right: var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
 .bld-stack { display: flex; flex-direction: column; }
 .bld-row { min-block-size: calc(var(--space-1) * 7.5); display: flex; align-items: center; gap: var(--space-2); padding-inline: var(--space-2); border-bottom: 1px solid var(--border-hair); cursor: grab; user-select: none; touch-action: none; }

@@ -563,20 +563,27 @@ export function frameBasis(state, id) {
 
 // ---- making room ----
 //
-// Layers and Adjust trade their height with what is going on (`room`): nothing selected, Layers is tall
-// and Adjust is its one line; a part selected, Adjust opens fully and Layers keeps to the rows around it.
-// A height the owner set, by dragging or with "Keep this height", always wins. Null: no say in it.
-export const ROOM_PANELS = ['layers', 'motion'];
+// The column scrolls as a whole for control groups. Layers and the two
+// library tabs are data lists with their own bounded scrolling areas.
+// A height pinned by the owner takes precedence over these defaults.
+export const CONTENT_PANELS = ['motion', 'advanced', 'properties'];
+export const ROOM_PANELS = ['layers', 'swatches', 'overlays', ...CONTENT_PANELS];
 const DOING = ['part', 'strip']; // a layer or several rows, or one strip (whose Advanced settings then matter)
-export function roomStyle(state, id, room) {
+export function roomStyle(state, id, room, filler = false) {
   const host = hostOf(state, id);
   const shown = shownIn(state, host);
-  if (!room || room === 'off' || state.heights?.[host] != null) return null;
+  if (!room || room === 'off' || state.heights?.[host] != null || isFloatingFrame(state, host) || isFolded(state, host)) return null;
+  if (CONTENT_PANELS.includes(shown)) return { flex: filler ? '1 0 auto' : '0 0 auto' };
   if (shown === 'swatches' || shown === 'overlays') return DOING.includes(room) ? { flex: '0 0 206px' } : null;
-  if (!ROOM_PANELS.includes(shown) || frameIds(state, host).length > 1) return null;
-  if (shown === 'layers') return DOING.includes(room) ? { flex: '0 0 clamp(190px, 21vh, 280px)' } : { flex: '1000 1 clamp(240px, 26vh, 300px)', maxHeight: '64vh' };
-  return DOING.includes(room) ? { flex: '1000 1 268px', maxHeight: '440px' } : { flex: '0 0 92px' };
+  if (filler) return null;
+  if (shown === 'layers') return { flex: '0 0 auto', maxHeight: DOING.includes(room) ? 'clamp(190px, 21vh, 280px)' : 'clamp(240px, 26vh, 300px)' };
+  return null;
 }
+// Reveal the bottom edge, stopping at the title if the whole panel cannot fit.
+export function revealDelta(viewTop, viewBottom, top, bottom) {
+  return Math.min(top - viewTop, Math.max(0, bottom - viewBottom));
+}
+
 // Heights stored before panels made room were set to share a still column: let go of once.
 const ROOM_KEY = 'lw_layout_panel_room';
 export function letGoOnce(state, storage) {
@@ -584,7 +591,8 @@ export function letGoOnce(state, storage) {
     if (storage.getItem(ROOM_KEY)) return state;
     storage.setItem(ROOM_KEY, '1');
   } catch { return state; }
-  return ROOM_PANELS.reduce((next, id) => (next.heights?.[id] == null ? next : setHeight(next, id, null)), state);
+  // Only these two heights were stored by the original automatic policy.
+  return ['layers', 'motion'].reduce((next, id) => (next.heights?.[id] == null ? next : setHeight(next, id, null)), state);
 }
 
 // ---- folds ----

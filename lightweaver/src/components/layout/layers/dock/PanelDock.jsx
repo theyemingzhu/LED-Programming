@@ -3,9 +3,9 @@ import {
 } from 'react';
 import './panel-dock.css';
 import {
-  DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, DOCK_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W, SECOND_MAX_W, SECOND_MIN_W,
+  CONTENT_PANELS, DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, DOCK_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W, SECOND_MAX_W, SECOND_MIN_W,
   clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameBasis, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
-  letGoOnce, neighbourBelow, readDock, resetDock, ROOM_PANELS, restsAlone, roomStyle, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, withRests, writeDock } from './panelDock.js';
+  letGoOnce, neighbourBelow, readDock, resetDock, ROOM_PANELS, restsAlone, revealDelta, roomStyle, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, withRests, writeDock } from './panelDock.js';
 import { ICONS } from './SideRail.jsx';
 import { quietMs } from '../../../../lib/quietMotion.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
@@ -182,13 +182,33 @@ export function PanelDock({ children, room = null }) {
   }, [narrow, wide, state, rests, resting]);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  // Only a deliberate open should move the column. Wait for the fold glide
+  // to settle and never move the page, canvas or the adjacent column.
+  const revealTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
   const fold = useCallback((id, value) => {
+    window.clearTimeout(revealTimer.current);
+    if (!value && room && room !== 'off' && !narrow) {
+      const host = hostOf(shownRef.current, id);
+      revealTimer.current = window.setTimeout(() => {
+        if (document.body.classList.contains('is-dock-resizing')) return;
+        for (const col of [dockRef.current, secondRef.current]) {
+          const frame = col?.querySelector(`[data-frame="${host}"]:not([data-tab-hidden],[data-folded],[data-stacked],[data-floating])`);
+          if (!frame || !frame.offsetHeight || frame.closest('.la--rail')) continue;
+          const view = col.getBoundingClientRect();
+          const box = frame.getBoundingClientRect();
+          const delta = revealDelta(view.top, view.bottom, box.top, box.bottom);
+          if (delta) col.scrollTop += delta;
+          break;
+        }
+      }, quietMs() + 70);
+    }
     if (resting && restsAlone(stateRef.current, id) && rests[id]) {
       setRests(current => ({ ...current, [id]: value ? 'resting' : 'woken' }));
       if (value) return;
     }
     commit(current => setFolded(current, id, value));
-  }, [commit, resting, rests]);
+  }, [commit, resting, rests, room, narrow]);
   // An icon strip's panel that is no longer in an icon window is not pulled out.
   const flyoutNow = flyout && iconicTop(shown, flyout.id) != null && hostOf(shown, flyout.id) === flyout.host ? flyout : null;
   const value = useMemo(() => ({ state: shown, stateRef, shownRef, commit, fold, rest, dockRef, secondRef, overlay, narrow, compact: narrow || !wide, titles, focusTab, flyout: flyoutNow, setFlyout, room: narrow ? null : room }), [room, shown, commit, fold, rest, overlay, narrow, wide, titles, flyoutNow]);
@@ -461,13 +481,14 @@ export function useDockFold(fallbackKey = null) {
   const [own, setOwn] = useState(() => readOwnFold(fallbackKey));
   const inDock = Boolean(panel && dock);
   const foldFrame = dock?.fold;
+  const measure = panel?.measureBeforeFold;
   const id = panel?.id;
   const set = useCallback(value => {
-    if (inDock) { foldFrame(id, value); return; }
+    if (inDock) { measure(); foldFrame(id, value); return; }
     setOwn(value);
     if (!fallbackKey) return;
     try { window.localStorage.setItem(fallbackKey, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-  }, [inDock, foldFrame, id, fallbackKey]);
+  }, [inDock, measure, foldFrame, id, fallbackKey]);
   const folded = inDock ? isFolded(dock.state, panel.host) : own;
   const onDoubleClick = inDock ? undefined : event => {
     if (event.target.closest?.(NO_FOLD) && !event.target.closest?.(FOLD_TAB)) return;
@@ -523,7 +544,7 @@ export function DockPanel({ id, title, resize = true, children }) {
   const isTop = stacked && stack.top === host;
   const rect = state.floating[host] || null;
   const floating = Boolean(rect) && !stacked;
-  // Unsized frames still hold one height (the default), so a click that fills one moves nothing.
+  // The default is a fallback for fixed frames, stacks and legacy workspaces.
   const height = narrow ? (state.heights[host] ?? null) : frameHeight(state, id);
   const folded = isFolded(state, id);
   // The column stacks from the top. Every open frame holds a height; the last open one stretches to the
@@ -535,7 +556,9 @@ export function DockPanel({ id, title, resize = true, children }) {
   const pulledOut = iconic && flyout?.host === host;
   // The column this frame sits in: its own dock element (a floating or stacked frame is in the main one).
   const colEl = () => wrapRef.current?.closest('.dock') || dockRef.current;
-  const sized = floating ? rect.h != null : (isFiller || height != null);
+  const roomy = roomStyle(state, id, dock.room, isFiller);
+  const natural = Boolean(roomy && CONTENT_PANELS.includes(id));
+  const sized = floating ? rect.h != null : !natural && (isFiller || height != null);
   const showHandle = !floating && !narrow && resize !== false && !isFiller && !folded && !hidden;
   const stackEl = () => wrapRef.current?.closest('.dock-stack') || null;
 
@@ -543,11 +566,12 @@ export function DockPanel({ id, title, resize = true, children }) {
   const flyStyle = pulledOut && floatRect
     ? { left: flyout.left, top: flyout.top, width: floatRect.w, height: floating ? (rect.h ?? undefined) : undefined, maxHeight: Math.max(FLOAT_MIN_H, window.innerHeight - flyout.top - 8) }
     : null;
-  const roomy = !floating && !stacked && !isFiller && !folded ? roomStyle(state, id, dock.room) : null;
+  const arrange = Boolean(dock.room && dock.room !== 'off');
+  const pinned = arrange && state.heights[host] != null;
   const style = flyStyle || roomy || (floating
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
-    : (isFiller
-      ? dock.room === 'none' && ['swatches', 'overlays'].includes(id) ? { flex: '1000 1 248px', minHeight: DOCKED_MIN_H } // nothing picked: shares the room with Layers
+    : (isFiller && !pinned
+      ? dock.room === 'none' && ['swatches', 'overlays'].includes(id) ? { flex: '1 1 248px', minHeight: DOCKED_MIN_H }
       : { flex: '1 1 0', minHeight: id === 'layers' ? undefined : id === 'advanced' && dock.room === 'part' ? '26px' : DOCKED_MIN_H }
       : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}`, '--dock-full-h': narrow || state.heights[host] != null ? undefined : `${height}px` } : undefined)));
 
@@ -733,14 +757,21 @@ export function DockPanel({ id, title, resize = true, children }) {
     const dockHeight = stacked ? window.innerHeight : (colEl()?.getBoundingClientRect().height || 600);
     return { min: DOCKED_MIN_H, max: Math.max(DOCKED_MIN_H, dockHeight - 120) };
   };
-  const applyHeight = (el, px) => { el.style.flex = `0 0 ${px}px`; };
+  const applyHeight = (el, px) => {
+    el.style.flex = `0 0 ${px}px`;
+    el.style.maxHeight = '';
+    el.dataset.sized = 'true';
+    delete el.dataset.natural;
+  };
   // Who is on each side of the divider right now, and how tall each is.
   const dividerSides = () => {
-    const current = stateRef.current;
+    // Resting panels fold without writing the workspace. Resize the next
+    // visible frame rather than a temporarily closed one.
+    const current = dock.shownRef.current;
     const below = neighbourBelow(current, id);
     const belowEl = below ? colEl()?.querySelector(`[data-frame="${below}"]:not([data-tab-hidden])`) : null;
     return {
-      below, belowEl, belowIsFiller: below != null && below === fillerHost(current, columnOf(current, id)),
+      below, belowEl, belowIsFiller: !arrange && below != null && below === fillerHost(current, columnOf(current, id)),
       above: wrapRef.current.getBoundingClientRect().height,
       // A frame in a stack grows its own window; nothing below it gives way.
       room: belowEl ? belowEl.getBoundingClientRect().height : (stacked ? 10000 : 0),
@@ -760,6 +791,11 @@ export function DockPanel({ id, title, resize = true, children }) {
     const handle = event.currentTarget;
     const startY = event.clientY;
     const sides = dividerSides();
+    // Live measurements are temporary. Restore the previous sizing mode on
+    // cancellation and when the pointer travels back to its starting point.
+    const saved = [wrap, !sides.belowIsFiller && sides.belowEl].filter(Boolean).map(el => ({
+      el, flex: el.style.flex, maxHeight: el.style.maxHeight, sized: el.hasAttribute('data-sized'), natural: el.hasAttribute('data-natural'),
+    }));
     let latest = 0;
     try { handle.setPointerCapture(event.pointerId); } catch { /* The pointer is already gone. */ }
     handle.dataset.active = 'true';
@@ -767,7 +803,6 @@ export function DockPanel({ id, title, resize = true, children }) {
     const move = ev => {
       latest = dividerDelta(sides, ev.clientY - startY);
       applyHeight(wrap, sides.above + latest);
-      wrap.dataset.sized = 'true';
       if (sides.belowEl && !sides.belowIsFiller) applyHeight(sides.belowEl, sides.room - latest);
     };
     const done = ev => {
@@ -777,6 +812,15 @@ export function DockPanel({ id, title, resize = true, children }) {
       delete handle.dataset.active;
       document.body.classList.remove('is-dock-resizing');
       try { handle.releasePointerCapture(ev.pointerId); } catch { /* Already released. */ }
+      if (!latest || ev.type === 'pointercancel') {
+        for (const { el, flex, maxHeight, sized, natural } of saved) {
+          el.style.flex = flex;
+          el.style.maxHeight = maxHeight;
+          if (!sized) delete el.dataset.sized;
+          if (natural) el.dataset.natural = 'true';
+        }
+        return;
+      }
       commitDivider(sides, latest);
     };
     handle.addEventListener('pointermove', move);
@@ -791,6 +835,11 @@ export function DockPanel({ id, title, resize = true, children }) {
   };
   // Back to the frame's default height; the frame below gives or takes the difference like a drag would.
   const handleReset = () => {
+    // An automatic frame has no numeric default to subtract from a neighbour.
+    if (dock.room && dock.room !== 'off' && !stacked) {
+      commit(current => setHeight(current, id, null));
+      return;
+    }
     const sides = dividerSides();
     const base = frameHeight(setHeight(stateRef.current, id, null), id);
     if (base == null) { commit(current => setHeight(current, id, null)); return; }
@@ -863,13 +912,14 @@ export function DockPanel({ id, title, resize = true, children }) {
     const press = pressed.current;
     const was = Date.now() - press.at < DOUBLE_CLICK_MS ? press.folded : isFolded(dock.shownRef.current, id);
     pressed.current = { at: 0, folded: false };
+    measureBeforeFold();
     dock.fold(id, !was);
   };
 
   // A panel that was left sized beyond what the dock can now hold gives way. Checked when its own size or place changes and
   // when the window does, not on every draw: Layout draws about 30 times a second while lights play, and this measures the page.
   useLayoutEffect(() => {
-    if (hidden || floating || isFiller || folded || height == null) return undefined;
+    if (hidden || floating || isFiller || folded || height == null || (arrange && !pinned && !stacked)) return undefined;
     const check = () => {
       const { max } = resizeBounds();
       if (height > max) commit(current => setHeight(current, id, max));
@@ -877,7 +927,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
-  }, [hidden, floating, stacked, isFiller, folded, height, column]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hidden, floating, stacked, isFiller, folded, height, column, arrange, pinned]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Folding and unfolding glide in height. The panel's own content comes and goes with its fold, so when the fold
   // state changes in a render the height the frame had before is compared with the height it has now, and the frame
@@ -886,6 +936,12 @@ export function DockPanel({ id, title, resize = true, children }) {
   const styleRef = useRef(style);
   styleRef.current = style;
   const glide = useRef({ epoch: null, seen: 0, timer: 0, running: false });
+  // A click can precede the first ResizeObserver delivery, and a second
+  // click can reverse a fold before it has finished. Read the live height.
+  const measureBeforeFold = useCallback(() => {
+    const wrap = wrapRef.current;
+    if (wrap) glide.current.seen = wrap.getBoundingClientRect().height;
+  }, []);
   const clearGlide = wrap => {
     const g = glide.current;
     window.clearTimeout(g.timer);
@@ -900,11 +956,14 @@ export function DockPanel({ id, title, resize = true, children }) {
     g.held = false;
     delete wrap.dataset.gliding;
   };
+  // Resting panels can rebuild the same fold map during a render. Only a
+  // change to the folded hosts should interrupt a running transition.
+  const foldKey = Object.keys(state.folded).sort().join(',');
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     const g = glide.current;
     if (!wrap) return;
-    const epoch = state.folded;
+    const epoch = foldKey;
     // Where the frame was before this render: what it showed, even part way through a glide.
     const before = g.running ? wrap.getBoundingClientRect().height : g.seen;
     if (g.running) clearGlide(wrap);
@@ -916,15 +975,16 @@ export function DockPanel({ id, title, resize = true, children }) {
     const ms = quietMs();
     if (!ms) return;
     g.held = true;
+    wrap.dataset.gliding = 'true';
+    wrap.style.transition = 'none';
     const hold = (prop, value) => wrap.style.setProperty(prop, value, 'important');
     hold('flex', 'none'); hold('min-height', '0'); hold('max-height', 'none'); hold('overflow', 'hidden'); hold('height', `${before}px`);
     wrap.getBoundingClientRect();
     wrap.style.transition = `height ${ms}ms var(--ease-out, ease-out)`;
     hold('height', `${now}px`);
-    wrap.dataset.gliding = 'true';
     g.running = true;
     g.timer = window.setTimeout(() => clearGlide(wrap), ms + 60);
-  }, [state.folded, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [foldKey, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(glide.current.timer), []);
   // What the frame shows is what it was left at when the next render starts, so keep it current between renders.
   useEffect(() => {
@@ -936,15 +996,15 @@ export function DockPanel({ id, title, resize = true, children }) {
   }, []);
 
   const tabs = group ? group.tabs : [id];
-  const panelValue = useMemo(() => ({ id, title, floating, stacked, wrapRef, host, tabs, active: group ? group.active : id, grouped: Boolean(group), hidden, iconic }),
-    [id, title, floating, stacked, host, group?.tabs, group?.active, hidden, iconic]); // eslint-disable-line react-hooks/exhaustive-deps
+  const panelValue = useMemo(() => ({ id, title, floating, stacked, wrapRef, measureBeforeFold, host, tabs, active: group ? group.active : id, grouped: Boolean(group), hidden, iconic }),
+    [id, title, floating, stacked, measureBeforeFold, host, group?.tabs, group?.active, hidden, iconic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <PanelContext.Provider value={panelValue}>
       <div ref={wrapRef} className="dock-panel" data-dock-panel={id} data-testid={`dock-panel-${id}`}
            data-floating={floating ? 'true' : undefined} data-stacked={stacked ? 'true' : undefined} data-stack-top={isTop ? 'true' : undefined} data-tab-hidden={hidden ? 'true' : undefined}
-           data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined} data-room={roomy ? dock.room : undefined}
-           data-frame={host} data-folded={folded ? 'true' : undefined} data-filler={isFiller ? 'true' : undefined}
+           data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined} data-room={roomy ? dock.room : undefined} data-natural={natural ? 'true' : undefined}
+           data-frame={host} data-folded={folded ? 'true' : undefined} data-filler={isFiller && !pinned ? 'true' : undefined}
            data-iconic={iconic ? 'true' : undefined} data-flyout={pulledOut ? 'true' : undefined} data-column={column === 'second' ? 'second' : undefined}
            style={style} onPointerDown={onPointerDown} onMouseDownCapture={notePress} onClickCapture={swallowClick}
            onDoubleClickCapture={swallowDouble} onDoubleClick={foldOnDouble}>

@@ -45,7 +45,12 @@ test('folding a panel glides to the folded height and nothing above it moves', a
   await openArrange(page);
   const motion = page.getByTestId('dock-panel-motion');
   const above = async () => page.locator('.dock > .dock-panel[data-dock-panel="layers"], .dock > .dock-panel[data-dock-panel="comps"], .dock > .dock-panel[data-dock-panel="swatches"]')
-    .evaluateAll((items: HTMLElement[]) => items.map(item => { const box = item.getBoundingClientRect(); return [item.dataset.dockPanel, Math.round(box.top), Math.round(box.height)]; }));
+    .evaluateAll((items: HTMLElement[]) => items.map(item => { const box = item.getBoundingClientRect(); return [item.dataset.dockPanel, Math.round(box.top + item.closest('.dock')!.scrollTop), Math.round(box.height)]; }));
+  // The imported strip selection is temporary. Measure a deliberate selection after it opens.
+  await page.locator('[data-testid^="layer-row-"]').first().click();
+  await expect(page.getByTestId('motion-target')).toBeVisible();
+  await expect(motion).not.toHaveAttribute('data-gliding', 'true');
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
   const before = await above();
   const open = (await motion.boundingBox())!.height;
   // Click and sample the frame's height on every frame of the next 400 ms, in the page itself.

@@ -1,3 +1,4 @@
+import { InspectorSection } from './InspectorSection.jsx';
 /* Light Weaver v3 — Show (sound-reactive) screen */
 /* The piece listens: nine hand-tuned mandala modes driven by live audio
    (microphone or a song file), previewed on canvas with the simulator's
@@ -1412,8 +1413,8 @@ function ShowScreen({
           <aside className="sh-insp">
             {panesFit && <PaneBar name="Controls"/>}
             <div className="sh-insp-body">
-              <section className="sh-mod" data-testid="show-section-sound">
-              <div className="sec-h"><span className="t">Sound</span><span className="m">{songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}</span><span className="line" /></div>
+              <InspectorSection title="Sound" className="sh-mod" data-testid="show-section-sound"
+                reveal={Boolean(audioIssue)} value={songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}>
               <div className="sh-source-options" role="group" aria-label="Sound source">
                 <Chip buttonRef={micButtonRef} on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
                 <Chip buttonRef={fileButtonRef} on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
@@ -1492,7 +1493,7 @@ function ShowScreen({
                 <p>Built-in music works without a microphone. If the meters barely move, raise Sensitivity.</p>
                 <p>Quiet stops audio only. To end live output, choose Stop playing on the lights.</p>
               </details>
-              </section>
+              </InspectorSection>
 
               {/*
                 The A/B. Both sides read the same live audio and feed the same
@@ -1625,15 +1626,14 @@ function ShowScreen({
               )}
               </section>
 
-              <section className="sh-mod" data-testid="show-section-feel">
-              <div className="sec-h"><span className="t">Feel</span><span className="line" /></div>
+              <InspectorSection title="Feel" className="sh-mod" data-testid="show-section-feel" value={preset}>
               <ChipRow>
                 <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="Keep a soft glow between beats">Calm</Chip>
                 <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="React more strongly to the music">Active</Chip>
               </ChipRow>
               <Slider k="Brightness" v={master.toFixed(2)} value={master} min={0.2} max={0.85} step={0.01} onChange={changeMaster} />
               <p className="sh-preset-hint">Calm keeps a soft glow. Active responds more strongly and can go dark between beats.</p>
-              </section>
+              </InspectorSection>
             </div>
           </aside>
           {panesFit && <PaneDock set={SHOW_PANES}/>}

@@ -2567,11 +2567,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return (
       <section ref={shellRef} className="lyr lyr-shell" data-testid="layers-panel" aria-label="Layers">
         {modeRow}
-        <SelectionSection state={state}/>
         <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
                      continueLive={!wiringGuard.otherPiece && !wiringGuard.emptyCard} powerHold={powerHold}
                      onOpenOptions={revealStripAdvanced}
+                     stripAdvanced={selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size}
+                       actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
+                       wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.
                        const made = actionsRef?.current?.combine?.(stripIds);
@@ -2591,8 +2593,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        return '';
                      }}/>
         {controlBar}
-        {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
-                       wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
         {optionsTarget && (
           <LayerOptions groupings={groupings} resolved={resolved} onEditSwatch={editSwatchFromOptions}
                         target={optionsTarget} onClose={closeOptions} grouping={grouping} groupingId={grouping.id} update={update}

@@ -1,0 +1,96 @@
+/* A single scroll owner per inspector. Bodies take their natural height,
+   including open details, while each heading stays part of the same stack. */
+.pm.pm-workspace.pm-studio .pm-aside,
+.sh .sh-insp .sh-insp-body {
+  gap: 0;
+  padding: 0;
+  min-width: 0;
+  background: var(--bg-panel);
+  scroll-padding-block: var(--space-2);
+}
+.pm.pm-workspace.pm-studio .pm-aside > :is(.pm-instrument, .pd),
+.pm .pm-aside .inspector-section,
+.sh .sh-insp .sh-mod {
+  flex: none;
+  min-width: 0;
+}
+.pm .pm-aside .pm-instrument { padding-block-end: 0; }
+.pm .pm-aside .inspector-section,
+.sh .sh-insp .sh-mod {
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: var(--bg-panel);
+  overflow: visible;
+  padding: 0;
+}
+.pm .pm-aside .inspector-section > .inspector-heading,
+.sh .sh-insp .inspector-section > .inspector-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  background: var(--bg-elev);
+  border: 0;
+}
+.inspector-section .inspector-disclosure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  min-height: var(--lw-tap);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+  text-align: start;
+  color: var(--text-hi);
+  border: 0;
+  background: transparent;
+}
+.inspector-section .inspector-disclosure:hover { background: var(--bg-elev-2); }
+.inspector-section .inspector-disclosure[aria-disabled] { cursor: default; }
+.inspector-section .inspector-disclosure svg {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.inspector-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.inspector-heading .inspector-disclosure .t,
+.inspector-heading .inspector-disclosure .m {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 600 var(--text-small)/1.3 var(--font-ui);
+  color: var(--text-hi);
+}
+.inspector-heading .inspector-disclosure .m {
+  color: var(--text-mid);
+  margin-inline-start: auto;
+  font-weight: 400;
+  text-align: end;
+}
+.inspector-section .inspector-heading .pm-reset { margin-inline-end: var(--space-2); }
+.inspector-section .inspector-heading .inspector-disclosure:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.inspector-section > .inspector-content { min-width: 0; padding: var(--space-3); }
+.inspector-section > .inspector-content[hidden] { display: none; }
+.sh .sh-insp .sh-engine { padding: 0 var(--space-3) var(--space-3); }
+.sh .sh-insp .sh-engine-switch {
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-elev);
+}
+.pm-studio[data-panes] .pm-aside .pd-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--bg-elev);
+}
+.pm.pm-workspace.pm-studio[data-panes] .pm-aside { scroll-padding-block-start: calc(var(--dock-bar-h) + var(--space-2)); }
