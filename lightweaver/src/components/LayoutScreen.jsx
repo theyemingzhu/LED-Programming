@@ -1095,7 +1095,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         }, { changeKind: 'seam', runIds: [runId] });
       },
     },
-    draw: { mode, drawMode, waypoints, ghostPt, ghostD },
+    draw: { mode, drawMode, waypoints, ghostPt, ghostD, pendingDraw: state.pendingDraw },
     addStrip: addStrip.enabled ? {
       open: addStrip.open,
       shapeToolActive: addStrip.shapeToolActive,

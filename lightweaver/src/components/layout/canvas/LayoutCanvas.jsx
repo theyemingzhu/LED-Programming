@@ -1639,6 +1639,11 @@ export function LayoutCanvas({
                             scale={annotationScale} bounds={labelBounds} onPort={activateSvgWirePort}/>}
 
             {/* ── Draw mode ghost ── */}
+            {/* The line just drawn stays in view while it gets its name. */}
+            {!drawMode && draw.pendingDraw && (
+              <path d={draw.pendingDraw.pathData} data-testid="pending-draw-line" style={{ stroke: 'var(--accent-hi)' }} strokeWidth="1.5" fill="none"
+                    strokeLinecap="round" pointerEvents="none"/>
+            )}
             {drawMode && ghostD && (
               <path d={ghostD} style={{ stroke: 'var(--accent-hi)' }} strokeWidth="1.5" fill="none"
                     strokeDasharray="5 3" strokeLinecap="round" pointerEvents="none"/>
