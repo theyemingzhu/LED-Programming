@@ -550,7 +550,7 @@ test('a pattern on the starter illustration cannot install preview pixels on the
   const installs: string[] = [];
   await mockConnectedCard(page, 'lw-57ad10c0de08', { previewOnly: true, onConfigRequest: () => installs.push('write') });
   await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
-  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.getByTestId('section-target-all').and(page.getByRole('button', { name: 'All sections' })).click();
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   const save = page.getByTestId('pattern-install-on-card');
@@ -588,7 +588,7 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
   // A visit alone cannot take control. Make the intended edit before
   // exercising the refused write.
   await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
-  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.getByTestId('section-target-all').and(page.getByRole('button', { name: 'All sections' })).click();
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   const save = page.getByTestId('pattern-install-on-card');
@@ -614,7 +614,7 @@ test('Pattern confirms the exact draft revision installed on the card', async ({
     onConfigRequest: (config: any) => { installedConfig = config; },
   });
   await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
-  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.getByTestId('section-target-all').and(page.getByRole('button', { name: 'All sections' })).click();
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   // The card already holds this project before Save, so "installation is
