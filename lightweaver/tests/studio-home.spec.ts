@@ -85,7 +85,12 @@ test('search, filter, sort and the grid or list view work, and the view survives
   await home(page).getByRole('searchbox', { name: 'Search projects' }).fill('blue');
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText('Blue Current');
-  await home(page).getByRole('searchbox', { name: 'Search projects' }).fill('');
+  const search = home(page).getByRole('searchbox', { name: 'Search projects' });
+  await search.fill('no-such-title');
+  await home(page).getByRole('button', { name: 'Clear filters' }).press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(cards).toHaveCount(3);
 
   await home(page).getByRole('combobox', { name: 'Filter' }).selectOption('online');
   await expect(cards).toHaveCount(0);

@@ -153,7 +153,7 @@ export function CardActionTrail({ onClose, link }) {
   if (!onClose && !latest && !issue && !trail.firstIssue) {
     return (
       <section className="card-support-panel check-empty" aria-label="Latest check" data-testid="card-action-trail">
-        <p data-testid="card-action-summary"><strong>Latest check</strong> · No card actions in this tab yet.</p>
+        <p data-testid="card-action-summary">No card actions recorded in this tab.</p>
         {!trail.persistent && <p>Storage is unavailable.</p>}
       </section>
     );

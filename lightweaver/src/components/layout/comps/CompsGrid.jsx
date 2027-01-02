@@ -81,13 +81,15 @@ const FIT_MID = 15;
  * into other layers show their chip only; their rows come with them when played.
  * `onAll` shows every comp somewhere else than on the canvas (Patterns).
  */
-export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = null, allShown = false, onChooseComp }) {
+export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = null, allShown = false, hasEarlierLooks = false, onChooseComp }) {
   const follow = useFollow();
   const timeline = useTimelineEngagementState();
   const storeOpen = useCompsGridOpen();
   // On Patterns the sheet is always unfolded, and Layout's own folded/unfolded choice is left alone.
   const open = pinOpen || storeOpen;
   const view = useCompsView();
+  const viewingAll = onAll ? allShown : view === 'all';
+  const allLabel = hasEarlierLooks ? 'Show all comps and earlier looks' : 'Show every comp as its own board';
   const auditioned = useAudition();
   const { projectId, projectLifecycle, setStandaloneController } = useProject();
   const strips = useMemo(() => physicalStrips(state.strips || []), [state.strips]);
@@ -506,8 +508,8 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
           {open && <span className="cg-foot" data-testid="comps-grid-summary">{gridSummary({ takes, comps: comps.length })}</span>}
         </div>
       </div>
-      <button type="button" className={`tl-btn cg-all-btn${(onAll ? allShown : view === 'all') ? ' is-on' : ''}`} data-testid="comps-view-all" aria-pressed={onAll ? allShown : view === 'all'}
-              aria-label="Show every comp as its own board" title={(onAll ? allShown : view === 'all') ? 'Back to the open comp' : 'Show every comp as its own board'}
+      <button type="button" className={`tl-btn cg-all-btn${viewingAll ? ' is-on' : ''}`} data-testid="comps-view-all" aria-pressed={viewingAll}
+              aria-label={allLabel} title={viewingAll ? 'Back to the open comp' : allLabel}
               onClick={() => (onAll ? onAll(!allShown) : setCompsView(view === 'all' ? 'strip' : 'all'))}><LwIcon name="boards" size={14}/></button>
       {menu?.kind === 'column' && (
         <PopMenu at={menu} label={`${menu.column.name} actions`} onClose={() => setMenu(null)} testId="comp-head-menu">

@@ -468,7 +468,7 @@
     white-space: nowrap;
   }
   .plab-screen .plab-actions > .btn { font-weight: 500; }
-  /* "What happens?" and "Recipe files" keep their names for screen readers
+  /* Save help and recipe files keep their names for screen readers
      and tooltips; on the row they are a ? and a ⋯. */
   .plab-screen .plab-footer-help > summary,
   .plab-screen .plab-recipe-files > summary {
@@ -717,7 +717,7 @@
     white-space: nowrap;
   }
   .plab-screen[data-sheet-detent] .plab-sheet-footer .plab-action-file { display: inline-flex; }
-  /* "What happens?" and "Recipe files" keep their names for screen readers;
+  /* Save help and recipe files keep their names for screen readers;
      on the row they are a ? and a ⋯, each a full finger wide. */
   .plab-screen .plab-footer-help > summary,
   .plab-screen .plab-recipe-files > summary {

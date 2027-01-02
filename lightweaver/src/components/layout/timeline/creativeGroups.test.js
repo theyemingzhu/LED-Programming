@@ -44,6 +44,23 @@ test('Preview names move to the caption only when it repeats the same selection'
   assert.match(preview({ shift: 'Test red', caption: 'Lava Lamp' }), /Shift colors.*class="m">Test red/);
 });
 
+test('Empty design screens distinguish hidden strips from a missing layout', () => {
+  const prompt = props => render('../../../v3/CreativeStates.jsx', 'LayoutPrompt', props);
+  const empty = prompt({ onOpen() {} });
+  assert.match(empty, /Add a strip.*<button.*aria-hidden="true".*Open Layout/);
+  const hidden = prompt({ hiddenStrips: true });
+  assert.match(hidden, /Show a strip.*href="#screen=layout"/);
+  assert.doesNotMatch(hidden, /Add a strip/);
+});
+
+test('Live reports physical playback only while frames are reaching the card', () => {
+  const status = props => render('../../../v3/CreativeStates.jsx', 'OutputStatus', props);
+  assert.match(status({}), /role="status".*aria-hidden="true".*No card connected/);
+  assert.match(status({ connected: true }), /Card connected/);
+  assert.doesNotMatch(status({ connected: true }), /Playing/);
+  assert.match(status({ connected: true, playing: true }), /Playing on the lights/);
+});
+
 test('Empty compact Timeline keeps creation tools but omits inactive playback until expanded', () => {
   const timeline = open => render('./TimelineHeader.jsx', 'TimelineHeader', {
     open, compact: true, moments: [], totalMs: 0, displayMs: 0, hasMoments: false, perform: { phase: 'idle' },

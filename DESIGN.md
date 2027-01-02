@@ -77,6 +77,9 @@ Use the Oxygen and Neon practice cards as the reference for grouping information
 | Safety | Keep destination, effect and Stop visible during output. Keep preview, requested changes and acknowledged device state distinct. | A paused song can still be driving the lights. |
 | Recovery | Explain what happened and how to continue at the point of failure. Respect cancellation. Return focus after dismissal and preserve unsaved work. | Retry an export or save the draft elsewhere. A recovery copy does not mean a project was saved. |
 | Feedback | Use the shared focus ring and short colour transitions. Respect reduced motion. Show success only after confirmation. | A press acknowledges input. A successful copy acknowledges the result. |
+| Status | Use a familiar icon alongside short text. Keep decorative icons out of the accessible name. Avoid colour as the only cue. | A clock marks automatic recovery. Keep Unsaved beside the project name until the save succeeds. |
+| Empty results | Give people an action that gets them unstuck. Put the action where the results would be and return focus after clearing filters. | Clear filters restores the full list without changing a project. |
+| Guidance | Ask which decision each sentence helps someone make. Remove instructions that repeat visible controls. Keep warnings, consequences and recovery steps at the point of choice. | Name the difference between Calm and Active where people choose the response to sound. |
 
 **Before changing a screen**, list its actions, alternate entry points, shortcuts and recovery paths. Collapse repeated descriptions while retaining controls, accessible names, warnings, data and behaviour. Distinguish the first visit from returning to ongoing work. A real state change may justify a different action.
 

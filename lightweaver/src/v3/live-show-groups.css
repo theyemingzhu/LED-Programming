@@ -11,6 +11,7 @@
   overflow: hidden;
 }
 .sh .sh-audio-recovery,
+.sh .sh-preset-hint,
 .sh .sh-sound-help {
   color: var(--text-mid);
   font-size: var(--text-small);
@@ -47,7 +48,13 @@
   color: var(--text-mid);
   font-weight: 500;
 }
-.sh-destination .sh-playing { color: var(--control-selected-ink); font-weight: 600; }
+.sh-destination [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.sh-destination [role="status"] svg { flex: none; }
+.sh-destination .sh-playing { color: var(--live); font-weight: 600; }
 .room-slot-primary:has(.sh-destination) {
   display: flex;
   align-items: center;

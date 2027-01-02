@@ -76,7 +76,7 @@ test('explains that an evolving recipe must be baked before project handoff', as
 
   const handoff = page.getByTestId('pattern-lab-project-handoff');
   await handoff.getByRole('button', { name: 'Review Use in Project' }).click();
-  await expect(handoff).toContainText('Bake this exact recipe first.');
+  await expect(handoff).toContainText('Record this version first.');
   await expect(handoff.getByRole('button', { name: 'Add to project' })).toBeDisabled();
   expect(cardMutationRequests).toEqual([]);
 });

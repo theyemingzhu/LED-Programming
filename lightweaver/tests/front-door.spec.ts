@@ -1049,7 +1049,7 @@ test('someone already signed in can open the welcome page by its own link and go
   await strangerAt(page, '#screen=welcome', { role: 'owner', storage: { lw_setup_skip_v1: '1' } });
   const door = page.getByTestId('front-door');
   await expect(door).toBeVisible();
-  await expect(door.getByRole('button', { name: 'Continue, you are signed in' })).toBeVisible();
+  await expect(door.getByRole('button', { name: 'Continue to Studio' })).toBeVisible();
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
   await expect(door.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
   await door.getByTestId('front-door-studio').click();

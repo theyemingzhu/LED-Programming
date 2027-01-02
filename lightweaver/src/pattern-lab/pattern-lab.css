@@ -799,6 +799,8 @@
   letter-spacing: -.01em;
 }
 
+.plab-draft-empty { display: flex; align-items: center; gap: var(--space-2); }
+.plab-draft-empty svg { flex: none; }
 .plab-section-heading p,
 .plab-private-library > p,
 .plab-advanced > p {

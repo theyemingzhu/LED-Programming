@@ -2692,7 +2692,7 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
     await log.getByRole('button', { name: 'Clear recent check' }).click();
     await expect(report).toHaveCount(0);
     await expect(log.getByRole('button', { name: 'Copy recent check' })).toHaveCount(0);
-    await expect(log.getByTestId('card-action-summary')).toContainText('No card actions in this tab yet.');
+    await expect(log.getByTestId('card-action-summary')).toContainText('No card actions recorded in this tab.');
     expect(await page.evaluate(() => sessionStorage.getItem('lw_card_action_trail_v1'))).toBeNull();
     expect([sky.state.projectId, spirit.state.projectId, spirit.state.projectFingerprint]).toEqual([tree.id, mandala.id, stored]);
     expect(onBoth()).toEqual(['aurora', 'aurora']);

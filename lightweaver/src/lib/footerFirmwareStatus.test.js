@@ -122,7 +122,7 @@ test('footer firmware status truthfully distinguishes an absent card from an una
     state: 'disconnected',
     installedBuildNumber: null,
     releaseBuildNumber: null,
-    label: 'Card firmware unknown · latest unknown',
+    label: 'Connect a card to check firmware',
     actionable: false,
   });
 });

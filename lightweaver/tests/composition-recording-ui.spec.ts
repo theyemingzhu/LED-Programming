@@ -44,7 +44,7 @@ test('section layers record through the real Lab controls into an exact multi-ou
   await targets.selectOption(targetId!);
   const tools = page.getByTestId('pattern-lab-runtime-tools');
   await tools.locator(':scope > summary').click();
-  await tools.getByRole('button', { name: 'Bake to card', exact: true }).click();
+  await tools.getByRole('button', { name: 'Record for card', exact: true }).click();
   await expect(page.getByTestId('pattern-lab-bake-status')).toContainText('Exported 7200 frames for 5 pixels', { timeout: 90_000 });
   const handoff = page.getByTestId('pattern-lab-project-handoff');
   await handoff.getByRole('button', { name: 'Review Use in Project' }).click();

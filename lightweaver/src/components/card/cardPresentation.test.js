@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recommendPowerRange } from '../../lib/powerRecommendation.js';
-import { discoveryConnectionHelp, projectCopyTarget, cardToolBackLabel, powerReadings, pinSelectionState } from './cardPresentation.js';
+import { releaseSignal, discoveryConnectionHelp, projectCopyTarget, cardToolBackLabel, powerReadings, pinSelectionState } from './cardPresentation.js';
 
 test('project copy emphasizes only the current card and boot', () => {
   const link = { card: { id: 'Neon' }, validatedBootId: 'now' };
@@ -41,4 +41,15 @@ test('pin selection waits for a target, then shows the checking state until pins
   assert.equal(pinSelectionState('card', false).status, 'Checking the available pins.');
   assert.equal(pinSelectionState('card', true).showPins, true);
   assert.equal(pinSelectionState('card', true).status, '');
+});
+
+test('release status only shows a pass for a finished successful check', () => {
+  assert.equal(releaseSignal('idle', null).label, 'Not checked yet');
+  assert.equal(releaseSignal('running', { ok: true }).tone, 'waiting');
+  assert.equal(releaseSignal('done', { ok: true }).tone, 'ok');
+  for (const outcome of [null, {}, { ok: false }]) {
+    const result = releaseSignal('done', outcome);
+    assert.equal(result.tone, 'warning');
+    assert.match(result.label, /FAILED/);
+  }
 });

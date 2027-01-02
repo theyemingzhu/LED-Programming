@@ -5,6 +5,7 @@
    the bridge frame protocol (v1). Compute lives in lib/mandalaEngine.js;
    transport in lib/cardFrameStream.js — this file is UI + wiring only. */
 import './live-show-groups.css';
+import { OutputStatus } from './CreativeStates.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import {
@@ -1239,7 +1240,7 @@ function ShowScreen({
           <RoomSlot name="primary" active={active}>
             <div className="sh-destination" id="show-destination" data-testid="show-destination">
               <strong title={destination}><span className="sh-output-label">Output</span> {destination}</strong>
-              <span role="status" className={onLights ? 'sh-playing' : undefined}>{onLights ? 'Playing on the lights' : showAuthorityInput.connected ? 'Card connected' : 'No card connected'}</span>
+              <OutputStatus playing={onLights} connected={showAuthorityInput.connected}/>
             </div>
             <button
               type="button"
@@ -1488,8 +1489,8 @@ function ShowScreen({
               </div>
               <details className="sh-sound-help">
                 <summary>How sound works</summary>
-                <p>Choose Built-in to try a track without a mic. Raise Sensitivity if the meters barely move.</p>
-                <p>Quiet stops the audio. To end live output, choose Stop playing on the lights.</p>
+                <p>Built-in music works without a microphone. If the meters barely move, raise Sensitivity.</p>
+                <p>Quiet stops audio only. To end live output, choose Stop playing on the lights.</p>
               </details>
               </section>
 
@@ -1616,7 +1617,7 @@ function ShowScreen({
                     </button>
                   </div>
                   <div className="mono" style={{ fontSize: 'var(--text-micro)', lineHeight: 1.5, color: 'var(--text-faint)', marginTop: 8, minHeight: '1.4em' }}>
-                    {tuneStatus || KNOB_META.find(({ key }) => Math.abs(knobs[key] - KNOB_DEFAULTS[key]) > 1e-6)?.hint || 'Move a slider to hear the piece change, then Save as default.'}
+                    {tuneStatus || KNOB_META.find(({ key }) => Math.abs(knobs[key] - KNOB_DEFAULTS[key]) > 1e-6)?.hint || 'Save as default keeps these settings for this mode.'}
                   </div>
                 </div>
               )}
@@ -1627,13 +1628,11 @@ function ShowScreen({
               <section className="sh-mod" data-testid="show-section-feel">
               <div className="sec-h"><span className="t">Feel</span><span className="line" /></div>
               <ChipRow>
-                <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="The piece's true self, gentle, warm">Calm</Chip>
-                <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="Listens more closely, deeper swells, never faster">Active</Chip>
+                <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="Keep a soft glow between beats">Calm</Chip>
+                <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="React more strongly to the music">Active</Chip>
               </ChipRow>
               <Slider k="Brightness" v={master.toFixed(2)} value={master} min={0.2} max={0.85} step={0.01} onChange={changeMaster} />
-              <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--text-faint)', marginTop: 8 }}>
-                Warm, never harsh. Nothing spins fast or snaps. Mostly dark is allowed, which makes the gold precious.
-              </div>
+              <p className="sh-preset-hint">Calm keeps a soft glow. Active responds more strongly and can go dark between beats.</p>
               </section>
             </div>
           </aside>

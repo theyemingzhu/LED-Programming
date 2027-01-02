@@ -105,7 +105,7 @@ test('routes the real five-to-fifteen-minute evolution engine through determinis
 
   assert.equal(result.classification, 'bake-to-card');
   assert.ok(result.reasons.some(reason => reason.code === 'long-evolution-bake-only'));
-  assert.ok(result.actions.some(action => action.id === 'bake'));
+  assert.equal(result.actions.find(action => action.id === 'bake')?.label, 'Record for card');
 });
 
 test('fails closed when a normalized recipe has no authoritative runtime estimates', () => {

@@ -1130,10 +1130,10 @@ test('installer screen gives a worker the full chip setup checklist', async ({ p
   await expect(page.locator('.inst-wire', { hasText: 'Dial A' })).toContainText('GPIO 4');
   await expect(page.locator('.inst-wire', { hasText: 'Dial press' })).toContainText('GPIO 6');
   await expect(page.locator('.inst-wire', { hasText: 'Shared ground' })).toBeVisible();
-  // "Flash chip" is now a `go()`-callback button (client-side view switch),
+  // "Open installer" is now a `go()`-callback button (client-side view switch),
   // not an <a href="#screen=flash">, so verify the click actually navigates
   // instead of checking a static href.
-  await page.getByRole('button', { name: 'Flash chip' }).click();
+  await page.getByRole('button', { name: 'Open installer' }).click();
   await expect(page).toHaveURL(/#screen=card&section=install$/);
 });
 

@@ -1,3 +1,5 @@
+import { showCompBoards } from './pattern-tabs.js';
+import { LayoutPrompt } from './CreativeStates.jsx';
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
 import { beginCardAction, finishCardAction, noteCardAction, subscribeCardActionTrail } from '../lib/cardActionTrail.js';
 import { actionTarget, beginCompAction, beginCompositionSwitch, beginEditorSave, storedByCard, manualLayoutIssue } from '../lib/editorTrail.js';
@@ -610,9 +612,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             <SaveToCardButton connected={connected} disabled data-testid="pattern-install-on-card" />
           </RoomSlot>
           <h1 className="sr-only" tabIndex={-1}>Patterns</h1>
-          <h2>This layout has no lights yet</h2>
-          <p>Add a strip in Layout to preview patterns here.</p>
-          <button type="button" className="btn primary" onClick={() => go('layout')}>Open Layout</button>
+          <LayoutPrompt onOpen={() => go('layout')}/>
         </div>
       </div>
     );
@@ -1984,6 +1984,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     };
     const sectionRowRefs = useRef(new Map());
     const bankRef = useRef(null);
+    const patternSearchRef = useRef(null);
     const bankOriginRef = useRef(null);
     const cardHoldsLine = useMemo(() => cardSectionSummary(sectionTargets, cardZonesPayload), [sectionTargets, cardZonesPayload]);
     const sectionCount = sectionTargets.filter(target => target.kind === 'section').length;
@@ -3019,6 +3020,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setNewStackResumeMessage('');
       setExpandedStackId(action === 'edit' ? saved.id : null);
       setLibraryTab('stacks');
+    };
+    const boardsOpen = layersMode && showCompBoards(libraryTab, expandedStackId);
+    const toggleCompBoards = shown => {
+      if (shown && expandedStackId !== null) {
+        if (!keepCurrentStackDraft()) return;
+        setExpandedStackId(null);
+      }
+      setLibraryTab(shown ? 'stacks' : 'patterns');
     };
     const closeStackEditor = () => {
       if (!keepCurrentStackDraft()) return;
@@ -5378,7 +5387,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       )}
                     </div>
                     {/* Every comp side by side, playing: click the one you like, double-click to go back to it alone. */}
-                    {layersMode && libraryTab === 'stacks' && !shiftPicture && <AllCompsBoards strips={strips} viewBox={viewBox} onOpen={() => setLibraryTab('patterns')}/>}
+                    {boardsOpen && !shiftPicture && <AllCompsBoards strips={strips} viewBox={viewBox} onOpen={() => setLibraryTab('patterns')}/>}
                     {!shiftPicture && previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
@@ -5539,12 +5548,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
                 </div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onChooseComp={observeCompChoice} onAll={toggleCompBoards} allShown={boardsOpen} hasEarlierLooks={shelfLooks.length > 0}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>
                 {onRoomTabChange && <PatternTabs tab={roomTab === 'stacks' ? '' : roomTab} onTab={onRoomTabChange}/>}
-                {paneTab && !layersMode && <p className="pt-empty">Add lights in Layout first. Then this makes patterns for them.</p>}
+                {paneTab && !layersMode && <p className="pt-empty">Add a strip in Layout to get pattern ideas.</p>}
                 {paneTab && layersMode && <IdeasPanel groupings={arrangements} groupingId={compId} refs={targetRefs} place={targetName} arrangement={onPhone ? undefined : compNameOpen} piece={pieceOnTiles} playlist={standaloneController?.playlist}
                   update={updateArrangements} onOpenFull={() => { window.location.hash = '#screen=look-design'; }}/>}
                 {expandedStackId !== null && libraryTab === 'stacks' && (
@@ -5659,7 +5668,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>
                   <div className="pm-bank-filters">
                   <div className="pl-searchrow">
-                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${filtered.length === 1 ? '1 pattern' : `${filtered.length} patterns`}`} aria-label="Search patterns" /></div>
+                  <div className="search">{I.search}<input ref={patternSearchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${filtered.length === 1 ? '1 pattern' : `${filtered.length} patterns`}`} aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {!layersMode && newLookButton()}
@@ -5757,7 +5766,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     </div>
                     </React.Fragment>);
                     })}
-                    {!filtered.length && <p style={{ color: "var(--text-faint)", fontSize: 13, gridColumn: "1 / -1", padding: 20 }}>No chip patterns match this search.</p>}
+                    {!filtered.length && <div className="pm-no-matches">
+                      <span role="status">No matching patterns</span>
+                      <button type="button" className="btn" onClick={() => {
+                        setQ('');
+                        setCat('all');
+                        setFeelFilters(new Set());
+                        setStarOnly(false);
+                        patternSearchRef.current?.focus();
+                      }}>Clear search and filters</button>
+                    </div>}
                     {/* The sentinel lives inside the scrolling grid, so reaching
                         the end of the patterns is what brings it into view. Left
                         outside, it sat permanently on screen under the grid and

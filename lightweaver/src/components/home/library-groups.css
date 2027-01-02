@@ -92,13 +92,22 @@
   font-family: inherit;
   overflow-wrap: anywhere;
 }
-.home .home-recovery-guide,
-.home .home-empty-guide {
-  display: block;
-  color: var(--text-lo);
-  font-size: var(--text-small);
+.home .home-open-now-association[data-unsaved="true"] {
+  color: var(--warn);
+  font-weight: 600;
 }
-.home .home-empty-guide { margin-top: var(--space-1); }
+.home .home-recovery-time,
+.home .home-empty-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-mid);
+}
+.home :is(.home-empty-state, .home-recovery-time, .home-file .btn, .set-recovery-warn .btn) svg {
+  flex: none;
+}
+.home .home-recovery-detail { white-space: nowrap; }
+.home .home-file .btn { gap: var(--space-2); }
 .home .home-copy-error {
   flex-basis: 100%;
   margin: 0;

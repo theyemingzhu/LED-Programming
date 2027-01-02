@@ -1,6 +1,7 @@
 /* Light Weaver v3 — Installer screen (worker bench guide) */
 import React, { useEffect, useState } from 'react';
 import { USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
+import { CardStatusIcon } from '../components/card/CardIcons.jsx';
 import { I } from './lw-shared.jsx';
 import { useProject } from '../state/ProjectContext.jsx';
 
@@ -20,11 +21,11 @@ import { useProject } from '../state/ProjectContext.jsx';
     ["Shared ground", "GND", "required between card and LED supply"],
   ];
   const STEPS = [
-    { t: "Flash the card", b: `Use Chrome or Edge on a computer. ${USB_SOCKET_HINT} Select the card’s serial port in Studio.`, a: "Flash chip", go: "flash" },
+    { t: "Flash the card", b: `Use Chrome or Edge on a computer. ${USB_SOCKET_HINT} Select the card’s serial port in Studio.`, a: "Open installer", go: "flash" },
     { t: "Wire one output first", b: "Connect LED data to GPIO 16 through the level shifter.", wiring: true },
-    { t: "Join setup WiFi", b: "After flashing, look for a WiFi network whose name starts with Lightweaver- and ends in four characters unique to this card. Join it, open 192.168.4.1, then add the shop or customer WiFi and set the hostname." },
-    { t: "Load the project", b: "Open the public Studio, choose patterns, layout, and settings. Save the card package through the card page so it survives reboot.", a: "Save project to card", go: "settings" },
-    { t: "Prove it survives", b: "Reboot the card. Confirm the right pattern starts, the dial dims and brightens, dial press changes looks, and the inner and outer zones match the project." },
+    { t: "Connect to the card’s Wi-Fi", b: "Join Lightweaver-XXXX. The last four characters identify your card. Open 192.168.4.1 to set the card’s name and Wi-Fi network." },
+    { t: "Load the project", b: "Open the public Studio, choose patterns, layout, and settings. Save the card package through the card page so it survives reboot.", a: "Open hardware settings", go: "settings" },
+    { t: "Check after restart", b: "Reboot the card. Confirm the right pattern starts, the dial dims and brightens, dial press changes looks, and the inner and outer zones match the project." },
   ];
   const STOPS = [
     ["Power", "LEDs use the final power supply. USB is only for flashing and debugging."],
@@ -38,7 +39,7 @@ import { useProject } from '../state/ProjectContext.jsx';
     ["No LEDs", "Check LED supply, shared ground, data direction arrow, and GPIO 16."],
     ["Wrong colors", "Change Color order in Settings, then save to card."],
     ["Dial backwards", "Swap Dial A and Dial B, or change rotation direction before saving."],
-    ["Cannot find card later", "Join the card's own Lightweaver- network again or open 192.168.4.1. Reset WiFi only if the saved network is wrong."],
+    ["Cannot find card later", "Reconnect to the card’s Lightweaver-XXXX network, then open 192.168.4.1. Reset Wi-Fi only if the saved network is wrong."],
   ];
   const SIGNOFF = [
     "Firmware flashes from this site.",
@@ -123,14 +124,13 @@ import { useProject } from '../state/ProjectContext.jsx';
             <header className="inst-hero">
               <div>
                 <InstallerHeading className={embedded ? 'inst-subheading' : undefined}>Worker install</InstallerHeading>
-                <p>Flash the card, wire the piece, load the project, then run the bench checks before it leaves the shop.</p>
               </div>
             </header>
 
             <div className="inst-grid">
               <div className="inst-stack">
                 <section className="card inst-sec">
-                  <div className="sec-h"><span className="t">Start here</span><span className="m">do not skip</span></div>
+                  <div className="sec-h"><span className="t">Installation checklist</span></div>
                   <div className="inst-steps">
                     {STEPS.map((s, i) => (
                       <div className="inst-step" key={i}>
@@ -175,7 +175,7 @@ import { useProject } from '../state/ProjectContext.jsx';
                 </section>
 
                 <section className="card inst-sec">
-                  <div className="sec-h"><span className="t">Final signoff</span><span className="m" aria-live="polite">{ready ? 'Ready to ship' : `${checks.size}/${SIGNOFF.length} bench test`}</span></div>
+                  <div className="sec-h"><span className="t">Final signoff</span><span className="m card-signal" aria-live="polite"><CardStatusIcon tone={ready ? 'ok' : 'waiting'} />{ready ? 'Ready to ship' : `${checks.size} of ${SIGNOFF.length} checks`}</span></div>
                   <div className="inst-signoff">
                     {SIGNOFF.map((s, i) => (
                       <label key={i} className="inst-check">

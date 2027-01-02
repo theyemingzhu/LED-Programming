@@ -460,10 +460,55 @@ test('First use retains all three setup steps and both offline choices', async (
   await fits(page);
 });
 
+test('Clear search and filters restores the Pattern library and keyboard focus', async ({ page }) => {
+  await page.goto('/#screen=pattern');
+  const search = page.getByRole('textbox', { name: 'Search patterns' });
+  await search.fill('no-such-pattern');
+  const clear = page.getByRole('button', { name: 'Clear search and filters' });
+  await clear.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(clear).toHaveCount(0);
+  await expect(page.getByText('Aurora', { exact: true }).first()).toBeVisible();
+});
+
+test('Phone Lab keeps save guidance and both recipe actions reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#screen=pattern-lab');
+  const help = page.locator('.plab-footer-help');
+  await expect(help.locator('summary')).toHaveText('How this look is saved');
+  await help.locator('summary').click();
+  await expect(help.locator('p')).toBeInViewport();
+  await help.locator('summary').click();
+  const files = page.locator('.plab-recipe-files');
+  await files.locator('summary').click();
+  for (const name of ['Export recipe', 'Import recipe']) {
+    await expect(files.getByRole('button', {name})).toBeInViewport({ratio: 0.95});
+  }
+  await fits(page);
+});
+
+test('A lost visitor can return directly to Studio on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/404.html');
+  const back = page.getByRole('link', { name: 'Open Lightweaver Studio' });
+  await expect(back).toBeInViewport();
+  await expect(back).toHaveAttribute('href', '/');
+  await page.keyboard.press('Tab');
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('front-door')).toBeVisible();
+});
+
 test('Project recovery and explicit saving stay distinct in an empty library', async ({ page }) => {
   await page.goto('/#screen=card&home=recent');
   const home = page.getByRole('dialog', {name:'Projects'});
   await expect(home.getByTestId('autosave-status')).toContainText('Automatic recovery');
+  await expect(home.getByTestId('autosave-status').locator('svg')).toBeVisible();
+  await expect(home.getByRole('button', {name:'Save a copy to computer…'}).locator('svg')).toBeVisible();
+  await expect(home.locator('.home-empty-state svg').first()).toBeVisible();
+  await expect(home).not.toContainText('Recovery can reopen');
+  await expect(home).not.toContainText('Choose Save project, then');
   await expect(home.getByTestId('projects-current')).toContainText('Unsaved');
   await expect(home.getByRole('button', {name:'Save project',exact:true})).toBeVisible();
   await expect(home.getByRole('button', {name:'Save a copy to computer…'})).toBeVisible();

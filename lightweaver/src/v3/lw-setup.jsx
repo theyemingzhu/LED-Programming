@@ -1911,7 +1911,7 @@ export function SetupScreen({
         {!hardwareActive && !saveDeadline && !knownEdit && !installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
           <section className="card-support-panel lw-setup-banner" aria-labelledby="setup-project-choice">
             <h2 id="setup-project-choice">Which project do you want to use?</h2>
-            <p>Open a file or a copy from the card in Studio. {cardCopyWarning} {replaceWarning}</p>
+            <p>{cardCopyWarning} {replaceWarning}</p>
             <div className="lw-setup-banner-actions">
               <button type="button" className="btn" data-testid="setup-import-project" onClick={() => importRef.current?.click()}>Open project file…</button>
               <button type="button" className="btn" data-testid="setup-start-from-card" disabled={!exactTransport} onClick={byOwner(startFromCard)}>Open copy from card</button>

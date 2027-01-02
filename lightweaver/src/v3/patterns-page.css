@@ -3,6 +3,14 @@
    Loaded after patterns-studio.css; scoped to .pm-studio so it wins by
    specificity. */
 
+.pm-no-matches {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  color: var(--text-mid);
+}
 .pm-new-layout {
   display: grid; place-content: center; justify-items: center; gap: var(--space-3);
   padding: var(--space-4); text-align: center; overflow-wrap: anywhere;

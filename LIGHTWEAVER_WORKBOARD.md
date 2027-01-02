@@ -7,6 +7,17 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Studio action clarity · 1 Jan 2027
+
+Done locally from 5989140b. Clarified setup, Projects, creative controls and
+support. Fixed All comps covering Preview in Lab. Added design guidance.
+Blood Browser evidence in Studio-29/clarity-now, clarity-static, clarity-extra
+and clarity-final. Impeccable flagged two existing Lab sheet size animations.
+Kept sheet behaviour. Chromium verified the phone controls and lit Lab preview.
+Unit checkpoint 7,933 passed, 106 focused checks after refinements, final build
+and 49 browser checks plus 17 workflow checks passed. Simulation only.
+No physical card, live account or deployment.
+
 ## Sprint · Five Studio design passes · 1 Jan 2027
 
 Done locally from 812f48c0. Five passes on simplicity, first use, interaction

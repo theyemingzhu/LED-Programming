@@ -27,3 +27,11 @@ export function pinSelectionState(target, portsKnown) {
   if (!target) return { showPins: false, heading: 'Connect your card to test its pins.', status: '' };
   return { showPins: true, heading: 'Pick the LED pin.', status: portsKnown ? '' : 'Checking the available pins.' };
 }
+
+export function releaseSignal(status, outcome) {
+  if (status === 'running') return { tone: 'waiting', label: 'Checking release…' };
+  if (status !== 'done') return { tone: 'idle', label: 'Not checked yet' };
+  return outcome?.ok === true
+    ? { tone: 'ok', label: 'All deployment checks passed.' }
+    : { tone: 'warning', label: 'Deployment checks FAILED. Do not treat this deployment as verified.' };
+}

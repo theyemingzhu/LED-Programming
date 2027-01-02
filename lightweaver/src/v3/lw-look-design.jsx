@@ -1,3 +1,4 @@
+import { LayoutPrompt } from './CreativeStates.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { frameByStrip } from '../lib/lookEngine/index.js';
@@ -127,8 +128,7 @@ export function LookDesignScreen({ active = true }) {
         )}
         {shown.length ? null : (
           <div className="look-design-empty" data-testid="look-design-empty">
-            <p>Draw your strips in Layout first. The designer plays its looks on them.</p>
-            <a className="btn" href="#screen=layout">Open Layout</a>
+            <LayoutPrompt hiddenStrips={strips.some(strip => hidden[strip.id] && (strip.pixels || []).some(finitePoint))}/>
           </div>
         )}
       </div>

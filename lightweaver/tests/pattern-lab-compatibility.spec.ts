@@ -59,7 +59,7 @@ test('exposes card compatibility and clock-linked diagnostics without mutating t
   const compatibility = page.getByTestId('pattern-lab-export');
   await expect(compatibility).toBeVisible();
   const outcomes = tools.getByLabel('Card compatibility outcomes');
-  for (const label of ['Live on card', 'Bake to card', 'Simplify for card', 'Studio only']) {
+  for (const label of ['Live on card', 'Record for card', 'Simplify for card', 'Studio only']) {
     await expect(outcomes.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(outcomes.locator('[aria-current="true"]')).toHaveText('Live on card');
@@ -241,7 +241,7 @@ test('starts and safely cancels a real baked card export', async ({ page }) => {
 
   const cardExport = page.getByTestId('pattern-lab-export');
   await expect(cardExport.locator('[data-classification]')).toHaveAttribute('data-classification', 'bake-to-card');
-  await cardExport.getByRole('button', { name: 'Bake to card' }).click();
-  await cardExport.getByRole('button', { name: 'Cancel bake' }).click();
-  await expect(page.getByTestId('pattern-lab-bake-status')).toContainText('Bake canceled');
+  await cardExport.getByRole('button', { name: 'Record for card' }).click();
+  await cardExport.getByRole('button', { name: 'Cancel recording' }).click();
+  await expect(page.getByTestId('pattern-lab-bake-status')).toContainText('Recording canceled');
 });

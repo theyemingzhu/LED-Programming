@@ -24,6 +24,7 @@ import { HomePeoplePage } from './HomePeoplePage.jsx';
 import { HomeCardsPage } from './HomeCardsPage.jsx';
 import { HomeNav } from './HomeNav.jsx';
 import { HomeStatus, connectedCardOf } from './HomeStatus.jsx';
+import { CopyIcon, EmptyCollection, RecoveryTime } from './ProjectCues.jsx';
 import { HomeGallery } from './HomeGallery.jsx';
 import { HomeDialogs, HomeDraftReview, HomeSharePanel } from './HomeDialogs.jsx';
 import { HomeOnlineFooter, HomeRecentlyDeleted, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
@@ -49,11 +50,6 @@ const TITLES = {
   archived: 'Archived',
 };
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function formatRecoveryTime(lastSaved) {
-  if (!lastSaved) return 'No automatic recovery copy yet';
-  return `Automatic recovery · ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-}
 
 function readView() {
   try { return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
@@ -284,29 +280,25 @@ export function HomeScreen({
   };
 
   const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
-  const emptyBrowser = (
-    <>
-      <span>No projects saved in this browser yet.</span>
-      {onSave && !storageLimited && <span className="home-empty-guide">Choose Save project, then Save in browser to keep one here.</span>}
-    </>
-  );
+  const emptyBrowser = <EmptyCollection>No projects saved in this browser yet.</EmptyCollection>;
   const emptyTextFor = () => {
-    if (page === 'files') {
-      return 'No files remembered yet. Save a copy to computer or open a file, and it shows here.';
-    }
-    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : emptyBrowser;
+    if (page === 'files') return narrowed ? 'No files match.' : <EmptyCollection>No files remembered yet.</EmptyCollection>;
+    if (page === 'device') return narrowed ? 'No browser projects match.' : emptyBrowser;
     if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
       && !library.projects.length && (page === 'online' || page === 'archived')) {
       return <span role="status">Loading online projects…</span>;
     }
-    if (page === 'archived') return 'No archived projects.';
+    if (page === 'archived') {
+      return narrowed ? 'No archived projects match.' : <EmptyCollection>No archived projects.</EmptyCollection>;
+    }
     if (page === 'online') {
       if (narrowed) return 'No projects match this search.';
-      return library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.';
+      return <EmptyCollection>{library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.'}</EmptyCollection>;
     }
     return narrowed ? 'No projects match.' : emptyBrowser;
   };
 
+  const loadingLibrary = (page === 'online' || page === 'archived') && !library.librarySettled;
   const gallery = (
     <HomeGallery
       items={shown}
@@ -323,6 +315,15 @@ export function HomeScreen({
       menuFor={actions.menuFor}
       onOpen={item => void openItem(item)}
       emptyText={emptyTextFor()}
+      emptyAction={narrowed && !loadingLibrary ? (
+        <button type="button" className="btn" onClick={() => {
+          setQuery('');
+          setHasArtwork(false);
+          setOnCard(false);
+          setFilter('all');
+          requestAnimationFrame(() => (searchRef.current || backRef.current)?.focus());
+        }}>Clear filters</button>
+      ) : null}
     />
   );
 
@@ -380,12 +381,9 @@ export function HomeScreen({
         <span className="projects-cap" data-testid="browser-library-cap">{records.length} of {PROJECT_LIBRARY_LIMIT} saved</span>
       )}
       <div className="set-recovery" data-testid="autosave-status">
-        <span>
-          {formatRecoveryTime(lastSaved)} on this browser
-          {autosaveStatus?.restoredFrom ? ` · restored from ${autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session` : ''}
-        </span>
-        {lastSaved && !storageLimited && (untouchedDraft || projectHasUnsavedChanges) && (
-          <span className="home-recovery-guide">Recovery can reopen your work here. Save a copy to keep it outside this browser.</span>
+        <RecoveryTime lastSaved={lastSaved} />
+        {autosaveStatus?.restoredFrom && (
+          <span>Work restored from {autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session.</span>
         )}
         {autosaveStatus?.quarantine && (
           <span className="set-recovery-warn" data-testid="autosave-quarantine">
@@ -396,7 +394,7 @@ export function HomeScreen({
         {storageLimited && (
           <span className="set-recovery-warn" data-testid="project-save-limited">
             Browser storage is full. Automatic recovery missed your latest changes. Save a copy before closing Studio.
-            <button type="button" className="btn ghost-sm" onClick={() => void saveCopy()}>Save a copy to computer…</button>
+            <button type="button" className="btn ghost-sm" onClick={() => void saveCopy()}><CopyIcon />Save a copy to computer…</button>
           </span>
         )}
       </div>
@@ -521,7 +519,7 @@ export function HomeScreen({
           <div className="home-section">
             <p>{editedDraft && projectName
               ? `To open “${projectName}” on another computer, sign in and save it online.`
-              : 'You can work here and save projects in this browser.'}</p>
+              : 'You can save in this browser without an account.'}</p>
             <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
           </div>
         )}
@@ -580,7 +578,7 @@ export function HomeScreen({
               )}
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && lifecycleStatus && <span className="proj-status">{lifecycleStatus}</span>}
             </div>
-            <span className="home-open-now-association" data-testid="projects-association">
+            <span className="home-open-now-association" data-testid="projects-association" data-unsaved={untouchedDraft && !library.differentDraftAccount}>
               {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : untouchedDraft ? 'Unsaved' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
@@ -611,6 +609,7 @@ export function HomeScreen({
               </button>
             )}
             <button type="button" className="btn btn-ghost" onClick={() => void saveCopy()}>
+              <CopyIcon />
               {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
             </button>
             {copyError && <p className="home-copy-error" role="alert" data-testid="project-copy-error">{copyError}</p>}

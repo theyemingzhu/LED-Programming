@@ -41,8 +41,10 @@ test('The working copy, saved list and card task have independent headings and e
   assert.ok(home.includes('Saved projects</h3>'));
   assert.match(home, /className="btn primary" aria-haspopup="dialog"[^>]*.*>Save project<\/button>/);
   assert.ok(home.includes('className="btn btn-ghost" onClick={() => void saveCopy()}'));
-  assert.ok(home.includes('Choose Save project, then Save in browser'));
-  assert.ok(home.includes('Automatic recovery'));
+  assert.doesNotMatch(home, /Choose Save project, then|Recovery can reopen your work/);
+  assert.ok(home.includes('<RecoveryTime lastSaved={lastSaved}'));
+  assert.ok(home.includes('<CopyIcon />'));
+  assert.ok(home.includes('Clear filters'));
   assert.ok(home.includes('data-testid="project-copy-error"'));
   assert.ok(home.includes("showCard={page !== 'cards'}"));
   assert.ok(home.includes("page === 'device' || page === 'recent') && recovery"));
@@ -112,4 +114,21 @@ test('The card address field describes how to recover from a failed name lookup'
   const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
   assert.ok(settings.includes('aria-describedby="card-address-help"'));
   assert.match(settings, /id="card-address-help"[^>]*>[^<]*IP address/);
+});
+
+test('Project cues pair quiet decorative marks with readable text and never invent a recovery time', () => {
+  const screen = '../home/ProjectCues.jsx';
+  const lastSaved = Date.UTC(2026, 5, 1, 12, 30);
+  const recovery = render(screen, 'RecoveryTime', { lastSaved });
+  assert.match(recovery, /Automatic recovery/);
+  assert.match(recovery, /This browser/);
+  assert.ok(recovery.includes(new Date(lastSaved).toISOString()));
+  const pending = render(screen, 'RecoveryTime', { lastSaved: null });
+  assert.doesNotMatch(pending, /<time/);
+  assert.match(pending, /No recovery copy yet/);
+  const empty = render(screen, 'EmptyCollection', { children: 'No files remembered yet.' });
+  assert.match(empty, /No files remembered yet/);
+  for (const cue of [empty, recovery, render(screen, 'CopyIcon', {})]) {
+    assert.match(cue, /<svg[^>]*aria-hidden="true"/);
+  }
 });

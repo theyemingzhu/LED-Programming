@@ -138,6 +138,15 @@ section.lw-facts.is-compact .power-readings .lw-rv {
   font-size: var(--text-small);
 }
 .card-support-panel.check-empty strong { color: var(--text-hi); }
+.card-workspace-screen .card-signal {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.card-status-icon { flex: none; vertical-align: middle; color: var(--text-mid); }
+.card-status-icon[data-tone="waiting"] { color: var(--accent-hi); }
+.card-status-icon[data-tone="ok"] { color: var(--ok); }
+.card-status-icon[data-tone="warning"] { color: var(--warn); }
 .card-support-panel .release-origin { overflow-wrap: anywhere; }
 .card-support-panel .trail-ident {
   display: flex;

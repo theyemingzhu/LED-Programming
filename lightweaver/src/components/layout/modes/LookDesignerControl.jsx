@@ -272,19 +272,19 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
       </div>
       {stageStart && !on && (
         <div className="ld-start-guide">
-          <p>Each uses your layout with a different mix of color, motion and timing.</p>
+          <p>Color, motion and timing vary across the six looks.</p>
           <p>In <b>Bloom</b>, the center lights up first. <b>Tide</b> starts at the edges. In <b>One breath</b>, all areas start together.</p>
         </div>
       )}
-      {!stageStart && !on && <p className="la-symmetry-note">Studio makes six versions of a look for your piece. Pick one, change it, then save it as a look to play on the card.</p>}
+      {!stageStart && !on && <p className="la-symmetry-note">Start with one of six variations, then adjust its color and motion.</p>}
       <KeptLooks onOpen={openKept}/>
       {on && model && (
         <div className="ld-body">
           <p className="la-symmetry-note" data-testid="look-designer-session-note">
-            Changes here are a try-out until you save the look.
+            Changes stay in Studio until you save the look.
           </p>
           <p className="la-symmetry-note" data-testid="look-designer-card-note">
-            Saving records it as a loop the card plays: add it to the Timeline to send it.
+            Saving creates a loop the card plays. Add it to the Timeline to send it.
           </p>
 
           <div className="ld-field">
@@ -330,7 +330,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
           </div>
 
           <p className="la-symmetry-note" role="status" data-testid="look-designer-say">
-            {state.say || 'Tap a shape on the artwork to change its pattern. Drag across shapes to set the order they play in.'}
+            {state.say || 'Select a shape to change its pattern. Drag across shapes to set playback order.'}
           </p>
 
           <LookKeep model={model} fold={fold} centre={centre}/>

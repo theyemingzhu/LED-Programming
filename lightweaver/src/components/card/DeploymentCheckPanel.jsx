@@ -1,4 +1,6 @@
 import React, { useCallback, useState } from 'react';
+import { CardStatusIcon } from './CardIcons.jsx';
+import { releaseSignal } from './cardPresentation.js';
 import { runDeploymentSelfCheck } from '../../lib/deploymentSelfCheck.js';
 
 /* Verify the deployment from the page itself — no repo clone, no Node.
@@ -26,18 +28,16 @@ export function DeploymentCheckPanel() {
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const { status, outcome } = state;
+  const signal = releaseSignal(status, outcome);
 
   return (
     <section className="card-support-panel" data-testid="deployment-check-panel">
       <h2>Release status</h2>
-      <p className="release-origin"><strong>{origin || 'This site'}</strong> · {status === 'idle' ? 'Not checked yet' : status === 'running' ? 'Checking release…' : 'Check complete'}</p>
+      <p className="release-origin"><strong>{origin || 'This site'}</strong></p>
+      {status !== 'done' && <p className="card-signal" role="status"><CardStatusIcon tone={signal.tone} />{signal.label}</p>}
       <details className="card-tool-detail">
         <summary>What Studio checks</summary>
-        <p>Checks for a coherent signed release:
-        manifest signature against the pinned Lightweaver release key, factory image hash,
-        matching provenance, every indexed production job artifact, and the required cache policies.
-        Runs entirely in this browser. No repo clone or install needed.
-        </p>
+        <p>Studio checks the firmware signature and factory image, matches the build to its source, and verifies production files and cache settings.</p>
       </details>
       <div className="set-actions">
         <button type="button" className="btn primary" onClick={run} disabled={status === 'running'}>
@@ -47,10 +47,8 @@ export function DeploymentCheckPanel() {
 
       {status === 'done' && outcome && (
         <div className="deploy-check-results" data-testid="deployment-check-results" role="status" aria-live="polite">
-          <p className={`deploy-check-verdict ${outcome.ok ? 'is-ok' : 'is-err'}`}>
-            {outcome.ok
-              ? 'All deployment checks passed.'
-              : 'Deployment checks FAILED. Do not treat this deployment as verified.'}
+          <p className={`deploy-check-verdict card-signal ${outcome.ok ? 'is-ok' : 'is-err'}`}>
+            <CardStatusIcon tone={signal.tone} />{signal.label}
           </p>
           {outcome.summary && (
             <p className="deploy-check-summary">
@@ -64,7 +62,7 @@ export function DeploymentCheckPanel() {
           <ul className="deploy-check-rows">
             {outcome.results.map(result => (
               <li key={result.id} data-check-ok={result.ok ? 'true' : 'false'}>
-                <span aria-hidden="true">{result.ok ? '✓' : '✕'}</span>
+                <span><CardStatusIcon tone={result.ok ? 'ok' : 'warning'} /><span className="lw-sr">{result.ok ? 'Passed' : 'Failed'}</span></span>
                 <span className="deploy-check-label">{result.label}</span>
                 <span className="deploy-check-detail">{result.detail}</span>
               </li>
@@ -74,9 +72,7 @@ export function DeploymentCheckPanel() {
       )}
 
       <p className="deploy-check-note">
-        This self-check catches stale, partial, or corrupted deployments. The fully independent
-        audit against the committed repository remains <code>npm run check:prod</code> from a
-        checkout, because a page can only be as independent as the origin that served it.
+        This checks the files served by this site. For an independent comparison with the repository, run <code>npm run check:prod</code>.
       </p>
     </section>
   );

@@ -491,7 +491,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         </ol>
         {showSecureInstaller && (
           <>
-            <p>Your browser only allows USB install from a separate secure top-level tab, so the button below continues in the Lightweaver Studio tab.</p>
+            <p>Your browser only allows USB install from a separate secure top-level tab.</p>
             {/* Stable named target ('lightweaver-studio', the same name the
                 firmware card page uses for its Studio opens) so repeated
                 clicks reuse one Studio tab instead of minting a new unnamed
@@ -502,7 +502,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         {(action.id === 'launch-native-bridge' || action.id === 'install-native-bridge') && (
           <section className="bridge-option" aria-label="Lightweaver Bridge">
             <h3>Already have Lightweaver Bridge?</h3>
-            <p>Inspect the card in Bridge, then return here with your code. Use a supported browser for the update.</p>
+            <p>Bridge can inspect the card. To update it, use Chrome or Edge on a computer.</p>
             <button
               className="btn"
               type="button"
@@ -521,7 +521,7 @@ import { withHomePage } from '../lib/homeRoute.js';
               {bridgeState === 'opening' || bridgeState === 'waiting-for-bridge' ? 'Waiting for Lightweaver Bridge…' : bridgeState === 'return-pending' ? 'Return pending…' : 'Open Lightweaver Bridge'}
             </button>
             {bridgeState === 'waiting-for-bridge' && <p>Bridge can inspect the exact card without erasing it. Complete the preserving update in Chrome or another browser with USB support. Keep this tab available, or paste the one-time return code below.</p>}
-            {bridgeState === 'return-pending' && <p>Return pending while Studio validates the code and acknowledges the saved Bridge result.</p>}
+            {bridgeState === 'return-pending' && <p>Checking the return code and saved Bridge result…</p>}
             <form className="bridge-resume" aria-label="Return from Bridge" onSubmit={async event => {
                 event.preventDefault();
                 setReturnError('');

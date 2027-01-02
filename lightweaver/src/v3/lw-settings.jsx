@@ -12,7 +12,7 @@
    native, not bolted on. */
 import { OLD_CARD_TOUCH_SENTENCE, cardNeedsTouch } from '../lib/cardNeedsTouch.js';
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { IconBoard, IconHardware, IconLayout, IconPlay, IconSavedWork, IconTogether } from '../components/card/CardIcons.jsx';
+import { CardStatusIcon, IconBoard, IconHardware, IconLayout, IconPlay, IconSavedWork, IconTogether } from '../components/card/CardIcons.jsx';
 import { I, SWATCHES } from './lw-shared.jsx';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
@@ -174,7 +174,7 @@ const SettingsFieldContext = createContext(null);
     return (
       <section className="card set-card" data-testid="install-app-area">
         <div className="sec-h"><span className="t">App</span></div>
-        <Row label="Studio as an app" hint="Its own window and Dock icon, opens project files from Finder, works without internet" stack>
+        <Row label="Studio as an app" hint="Open Studio in its own window and work offline" stack>
           {offer.status === 'installed' ? (
             <p className="set-app-note" data-testid="install-app-status">Studio is running as an app. Here {duplicateKey} duplicates the selected strips.</p>
           ) : offer.status === 'available' ? (
@@ -185,7 +185,7 @@ const SettingsFieldContext = createContext(null);
             <p className="set-app-note" data-testid="install-app-status">{offer.applePhone ? 'Tap Share, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.'}</p>
           ) : (
             <p className="set-app-note" data-testid="install-app-status">{offer.chromium
-              ? 'Already installed? Open Lightweaver from the Dock. If not, use the install icon at the right of the address bar.'
+              ? 'Open Lightweaver from your installed apps, or look for the install icon in the address bar.'
               : 'Open Studio in Chrome or Edge to install it as an app.'}</p>
           )}
           {note && <p className="set-app-note" role="status">{note}</p>}
@@ -448,7 +448,7 @@ const SettingsFieldContext = createContext(null);
                       recovery path in card-workspace's "reachable recovering
                       factory card uses URL IP". Same words, different jobs, so
                       the hint says which job this one is. */}
-                  <Row label="Card address" hint="The card's name on your WiFi: where Studio looks for it">
+                  <Row label="Card address" hint="The card's name on your WiFi">
                     <div data-testid="card-address-summary">
                       <FieldInput className="pm-input" aria-describedby="card-address-help" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
                       <p id="card-address-help" className="hh">If the name fails, try the card’s IP address.</p>
@@ -486,7 +486,7 @@ const SettingsFieldContext = createContext(null);
                     </div>
                   </Row>
                   {status && (
-                    <div className={`set-status${statusKind ? ` is-${statusKind}` : ''}`} data-testid="settings-card-status">{status}</div>
+                    <div className={`set-status card-signal${statusKind ? ` is-${statusKind}` : ''}`} role="status" data-testid="settings-card-status"><CardStatusIcon tone={statusKind === 'err' ? 'warning' : statusKind === 'ok' ? 'ok' : 'idle'} />{status}</div>
                   )}
                 </section>
               </div>
@@ -529,7 +529,7 @@ const SettingsFieldContext = createContext(null);
                   <Row label="Turn clockwise to">
                     <Seg opts={DIAL_LABELS} val={dialLabel} set={(choice) => updateController({ controls: { encoder: { rotateDirection: DIAL_VALUE[choice] } } })} />
                   </Row>
-                  <Row label="Brightness step" hint="How much each click changes brightness"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
+                  <Row label="Brightness step" hint="Brightness change per dial click"><Range value={encoderStep} set={(v) => updateController({ controls: { encoder: { brightnessStep: Math.max(1, Math.min(64, Math.round(v))) } } })} min={1} max={64} step={1} fmt={(v) => `${v}`} /></Row>
                 </section>}
               </div>
 
@@ -540,9 +540,9 @@ const SettingsFieldContext = createContext(null);
 
                 {showPreferences && <section className="card set-card">
                   <div className="sec-h"><IconBoard /><span className="t">Rendering</span><span className="m">Preview and output</span></div>
-                  <Row label="Gamma correction" hint="Corrects LED brightness curve"><button type="button" aria-label="Gamma correction" aria-pressed={gammaEnabled} className={"ex-toggle" + (gammaEnabled ? " on" : "")} onClick={() => setGammaEnabled(!gammaEnabled)} /></Row>
-                  <Row label="Canvas resolution" hint="Lower = faster rendering"><Seg opts={RES_LABELS} val={resLabel} set={(o) => setTweak('dpr', RES_VALUE[o])} /></Row>
-                  <Row label="Card push fps" hint="Max frames per second sent to the card"><Seg opts={FPS_LABELS} val={fpsLabel} set={(o) => setTweak('wledFps', +o)} /></Row>
+                  <Row label="Gamma correction" hint="Adjusts how the LEDs show brightness changes"><button type="button" aria-label="Gamma correction" aria-pressed={gammaEnabled} className={"ex-toggle" + (gammaEnabled ? " on" : "")} onClick={() => setGammaEnabled(!gammaEnabled)} /></Row>
+                  <Row label="Canvas resolution" hint="Lower resolution speeds up the preview"><Seg opts={RES_LABELS} val={resLabel} set={(o) => setTweak('dpr', RES_VALUE[o])} /></Row>
+                  <Row label="Card frame rate" hint="Maximum frames per second"><Seg opts={FPS_LABELS} val={fpsLabel} set={(o) => setTweak('wledFps', +o)} /></Row>
                 </section>}
 
                 {showCard && <section className="card set-card is-live">
@@ -612,7 +612,7 @@ const SettingsFieldContext = createContext(null);
                     Preferences keeps only the doorway. */}
                 {showPreferences && <section className="card set-card" data-testid="projects-area">
                   <div className="sec-h"><IconSavedWork /><span className="t">Projects</span></div>
-                  <Row label="Saved projects" hint="Browser library, online library, import & export, recovery copy" stack>
+                  <Row label="Saved projects" hint="Open, import, export or recover a project" stack>
                     <div className="set-actions">
                       <button className="btn" data-testid="manage-projects" onClick={() => requestProjectsPanel()}>{I.doc}Manage projects</button>
                     </div>

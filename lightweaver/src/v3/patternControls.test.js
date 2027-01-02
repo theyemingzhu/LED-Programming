@@ -77,3 +77,11 @@ test('Only a quiet local preview with the default target can fold its duplicate 
     assert.equal(compactBankContext({ ...local, ...change }), false);
   }
 });
+
+test('Editing an earlier look keeps the library open without boards covering Preview in Lab', async () => {
+  const { showCompBoards } = await import('./pattern-tabs.js');
+  assert.equal(showCompBoards('stacks', null), true);
+  assert.equal(showCompBoards('stacks', 'plum-tide'), false);
+  assert.equal(showCompBoards('stacks', ''), false);
+  assert.equal(showCompBoards('patterns', null), false);
+});
