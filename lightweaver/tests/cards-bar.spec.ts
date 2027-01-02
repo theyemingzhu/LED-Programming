@@ -182,6 +182,19 @@ const tab = (page: Page, id: string) => page.locator(`.ct-tab[data-card="${id}"]
 const press = (page: Page, id: string) => tab(page, id).locator('.ct-main').click();
 const openMenu = (page: Page, id: string) => tab(page, id).getByTestId('card-tab-menu').click();
 const menu = (page: Page) => page.getByTestId('card-summary');
+// A card known only from the account moves to More after a missed
+// lookup. Inspect the named row without selecting it or probing again.
+async function inspectAwayNeon(page: Page, timeout = 15_000) {
+  const more = page.getByTestId('card-tabs-more');
+  await expect(more).toHaveText('1 more', { timeout });
+  await expect(tab(page, MANDALA_CARD)).toHaveCount(0);
+  await more.click();
+  const row = page.getByRole('dialog', { name: 'More cards' }).getByRole('button', { name: /Neon/ });
+  await expect(row).toHaveAttribute('data-dot', 'off', { timeout });
+  await expect(row).toContainText('Not connected here');
+  await expect(row).not.toContainText('Update');
+  return row;
+}
 // Anything that would change what a card plays or how its lights are wired.
 const PROJECT_WRITES = ['/api/config', '/api/wiring/candidate', '/api/wiring/activate', '/api/projects/commit'];
 const configWrites = (card: any) => card.requests.filter((request: any) => request.method === 'POST' && PROJECT_WRITES.includes(request.path));
@@ -814,13 +827,16 @@ test('a late second card is found on startup before the ordinary poll without st
   activeReady = true;
   await expect(active).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
   await expect.poll(() => secondMiss, { timeout: 6_000 }).toBe(true);
-  await expect(other).toHaveAttribute('data-dot', 'off');
+  await inspectAwayNeon(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'More cards' })).toHaveCount(0);
   await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   // The inactive card becomes ready later, after any reads already
   // triggered by returning to the first project have completed.
   await page.waitForTimeout(1_700);
   otherReady = true;
   await expect(other).toHaveAttribute('data-dot', 'on', { timeout: 10_000 });
+  await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
   await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   expect(await openId(page)).toBe(tree.id);
   expect(freshReads).toBe(1);
@@ -1551,17 +1567,34 @@ test('a card is renamed from its menu, also one Studio is not linked to, and the
   await expect(tab(page, TREE_CARD)).toContainText('Oxygen');
 });
 
-test('a card with no power is gray, says what to do, and its layout can still be edited', async ({ page, baseURL }) => {
-  await studio(page, baseURL!, { mandalaOn: false });
-  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'off');
-  await press(page, MANDALA_CARD);
+for (const local of [false, true]) test(local
+  ? 'a locally remembered card with no power stays on the bar and opens its draft'
+  : 'a card with no power is gray, says what to do, and its layout can still be edited', async ({ page, baseURL }) => {
+  if (local) await page.addInitScript(({ id, host, projectId }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('lw_card_picker_card_v1:' + id, JSON.stringify({
+      id, address: host, host, projectId, exactWrites: true, lastSeenAt: new Date().toISOString(),
+    }));
+  }, { id: MANDALA_CARD, host: MANDALA_HOST, projectId: mandala.id });
+  const { cards } = await studio(page, baseURL!, { mandalaOn: false });
+  if (local) {
+    await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'off');
+    await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
+    await press(page, MANDALA_CARD);
+  } else {
+    const away = await inspectAwayNeon(page);
+    await away.click();
+  }
+  await expect(page.getByTestId('card-summary-id')).toHaveText(MANDALA_CARD);
   await expect(menu(page)).toContainText('Check that it has power');
   await expect(page.getByTestId('card-menu-connect')).toBeVisible();
   await expect(page.getByTestId('card-menu-put')).toHaveCount(0);
-  await shot(page, '5-no-power');
+  await shot(page, local ? '5-no-power-local' : '5-no-power');
   await page.getByTestId('card-menu-edit-anyway').click();
   await expect.poll(() => openId(page), { timeout: 20_000 }).toBe(mandala.id);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true');
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'off');
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
 test('linked cards share one frame, and more cards than fit wait behind one button in one row', async ({ page, baseURL }) => {
@@ -3119,16 +3152,20 @@ test('a late alternate-card poll cannot replace a newer offline answer or hide r
     await expect.poll(statusReads).toBeGreaterThan(count);
     cards.mandala.goOffline();
     await read();
-    await expect(spirit).toHaveAttribute('data-dot', 'off', { timeout: 2500 });
+    await inspectAwayNeon(page, 2500);
   } finally {
     release();
   }
   await cards.mandala.drainReplies();
   await page.waitForTimeout(350);
-  await expect(spirit).toHaveAttribute('data-dot', 'off', { timeout: 1200 });
+  const away = page.getByRole('dialog', { name: 'More cards' }).getByRole('button', { name: /Neon/ });
+  await expect(away).toHaveAttribute('data-dot', 'off', { timeout: 1200 });
+  await expect(spirit).toHaveCount(0);
+  await page.keyboard.press('Escape');
   cards.mandala.goOnline();
   await read();
   await expect(spirit).toHaveAttribute('data-dot', 'on');
+  await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
   expect(configWrites(cards.mandala)).toEqual([]);
 });
 
