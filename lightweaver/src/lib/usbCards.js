@@ -118,17 +118,20 @@ function pairedRelease(port, check) {
 
 /** The browser's own list of USB devices. Must be called straight from a press. */
 export async function chooseUsbCard({
-  serial = globalThis.navigator?.serial, signal, hello = helloUsbCard, free = freeUsbPort, askOthers = askOtherWindowsForCable, pairedCheck,
+  serial = globalThis.navigator?.serial, signal, hello = helloUsbCard, free = freeUsbPort, askOthers = askOtherWindowsForCable, pairedCheck, onSelected,
 } = {}) {
   if (signal?.aborted) return CANCELLED;
   if (typeof serial?.requestPort !== 'function') return { ok: false, message: 'USB needs Chrome or Edge on a computer.' };
   if (getActiveUsbInspection()) return { ok: false, message: 'Another USB task is using this card. Finish that first.' };
   let port;
   try { port = await serial.requestPort({ filters: USB_CARD_PORTS }); } catch (error) {
-    return { ok: false, message: error?.name === 'NotFoundError' ? 'No USB device was picked. If the list was empty, this computer does not see the card. Use a cable that carries data, not only power, then try again.' : 'The browser did not open its USB list. Try again.' };
+    return { ok: false, message: error?.name === 'NotFoundError'
+      ? 'The browser did not return a USB port. Try again. If the list was empty, check that the cable carries data.'
+      : 'The browser did not open its USB list. Try again.' };
   }
   if (signal?.aborted) return CANCELLED;
   if (!isCardDevice(port)) return { ok: false, message: 'That USB device is no longer there. Check its cable, then try again.' };
+  onSelected?.();
   if (!await free(port, { signal })) {
     return getActiveUsbInspection() ? { ok: false, message: 'Another USB task is using this card. Finish that first.' } : { ok: false, reload: true, message: USB_STUCK_MESSAGE };
   }

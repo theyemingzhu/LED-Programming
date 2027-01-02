@@ -392,8 +392,8 @@ async function cable(page: Page, { granted = true, old = false, silent = false, 
       getPorts: async () => (granted || log.chooser ? [port] : []),
       requestPort: async () => {
         log.chooser += 1;
-        if ((window as any).__cable.cancelled) throw new DOMException('Cancelled', 'NotFoundError');
         if (holdChooser) await new Promise<void>(resolve => { (window as any).__releaseChooser = resolve; });
+        if ((window as any).__cable.cancelled) throw new DOMException('Cancelled', 'NotFoundError');
         return port;
       },
     } });
@@ -766,7 +766,7 @@ test('a fresh USB check replaces the previous success while Sky stays on Wi-Fi',
   await expect(currentSearch.getByTestId('set-up-new-card')).toHaveCount(0);
   await page.evaluate(() => { (window as any).__cable.cancelled = true; });
   await choose.click();
-  await expect(page.getByTestId('find-usb-note')).toContainText('No USB device was picked');
+  await expect(page.getByTestId('find-usb-note')).toContainText('The browser did not return a USB port');
   await expect.soft(where).toHaveText('1 card on Wi-Fi. USB cable not checked yet.', { timeout: 1500 });
   await page.evaluate(() => { (window as any).__cable.cancelled = false; });
   await choose.click();
@@ -814,6 +814,41 @@ test('a new USB reply beside live Sky cannot end with No other card answered', a
   await expect(page.getByTestId('find-card-where')).toHaveText('1 card on Wi-Fi. 1 card on a USB cable.');
 });
 
+test('a remembered USB grant stays closed until an explicit choice after chooser cancellation', async ({ page, baseURL }) => {
+  await cable(page, { granted: true, sameAsTree: true, holdChooser: true });
+  const { card } = await studio(page, baseURL!, connectedTree);
+  await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  const choose = page.getByTestId('find-usb-card');
+  const where = page.getByTestId('find-card-where');
+  const note = page.getByTestId('find-usb-note');
+  const log = () => page.evaluate(() => {
+    const { chooser, opens, sent } = (window as any).__cable;
+    return [chooser, opens, sent.map((s: any) => s.command)];
+  });
+  const answer = (cancelled: boolean) => page.evaluate(cancel => {
+    (window as any).__cable.cancelled = cancel;
+    (window as any).__releaseChooser();
+  }, cancelled);
+  await choose.click();
+  await expect(choose).toBeDisabled();
+  await expect(where).toContainText('Choose the USB port in your browser, then press Connect.', { timeout: 2500 });
+  await expect(choose).toHaveText('Waiting for a port…');
+  expect(await log()).toEqual([1, 0, []]);
+  await answer(true);
+  await expect(note).toHaveText('The browser did not return a USB port. Try again. If the list was empty, check that the cable carries data.');
+  await expect(choose).toBeEnabled();
+  expect(await log()).toEqual([1, 0, []]);
+  await choose.click();
+  await expect(where).toContainText('Choose the USB port in your browser, then press Connect.');
+  await expect(note).toHaveCount(0);
+  expect(await log()).toEqual([2, 0, []]);
+  await answer(false);
+  await expect(where).toContainText('The same card also answered on the USB cable.');
+  await expect(choose).toBeEnabled();
+  expect(await log()).toEqual([2, 1, ['hello']]);
+  expect(changes(card)).toEqual([]);
+});
+
 test('finishing Wi-Fi discovery while the USB chooser is open cannot unlock a second request', async ({ page, baseURL }) => {
   await cable(page, { granted: false, holdChooser: true });
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
@@ -825,7 +860,7 @@ test('finishing Wi-Fi discovery while the USB chooser is open cannot unlock a se
     await expect(page.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 45_000 });
     await shot(page, 'usb-chooser-waiting');
     await expect(choose).toHaveAttribute('aria-disabled', 'true', { timeout: 1500 });
-    await expect(page.getByTestId('find-card-where')).toContainText('Reading the USB cable');
+    await expect(page.getByTestId('find-card-where')).toContainText('Choose the USB port in your browser, then press Connect.');
   } finally {
     await page.evaluate(() => (window as any).__releaseChooser?.());
   }

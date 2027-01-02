@@ -58,7 +58,8 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
           {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
           {offerUsb && (
             <button type="button" className="btn" data-testid="find-usb-card" aria-disabled={usbLocked || undefined} onClick={usbLocked ? undefined : find.lookOnUsb}>
-              {find.usbBusy ? 'Reading the cable…' : hasUsbCard ? 'Choose another USB cable' : 'It is on a USB cable'}
+              {find.cableState === 'choosing' ? 'Waiting for a port…'
+                : find.usbBusy ? 'Reading the cable…' : hasUsbCard ? 'Choose another USB cable' : 'It is on a USB cable'}
             </button>
           )}
           {find.usbReload && <button type="button" className="btn primary" data-testid="find-usb-reload" onClick={() => window.location.reload()}>Reload the page</button>}
