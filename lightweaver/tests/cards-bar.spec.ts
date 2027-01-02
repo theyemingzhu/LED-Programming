@@ -11,6 +11,7 @@ import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjec
 import { normalizeGroupings, playWholeLook } from '../src/lib/groupings.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { inspectAwayCard } from './harness/cardTab';
 import { ControllerGuard } from './harness/controllerGuard';
 import { openCarryGroup } from './harness/carryGroup';
 import { LibraryFixture } from './harness/libraryFixture';
@@ -182,19 +183,6 @@ const tab = (page: Page, id: string) => page.locator(`.ct-tab[data-card="${id}"]
 const press = (page: Page, id: string) => tab(page, id).locator('.ct-main').click();
 const openMenu = (page: Page, id: string) => tab(page, id).getByTestId('card-tab-menu').click();
 const menu = (page: Page) => page.getByTestId('card-summary');
-// A card known only from the account moves to More after a missed
-// lookup. Inspect the named row without selecting it or probing again.
-async function inspectAwayNeon(page: Page, timeout = 15_000) {
-  const more = page.getByTestId('card-tabs-more');
-  await expect(more).toHaveText('1 more', { timeout });
-  await expect(tab(page, MANDALA_CARD)).toHaveCount(0);
-  await more.click();
-  const row = page.getByRole('dialog', { name: 'More cards' }).getByRole('button', { name: /Neon/ });
-  await expect(row).toHaveAttribute('data-dot', 'off', { timeout });
-  await expect(row).toContainText('Not connected here');
-  await expect(row).not.toContainText('Update');
-  return row;
-}
 // Anything that would change what a card plays or how its lights are wired.
 const PROJECT_WRITES = ['/api/config', '/api/wiring/candidate', '/api/wiring/activate', '/api/projects/commit'];
 const configWrites = (card: any) => card.requests.filter((request: any) => request.method === 'POST' && PROJECT_WRITES.includes(request.path));
@@ -827,7 +815,7 @@ test('a late second card is found on startup before the ordinary poll without st
   activeReady = true;
   await expect(active).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
   await expect.poll(() => secondMiss, { timeout: 6_000 }).toBe(true);
-  await inspectAwayNeon(page);
+  await inspectAwayCard(page, MANDALA_CARD, 'Neon');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'More cards' })).toHaveCount(0);
   await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
@@ -1582,7 +1570,7 @@ for (const local of [false, true]) test(local
     await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
     await press(page, MANDALA_CARD);
   } else {
-    const away = await inspectAwayNeon(page);
+    const away = await inspectAwayCard(page, MANDALA_CARD, 'Neon');
     await away.click();
   }
   await expect(page.getByTestId('card-summary-id')).toHaveText(MANDALA_CARD);
@@ -3152,7 +3140,7 @@ test('a late alternate-card poll cannot replace a newer offline answer or hide r
     await expect.poll(statusReads).toBeGreaterThan(count);
     cards.mandala.goOffline();
     await read();
-    await inspectAwayNeon(page, 2500);
+    await inspectAwayCard(page, MANDALA_CARD, 'Neon', 2500);
   } finally {
     release();
   }

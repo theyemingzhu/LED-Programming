@@ -6,6 +6,7 @@ import { createDefaultProject } from '../src/lib/projectModel.js';
 import { normalizeSavedLooks } from '../src/lib/sectionLookModel.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
+import { inspectAwayCard } from './harness/cardTab';
 import { ControllerGuard } from './harness/controllerGuard';
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
@@ -1046,13 +1047,17 @@ test('a fresh tab reply after Find missed the station retires the USB setup offe
   const miss = (url: URL) => hosts.includes(url.hostname);
   await page.route(miss, route => route.abort('connectionrefused'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(tab).toHaveAttribute('data-dot', 'off', { timeout: 10_000 });
+  await inspectAwayCard(page, MANDALA_CARD, 'Neon', 10_000);
+  await page.getByTestId('card-tabs-more').click();
+  await expect(page.getByRole('dialog', { name: 'More cards' })).toHaveCount(0);
   await expect(panel.getByTestId('found-card')).toContainText('Last seen on Wi-Fi', { timeout: 2000 });
   await expect(panel.getByTestId('found-card-another')).toHaveCount(0);
   await expect(panel.getByTestId('find-card-where')).not.toContainText('2 cards on Wi-Fi');
   await page.unroute(miss);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(panel.getByTestId('found-card-another')).toBeVisible({ timeout: 10_000 });
+  await expect(tab).toHaveAttribute('data-dot', 'on');
+  await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
   usb.state.projectId = 'now-different';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(panel.getByTestId('found-card')).toContainText('The card or its project changed', { timeout: 3000 });
@@ -2414,7 +2419,13 @@ for (const [outcome, title] of [
   expect(library.projects.get('c-mandala')?.document.id).toBe(mandala.id);
   expect(library.projects.get('c-tree')?.document.id).toBe(tree.id);
   if (missedConfirmation) {
-    await expect(page.locator('.ct-tab[data-card="' + TREE_CARD + '"]')).toHaveCount(1);
+    // Only the restored card is reachable. The other account entry
+    // remains available, with its own identity and no live actions.
+    const other = await inspectAwayCard(page, TREE_CARD, 'Oxygen');
+    await other.click();
+    await expect(page.getByTestId('card-summary-id')).toHaveText(TREE_CARD);
+    await expect(page.getByTestId('card-summary').getByRole('button', { name: /^Update/ })).toHaveCount(0);
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
     expect(await page.evaluate(() => (window as any).__cable.writes)).toEqual([]);
     expect(await page.evaluate(() => (window as any).__cable.sent)).toEqual([]);
   }
