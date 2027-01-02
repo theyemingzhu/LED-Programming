@@ -114,17 +114,24 @@ test('counting LEDs: an immediate ready reply and a slow socket check do not sta
   });
   await card.install(page);
   const [station] = CARD_HOSTS;
-  const prior = card.state.bootId;
-  let restart = 0, ready = 0, readyReads = 0, slowInfo = 0;
-  page.on('request', request => {
-    if (new URL(request.url()).pathname === '/api/reboot') restart = performance.now();
-  });
+  const { cardId, bootId: prior } = card.state;
+  let restart = 0, ready = 0, readyReads = 0, slowInfo = 0, slowestPoll = 0;
   page.on('response', async response => {
     const url = new URL(response.url());
-    if (!restart || url.hostname !== station || url.pathname !== '/api/status' || !response.ok()) return;
+    if (url.hostname !== station || !response.ok()) return;
+    // Accepting the setup schedules the restart. It can beat Studio's
+    // next identity check, so a reboot POST might never be sent.
+    if (response.request().method() === 'POST' && /^\/api\/(?:exact\/v1\/)?config$/.test(url.pathname)) {
+      const at = performance.now();
+      const receipt = await response.json().catch(() => null);
+      if (receipt?.ok === true && receipt.requiresReboot === true) restart ||= at;
+      return;
+    }
+    if (!restart || response.request().method() !== 'GET' || url.pathname !== '/api/status') return;
     const status = await response.json().catch(() => null);
-    if (status?.cardId === card.state.cardId && status.bootId === card.state.bootId && status.bootId !== prior
-      && status.projectId === 'lightweaver-bench-discovery-v1' && status.commandReady && status.playbackReady) {
+    if (status?.cardId === cardId && status.bootId === card.state.bootId && status.bootId !== prior
+      && status.projectId === 'lightweaver-bench-discovery-v1' && status.projectFingerprint === lastSent(card).projectFingerprint
+      && status.commandReady && status.playbackReady) {
       ready ||= performance.now();
       readyReads++;
     }
@@ -147,7 +154,10 @@ test('counting LEDs: an immediate ready reply and a slow socket check do not sta
       if (url.pathname === '/api/firmware-info') {
         slowInfo++;
         delay = 8_950;
-      } else if (now - ready > 350) delay = 8_550 - (now - ready);
+      } else if (now - ready > 350) {
+        delay = 8_550 - (now - ready);
+        slowestPoll = Math.max(slowestPoll, delay);
+      }
     }
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
     return route.fallback();
@@ -165,7 +175,11 @@ test('counting LEDs: an immediate ready reply and a slow socket check do not sta
   const start = performance.now();
   await expect.poll(() => card.frames.length, { timeout: 15_000 }).toBeGreaterThan(before + 3);
   console.log('COUNT ready first, frames flowing after', Math.round(performance.now() - start), 'ms');
+  console.log('COUNT restart', { rebootPosts: card.requests.filter(r => r.path === '/api/reboot').length,
+    readyReads, slowInfo, longestPollDelayMs: Math.round(slowestPoll) });
+  expect(card.state.bootId).not.toBe(prior);
   expect(readyReads).toBeGreaterThanOrEqual(2);
+  expect(slowestPoll).toBeGreaterThan(0);
   expect(slowInfo).toBeGreaterThan(0);
   expect(configWrites(card)).toHaveLength(1);
   expect(card.lastFrameHost()).toBe(station);
