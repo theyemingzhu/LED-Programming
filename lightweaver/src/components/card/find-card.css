@@ -1,6 +1,17 @@
 .find-card { display: grid; flex: 1 1 100%; gap: var(--space-3); min-width: 0; }
 .find-card > p, .found-card p { margin: 0; }
 .find-card-actions, .found-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Looking and Stop share one column, including when USB wraps below it. */
+.find-card-search { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap: var(--space-2); }
+.find-card-search .find-card-actions { flex-wrap: nowrap; }
+.find-card-search .find-card-actions .btn { min-width: 0; padding-inline: var(--space-3); white-space: normal; overflow-wrap: anywhere; }
+.find-card-search .find-card-actions .btn:first-child { flex: 1; }
+/* Either search label may wrap. Reserve their actual combined height
+   during reconnect, including before the first result and after timeout. */
+.find-card-search.is-reconnect { grid-template-columns: minmax(0, 1fr); }
+.find-card-search.is-reconnect .find-card-actions { grid-area: 1 / 1; }
+.find-card-search.is-reconnect .find-card-actions .btn + .btn { flex: 1.5; }
+.find-card-search .find-card-size { visibility: hidden; line-height: normal; }
 .find-card-target { display: flex; align-items: center; gap: var(--space-3); color: var(--text-hi); }
 .find-card-target .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }
 .find-card .project-preview { flex: none; display: block; width: 96px; aspect-ratio: 3 / 2; border-radius: var(--r-md); color: var(--text-faint); }

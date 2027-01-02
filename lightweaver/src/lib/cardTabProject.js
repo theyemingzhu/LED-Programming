@@ -1,5 +1,6 @@
 import { ARTWORK_READONLY_KIND } from './artworkSend.js';
 import { isCardLinkConnected } from './cardConnectionFlow.js';
+import { canReadWithoutControl, cardControlBinding, cardControlGeneration } from './cardController.js';
 import { cardProjectFingerprintVariants, matchesCardProjectEvidence, resolveCardProject } from './cardProjectResolver.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
@@ -35,6 +36,28 @@ function bindingOnlyPair(match, evidence) {
     && sameProjectLibraryRecordSnapshot(project, plain.project);
 }
 
+// Repeated pickups can leave several clean receipts for the same installation.
+// The editor adds empty starter fields and stamps the pickup time. Compare all
+// other content exactly. No browser record becomes a destination for this read.
+function partialContent(project, evidence, fromCard = false) {
+  const { origin, cardBinding, layout, backup, ...rest } = project;
+  if ((!fromCard || origin) && (origin?.kind !== 'card-partial' || origin.cardId !== evidence.cardId)) return null;
+  if (cardBinding && (cardBinding.cardId !== evidence.cardId || cardBinding.projectRevision !== evidence.projectRevision)) return null;
+  if ((!fromCard && backup) || !layout || (layout.svgText !== '' && layout.svgText !== null)
+    || layout.layers?.length || layout.layerOrder?.length || layout.backgroundImage) return null;
+  return { ...rest, layout: { stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [], ...layout, svgText: '' } };
+}
+
+function repeatedPartials(match, evidence) {
+  if (match.status !== 'ambiguous' || match.source !== 'browser') return null;
+  const rows = match.matches;
+  if (!rows.some(row => row.project.cardBinding) || new Set(rows.map(row => row.recordId)).size !== rows.length) return null;
+  const expected = partialContent(rows[0].project, evidence);
+  return expected && rows.every(({ candidate, project, recordId }) =>
+    recordId && Number.isSafeInteger(candidate.createdAt) && candidate.createdAt > 0 && candidate.createdAt === candidate.updatedAt
+    && sameProjectLibraryRecordSnapshot(expected, partialContent(project, evidence))) ? expected : null;
+}
+
 // Only a deliberate tab opening another project follows an installed browser
 // copy. A null result keeps the ordinary library open path.
 export function openVerifiedTabCopy({
@@ -58,14 +81,18 @@ export function openVerifiedTabCopy({
   const evidence = { ...status, projectId };
   const fingerprints = cardProjectFingerprintVariants(remote.document, evidence.capabilities);
   if (!fingerprints[0] || fingerprints.includes(evidence.projectFingerprint)) return null;
-  const resolve = () => resolveCardProject({ evidence, browserProjects: readBrowserProjects() });
+  const resolve = () => {
+    const browserProjects = readBrowserProjects();
+    return Array.isArray(browserProjects) ? resolveCardProject({ evidence, browserProjects }) : { status: 'invalid' };
+  };
   const match = resolve();
   // The same ID in the library can be an earlier drawing with different
   // output settings. A deliberate tab switch may use the card's exact,
   // independently saved layout if there is no local match or the only
-  // difference between two partial copies is the verification receipt.
+  // differences between partial copies are their verification receipts.
   const pair = bindingOnlyPair(match, evidence);
-  if ((match.status === 'none' || pair) && readLayout && openLayout && saved?.ok && current?.project?.id
+  const repeated = !pair && repeatedPartials(match, evidence);
+  if ((match.status === 'none' || pair || repeated) && readLayout && openLayout && saved?.ok && current?.project?.id
     && current.project.id !== projectId && link.state === 'connected-direct'
     && status.knownGoodProject && status.commandReady && status.outputReady && !status.safeMode
     && !status.provisionalSetup && !wifiJoinPending(status.wifi) && /^[a-f0-9]{64}$/.test(status.projectHead)
@@ -80,11 +107,17 @@ export function openVerifiedTabCopy({
   async function tryLayout() {
     const changed = { ok: false, reason: 'card-project-mismatch' };
     const candidates = choice => choice.matches?.map(row => row.candidate);
-    const originals = pair && structuredClone(candidates(match));
+    const originals = (pair || repeated) && structuredClone(candidates(match));
+    if (repeated && !canReadWithoutControl(link)) return null;
+    const binding = repeated && cardControlBinding(link);
+    const generation = repeated && cardControlGeneration(evidence.cardId);
     const valid = () => {
       if (!canApply() || !stillCurrent() || readKeepOwed().includes(projectId)) return false;
+      if (repeated && (link.missedPings || link.readiness.controller?.active || link.readiness.controller?.busy
+        || !canReadWithoutControl(link) || cardControlBinding(link) !== binding
+        || cardControlGeneration(evidence.cardId) !== generation)) return false;
       const next = resolve();
-      return pair ? sameProjectLibraryRecordSnapshot(originals, candidates(next)) : next.status === 'none';
+      return originals ? sameProjectLibraryRecordSnapshot(originals, candidates(next)) : next.status === 'none';
     };
     if (!valid()) return changed;
     const found = await readLayout(link);
@@ -94,7 +127,8 @@ export function openVerifiedTabCopy({
       || copy.backup?.kind !== LAYOUT_BACKUP_KIND || copy.origin?.kind === ARTWORK_READONLY_KIND
       || (copy.origin?.cardId && copy.origin.cardId !== evidence.cardId)
       || (copy.cardBinding?.cardId && copy.cardBinding.cardId !== evidence.cardId)
-      || !matchesCardProjectEvidence(copy, evidence)) return null;
+      || !matchesCardProjectEvidence(copy, evidence)
+      || (repeated && !sameProjectLibraryRecordSnapshot(repeated, partialContent(copy, evidence, true)))) return null;
     return openLayout(found, link, valid, saved);
   }
 

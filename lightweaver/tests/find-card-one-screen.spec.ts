@@ -467,6 +467,123 @@ test('a USB reply for the active Wi-Fi card never asks another tab to repair tha
   expect([...writes(treeCard), ...writes(ring)].filter(r => /config|wiring|projects/.test(r.path))).toEqual([]);
 });
 
+for (const width of [1386, 390, 320]) {
+  test(`Find another card keeps the USB button under the pointer as results arrive and the search ${width === 320 ? 'stops' : 'finishes'} (${width}px)`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: width < 400 ? 760 : 1280 });
+    const ring = await cable(page, { granted: false, holdChooser: true });
+    ring.state.stationIp = '192.168.18.22';
+    const { card } = await studio(page, baseURL!, {
+      beforeOpen: async () => { await ring.install(page, ['192.168.18.22', 'lightweaver-ee68.local']); },
+    });
+    await expect(page.getByRole('heading', { name: 'Mandala is connected' })).toBeVisible({ timeout: 25_000 });
+    const lateCard = width === 390 ? createPracticeCard({
+      ...cardState('installed-different'), projectId: 'lwproj-lotus', projectName: 'Lotus', exactWrites: true, ownerNoTouch: true,
+    } as any, { timing: 'real', cardId: 'lw-0a0b0c0d0e0f' }).card : null;
+    if (lateCard) await lateCard.install(page, ['lightweaver.local']);
+    // Hold the known address, then let it answer while the shared name is still pending.
+    let answer!: () => void, finish!: () => void;
+    const station = new Promise<void>(resolve => { answer = resolve; });
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    await page.route('http://192.168.18.70/api/status*', async route => { await station; await route.fallback(); });
+    await page.route('http://lightweaver.local/api/status*', async route => {
+      await pending;
+      return lateCard ? route.fallback() : route.abort('connectionrefused');
+    });
+    await page.getByTestId('playback-find-another').click();
+    const panel = page.getByTestId('find-another-card');
+    const usb = panel.getByTestId('find-usb-card');
+    const stop = panel.getByRole('button', { name: 'Stop', exact: true });
+    const open = panel.getByRole('button', { name: 'Open Tree', exact: true });
+    await expect(stop).toBeVisible();
+    await usb.scrollIntoViewIfNeeded();
+    await panel.getByTestId('setup-connect-card').focus();
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(usb).toBeFocused();
+    await expect(panel.getByTestId('found-card')).toHaveCount(0);
+    const start = (await usb.boundingBox())!;
+    answer();
+    await expect(open).toBeVisible();
+    await expect(stop).toBeVisible();
+    const during = (await usb.boundingBox())!;
+    const openDuring = await open.boundingBox();
+    if (width === 320) await stop.click();
+    finish();
+    await expect(stop).toBeHidden();
+    if (width !== 320) await expect(panel.getByTestId('setup-connect-manual')).toBeVisible();
+    await expect(panel.getByTestId('find-card-where')).toContainText(lateCard ? '3 cards on Wi-Fi.' : '2 cards on Wi-Fi.');
+    if (lateCard) await expect(panel.getByTestId('found-card').nth(1)).toContainText('Lotus');
+    expect.soft(await usb.boundingBox(), 'Finishing the search should leave USB in place').toEqual(during);
+    expect.soft(during, 'The first result should not displace USB').toEqual(start);
+    expect.soft(await open.boundingBox(), 'Open should not move either').toEqual(openDuring);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.getByTestId('setup-connect-card').focus();
+    await page.keyboard.press('Tab');
+    await expect(usb).toBeFocused();
+    await page.mouse.click(during.x + during.width / 4, during.y + during.height / 2);
+    await expect(usb).toHaveText('Waiting for a port…', { timeout: 2000 });
+    expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(1);
+    await page.evaluate(() => (window as any).__releaseChooser());
+    await expect(panel.getByTestId('find-card-where')).toContainText('also answered on the USB cable');
+    expect(await page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+    expect([...changes(card), ...changes(ring), ...(lateCard ? changes(lateCard) : [])]).toEqual([]);
+  });
+}
+
+for (const elsewhere of [false, true]) {
+  test(`USB stays in place while finding ${elsewhere ? 'the open design on another card' : 'a disconnected card'}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: elsewhere ? 1386 : 320, height: 1050 });
+    const ring = await cable(page, { granted: false, holdChooser: true });
+    ring.state.stationIp = '192.168.18.22';
+    if (elsewhere) await page.addInitScript(project => {
+      if (window === window.top) localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    }, { ...tree, cardBinding: { cardId: TREE_CARD, at: 1, projectRevision: 1 } });
+    const { card } = await studio(page, baseURL!, elsewhere ? {
+      cardId: 'lw-0a0b0c0d0e0f', priorPiece: piece('Lotus', 40, 'ring'),
+      beforeOpen: async () => { await ring.install(page, ['192.168.18.22', 'lightweaver-ee68.local']); },
+    } : {});
+    const panel = page.getByTestId(elsewhere ? 'design-card-elsewhere' : 'setup-active-task');
+    if (elsewhere) await expect(panel).toContainText('Tree plays on another card.', { timeout: 12_000 });
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    await page.route('http://192.168.18.70/api/status*', async route => { await held; await route.fallback(); });
+    const find = panel.getByTestId('setup-connect-card');
+    const usb = panel.getByTestId('find-usb-card');
+    if (!elsewhere) await page.clock.install();
+    // A wider fallback font made Stop wrap to four lines on the hosted runner.
+    // Check that wrap too, then use the ordinary font for every interaction.
+    const wrappedBox = async () => {
+      const font = await page.addStyleTag({ content: '.find-card-search.is-reconnect .find-card-actions .btn { font-family: monospace; }' });
+      try { return await usb.boundingBox(); } finally { await font.evaluate(el => el.remove()); }
+    };
+    await find.press('Enter');
+    await expect(usb).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(panel.getByRole('button', { name: elsewhere ? 'Stop' : 'Stop and open connection options', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(usb).toBeFocused();
+    const start = (await usb.boundingBox())!;
+    const wrapped = !elsewhere && await wrappedBox();
+    answer();
+    await expect(panel.getByTestId('found-card')).toContainText(elsewhere ? 'Lotus' : 'Tree', { timeout: 20_000 });
+    expect(await usb.boundingBox(), 'Another card answered first').toEqual(start);
+    if (!elsewhere) expect(await wrappedBox()).toEqual(wrapped);
+    // The disconnected path keeps looking for its original card for up to four minutes.
+    if (!elsewhere) await page.clock.fastForward(245_000);
+    await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 25_000 });
+    expect(await usb.boundingBox(), 'The original card did not answer').toEqual(start);
+    if (!elsewhere) expect(await wrappedBox()).toEqual(wrapped);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
+    await expect(usb).toHaveText('Waiting for a port…', { timeout: 2000 });
+    expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(1);
+    await page.evaluate(() => (window as any).__releaseChooser());
+    await expect.poll(() => page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+    expect([...changes(card), ...changes(ring)]).toEqual([]);
+  });
+}
+
 test('Find another card checks the station that answered even if the saved tab address is stale', async ({ page, baseURL }) => {
   const ring = await cable(page);
   const station = '192.168.18.201';

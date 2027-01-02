@@ -541,7 +541,12 @@ export function createCardController({
       // A switch passes through null. A disconnect alone is not a switch.
       const prior = entries.get(lastSelected);
       if (lastSelected !== next && prior?.target.localOnly && prior.snapshot.state === 'owned'
-        && prior.expires > now()) prior.expiresAway = prior.expires;
+        && prior.expires > now()) {
+        prior.expiresAway = prior.expires;
+        // A trailing stream Stop can request headers after select(null).
+        // It closes the old editor, so it must not buy another heartbeat.
+        if (idleAway(prior) && ['tap', 'take'].includes(prior.snapshot.reason)) prior.lastUse = -Infinity;
+      }
       lastSelected = next;
       observe(link);
       const active = entries.get(next);
@@ -641,6 +646,35 @@ export function createCardController({
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     return valid(target, entry) && allowedDuringRestart(target, entry, route);
+  }
+  function idleAway(entry) {
+    return !retired && selected !== entry.target.id && !entry.flight && !entry.commands && !entry.testing
+      && !entry.snapshot.busy && !entry.activation && !entry.layoutCommit && !entry.expected
+      && !entry.interruptedUntil && !entry.restarting && !blocked(entry.target.id, true)
+      && entry.groupSignal?.aborted !== false && !entry.groupDispatches?.size;
+  }
+  // A tab press can straddle the idle expiry of this window's old local
+  // grant on the other card. Only the read may finish. The expired grant
+  // is still gone and a later edit must request its own control.
+  function watchTabDestination(answer) {
+    const { cardId: id, host } = answer;
+    const generation = get(id).generation;
+    const entry = entries.get(id);
+    const target = entry?.target;
+    const opening = currentCardSwitch();
+    const tab = targetOf({ cardId: id, host, readiness: answer });
+    const expires = opening?.cardId === id && target?.localOnly && target.transport === 'direct'
+      && tab?.localOnly && tab.key === target.key && tab.host === target.host && entry.snapshot.state === 'owned'
+      && ['tap', 'take'].includes(entry.snapshot.reason) && entry.expiresAway === entry.expires && idleAway(entry) && entry.expires;
+    const wire = entry?.wire?.generation;
+    const unchanged = () => {
+      const record = localRecord(target);
+      return record?.owner === tabId && record.active === true && !record.busy && record.generation === wire && record.expiresAt === expires;
+    };
+    const away = Boolean(expires && unchanged());
+    return () => get(id).generation === generation || (away && opening === currentCardSwitch() && entries.get(id) === entry
+      && entry.target === target && entry.snapshot.generation === generation + 1 && entry.snapshot.state === 'free'
+      && entry.snapshot.reason === 'lost' && expires <= now() && idleAway(entry) && unchanged());
   }
   // A 3500 card can name a rival or refuse our binding even when a child
   // window copied both labels. Retire only the matching browser editor
@@ -1279,7 +1313,7 @@ export function createCardController({
     return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
-  return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
+  return { select, observe, request, get, subscribe, canControl, watchTabDestination, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
     sight, rows, noteConnection, watchRejoinRoute, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
@@ -1299,6 +1333,7 @@ export const controllerListVersion = () => registry().version();
 export const hasControllerRows = () => registry().hasRows();
 export const requestCardControl = (link, options) => registry().request(link, options);
 export const canControlCard = link => registry().canControl(link);
+export const watchTabDestination = answer => registry().watchTabDestination(answer);
 export const watchEditorStream = authority => authority && shared?.watchEditorStream(authority);
 export const cardControllerHeaders = link => registry().headers(link);
 export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { openVerifiedTabCopy } from './cardTabProject.js';
 import { createDefaultProject } from './projectModel.js';
+import { layoutBackupFromProject } from './cardLayoutBackup.js';
 
 function tab() {
   const project = createDefaultProject();
@@ -173,6 +174,126 @@ test('two receipts never disambiguate different artwork, another revision or a c
     options.readLayout = async () => { change(records); return copy; };
     assert.equal((await openVerifiedTabCopy(options))?.reason, 'card-project-mismatch');
     assert.deepEqual(calls, []);
+  }
+});
+
+function repeatedPartials() {
+  const fixture = withLayout();
+  const { options, records, copy } = fixture;
+  const status = options.link.readiness;
+  Object.assign(status, { bootId: 'power-return', resetReason: 1, projectRevision: 20 });
+  Object.assign(options.link, { host: 'lightweaver-eeff.local', validatedBootId: status.bootId });
+  options.remote.document.layout.svgText = '<svg/>';
+  options.remote.document.devices.standaloneController.led.brightnessLimit = 0.45;
+  const original = structuredClone(copy.project);
+  delete original.backup;
+  delete original.cardBinding;
+  original.layout.svgText = '';
+  original.origin.at = 1;
+  original.devices.standaloneController.defaultLook.patternId = 'plasma';
+  original.devices.standaloneController.led.brightnessLimit = 0.53;
+  copy.project = layoutBackupFromProject(original, { at: 2 });
+  status.projectFingerprint = cardProjectFingerprint(original);
+  for (const at of [10, 20, 30]) {
+    const project = structuredClone(original);
+    project.origin.at = at;
+    project.cardBinding = { cardId: status.cardId, projectRevision: 20, at: at + 1 };
+    records.push({ id: 'partial-' + at, createdAt: at, updatedAt: at, project });
+  }
+  return fixture;
+}
+
+test('repeated clean partials open only the independently verified layout on a new boot', async () => {
+  for (const reverse of [false, true]) {
+    const { options, records, calls, copy } = repeatedPartials();
+    if (reverse) records.reverse();
+    const before = structuredClone({ records, remote: options.remote });
+    assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+    assert.deepEqual(calls, [copy]);
+    assert.deepEqual({ records, remote: options.remote }, before);
+  }
+});
+
+test('a fresh pickup adds an unbound partial with empty starter fields, never a destination', async () => {
+  for (const noOrigin of [false, true]) {
+    const { options, records, calls, copy } = repeatedPartials();
+    if (noOrigin) delete copy.project.origin;
+    delete records[1].project.cardBinding;
+    delete records[3].project.cardBinding;
+    Object.assign(records[1].project.layout, { svgText: null, stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [] });
+    const before = structuredClone(records);
+    assert.deepEqual(await openVerifiedTabCopy(options), { ok: true, source: 'backup' });
+    assert.deepEqual(calls, [copy]);
+    assert.deepEqual(records, before);
+  }
+});
+
+test('a changed, edited or unrelated partial never justifies a layout read', async () => {
+  for (const change of [
+    row => { row.updatedAt++; },
+    row => { row.id = 'partial-10'; },
+    row => { row.project.origin.cardId = 'other'; },
+    row => { row.project.cardBinding.cardId = 'other'; },
+    row => { row.project.cardBinding.projectRevision = 18; },
+    (_, rows) => { for (const row of rows) delete row.project.cardBinding; },
+    row => { row.project.layout.sectionFamilies = [{ id: 'family' }]; },
+    row => { row.project.layout.svgText = '<svg/>'; },
+    row => { row.project.layout.backgroundImage = 'drawing'; },
+    row => { row.project.layout.layers = [{ id: 'other' }]; },
+    row => { row.project.layout.viewBox = '0 0 9 18'; },
+  ]) {
+    const { options, records, calls } = repeatedPartials();
+    change(records[2], records);
+    options.readLayout = () => assert.fail(String(change));
+    assert.equal(await openVerifiedTabCopy(options), null, String(change));
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('even identical partials require a matching, independently readable head and full layout', async () => {
+  for (const change of [
+    ({ options }) => { options.readLayout = async () => null; },
+    ({ options }) => { options.readBrowserProjects = () => null; },
+    ({ options }) => { options.link.validatedBootId = 'previous'; },
+    ({ copy }) => { copy.head = 'd'.repeat(64); },
+    ({ copy }) => { copy.project.id = 'another'; },
+    ({ copy }) => { copy.project.layout.viewBox = '0 0 9 18'; },
+    ({ copy }) => { copy.project.layout.svgText = '<svg/>'; },
+    ({ copy }) => { copy.project.origin.cardId = 'other'; },
+    ({ copy, options }) => { copy.project.cardBinding = { cardId: options.link.card.id, projectRevision: 18 }; },
+    ({ copy }) => { copy.project.devices.standaloneController.led.brightnessLimit = 0.45; },
+  ]) {
+    const fixture = repeatedPartials();
+    change(fixture);
+    assert.equal(await openVerifiedTabCopy(fixture.options), null, String(change));
+    assert.deepEqual(fixture.calls, []);
+  }
+});
+
+test('a switch must stay current, unowned and unchanged through the layout read and replacement', async () => {
+  for (const change of [
+    fixture => { fixture.edited = true; },
+    fixture => { fixture.switched = true; },
+    fixture => { fixture.storageMissing = true; },
+    ({ options }) => { options.link.readiness.controller = { active: true }; },
+    ({ options }) => { options.link.readiness.controller = { busy: true }; },
+    ({ options }) => { options.link.readiness.bootId = options.link.validatedBootId = 'different'; },
+    ({ options }) => { options.link.readiness.projectRevision++; },
+    ({ options }) => { options.link.readiness.projectHead = 'c'.repeat(64); },
+    ({ records }) => { records.pop(); },
+    ({ records }) => { records[1].updatedAt++; },
+    ({ records }) => { records[1].project.layout.svgText = '<svg/>'; },
+  ]) {
+    for (const step of ['readLayout', 'openLayout']) {
+      const fixture = repeatedPartials();
+      fixture.options.canApply = () => !fixture.edited;
+      fixture.options.stillCurrent = () => !fixture.switched;
+      fixture.options.readBrowserProjects = () => fixture.storageMissing ? null : structuredClone(fixture.records);
+      const original = fixture.options[step];
+      fixture.options[step] = (...args) => { change(fixture); return original(...args); };
+      assert.equal((await openVerifiedTabCopy(fixture.options))?.reason, 'card-project-mismatch', String(change));
+      assert.deepEqual(fixture.calls, []);
+    }
   }
 });
 
