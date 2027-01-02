@@ -71,6 +71,12 @@ test('Setup and Card Home describe only matching playback after a manual layout 
   }
   save().finish({ ok: false, reason: 'too-big' });
   assert.match(install(latest), /Playback matches.*did not fit/);
+  save().finish({ ok: false, reason: 'svg-protected' });
+  assert.equal(issue(), 'svg-protected');
+  const partial = view({ ...project, origin: { kind: 'card-partial', cardId: status.cardId } });
+  assert.match(install(partial), /Playback saved.*previous layout.*SVG/);
+  assert.equal(partial.differenceCopy, install(partial));
+  assert.deepEqual(partial.capabilities, ordinary.capabilities);
   save().finish({ ok: true, verifiedHead: 'b'.repeat(64) });
   assert.deepEqual(latest, ordinary);
   assert.doesNotMatch(JSON.stringify(readCardActionTrail()), /generation/i);

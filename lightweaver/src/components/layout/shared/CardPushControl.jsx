@@ -3,7 +3,7 @@ import { saveCardBackupAfterInstall, useOpenCardProject } from '../../../v3/Card
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../../state/useArtworkSend.js';
-import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
+import { layoutBackupWarning } from '../../../lib/cardLayoutBackup.js';
 import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
 import { finishCardAction, noteCardAction } from '../../../lib/cardActionTrail.js';
@@ -214,9 +214,8 @@ export function CardPushControl({
   const cloudSession = useOptionalCloudLibrary()?.session;
   // Every confirmed card write goes through this one call (state/useArtworkSend.js).
   const recordArtworkVersion = useArtworkSend();
-  // The quiet second stage of a verified save: a small layout-only copy (no
-  // artwork) goes into the card's own project store so the layout can be
-  // reopened with no internet. Its readback can outlive this screen.
+  // Store the editable layout and drawing after playback is verified.
+  // Its readback can outlive this screen.
   const latestBackupRef = useRef(null);
   const writeOfflineBackup = async (attempt, layoutReport, confirmedBoot) => {
     const releaseUpdate = holdUpdateForCardSave();
@@ -235,8 +234,8 @@ export function CardPushControl({
       }).catch(() => ({ ok: false, reason: 'failed' }));
       layoutReport?.finish(result);
       if (latestBackupRef.current !== token) return;
-      const text = result.reason === 'too-big' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE
-        : layoutReport && (!result.ok || !result.verifiedHead) ? 'Studio could not verify the offline layout copy.' : '';
+      const text = (!result.ok && layoutBackupWarning(result.reason))
+        || (layoutReport && (!result.ok || !result.verifiedHead) ? 'Studio could not verify the offline layout copy.' : '');
       if (text) setLayoutWarning({
         text, cardId: attempt.prepared.cardId, projectId: attempt.projectId,
         generation: attempt.generation, revision: attempt.revision,

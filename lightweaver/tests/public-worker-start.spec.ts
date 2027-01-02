@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { projectAction } from './harness/projectActions';
 import { DESKTOP_TAP } from './harness/tapSize';
 import { openStudioPlace } from './harness/rooms';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 const WORKER_ARTWORK = `
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180">
@@ -28,6 +29,7 @@ for (const viewport of [
     test.use({ viewport, hasTouch: phone, isMobile: phone });
 
     test('the three exact actions open their destinations in one press', async ({ page }) => {
+      if (phone) await useOwnerLayout(page);
       await openFreshStudio(page);
 
       const start = page.getByRole('group', { name: 'Start', exact: true });
@@ -79,18 +81,20 @@ for (const viewport of [
       await press('Start a layout');
       await expect(page).toHaveURL(/#screen=layout/);
       const layoutStart = page.getByTestId('layout-primitive-picker');
-      // The toolbar also has an import icon. The labelled starter action
-      // itself must be unique, visible and open the file picker.
-      const importButton = layoutStart.getByRole('button', { name: 'Import SVG', exact: true });
       if (phone) {
+        // On phones the single labelled action stays in the workspace after
+        // the shape picker goes away.
+        const importButton = page.getByRole('button', { name: 'Import SVG', exact: true });
         await expect(importButton).toHaveCount(1);
-        await expect(importButton).toBeInViewport();
+        await expect(importButton).toHaveText('Import SVG', { useInnerText: true });
+        await expect(importButton).toBeInViewport({ ratio: 1 });
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), importButton.tap()]);
         await chooser.setFiles([]);
+        await expect(layoutStart.getByRole('spinbutton', { name: 'Starting strip LEDs' })).toBeInViewport({ ratio: 1 });
       } else {
         await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
+        await expect(layoutStart).toContainText('Use the actual LED count for accurate spacing.');
       }
-      await expect(layoutStart).toContainText('Use the actual LED count for accurate spacing.');
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();
       await press('Open saved work');
@@ -138,13 +142,21 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await page.getByLabel('Project name').fill('Worker sample');
   await page.getByLabel('Project name').press('Enter');
 
-  await openStudioPlace(page, 'Patterns');
+  // Carry an explicit layer selection from the section inspector to the
+  // shared comp sheet, then set the look at whole-piece scope.
+  const openSheet = async () => {
+    await page.getByTestId('mode-arrange').click();
+    await page.locator('.lyr-scroll [data-testid^="layer-row-"]').first().click();
+    await openStudioPlace(page, 'Patterns');
+  };
+  await openSheet();
   // New designs use the same named comp on Layout and Patterns.
   await page.getByRole('button', { name: 'New comp', exact: true }).click({ timeout: 7000 });
   const edit = page.getByTestId('comps-grid').getByRole('textbox');
   await expect(edit).toBeFocused();
   await edit.fill('Ocean sample');
   await edit.press('Enter');
+  await page.getByTestId('comp-cell-c2-whole').click();
   await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('Ocean');
   await page.getByTestId('pattern-tile-ocean').click({ timeout: 7000 });
   const comp = page.getByTestId('comp-head-c2');
@@ -161,12 +173,13 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
     return {
       count: records.length,
       name: records[0]?.project?.name,
+      svg: records[0]?.project?.layout?.svgText,
       strips: records[0]?.project?.layout?.strips?.map((strip: any) => strip.pixelCount),
       families: records[0]?.project?.layout?.sectionFamilies?.length,
       comp: records[0]?.project?.layout?.groupings?.groupings?.[0]?.columns?.[1]?.name,
       pattern: records[0]?.project?.layout?.groupings?.groupings?.[0]?.columns?.[1]?.whole?.look?.swatchId,
     };
-  })).toEqual({ count: 1, name: 'Worker sample', strips: [30, 30], families: 1, comp: 'Ocean sample', pattern: 'ocean' });
+  })).toEqual({ count: 1, name: 'Worker sample', svg: WORKER_ARTWORK, strips: [30, 30], families: 1, comp: 'Ocean sample', pattern: 'ocean' });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Saved in browser');
@@ -176,8 +189,10 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await expect(projects).not.toBeVisible();
   await expect(page.getByTestId('project-name-edit')).toContainText('Worker sample');
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
+  if (!await sections.first().isVisible()) await page.getByTestId('layout-tab-details').click();
   await expect(sections).toHaveCount(2);
-  await openStudioPlace(page, 'Patterns');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText)).toBe(WORKER_ARTWORK);
+  await openSheet();
   await expect(comp).toContainText('Ocean sample');
   await expect(whole).toHaveAttribute('data-swatch-id', 'ocean');
   await page.screenshot({ path: info.outputPath('worker-reopened.png') });

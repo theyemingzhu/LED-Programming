@@ -432,9 +432,19 @@ test('the count editor keeps 553 addresses when a 155-light branch is wired in p
   expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
-for (const fromMenu of [false, true]) test(fromMenu
+for (const fromMenu of [false, true, 'preview'] as const) test(fromMenu === 'preview'
+  ? 'opening the matching drawing during an active preview pauses it until a deliberate edit'
+  : fromMenu
   ? 'opening the library copy from Patterns after taking control does not send it to the card'
   : 'a partial playback copy can open its full saved drawing without rewriting either copy', async ({ page }) => {
+  const preview = fromMenu === 'preview';
+  const screenFailures: string[] = [];
+  page.on('console', message => {
+    if (message.type() === 'error' && message.text().includes('Lightweaver screen failed safely')) {
+      screenFailures.push(message.text());
+    }
+  });
+  if (preview) await useOwnerLayout(page);
   const library = new LibraryFixture('owner');
   const project = portable('Matrix piece', MATRIX_PROJECT_ID);
   project.layout.starterPending = false;
@@ -461,12 +471,14 @@ for (const fromMenu of [false, true]) test(fromMenu
   const installation = { cardId: card.state.cardId, projectRevision: spec.projectRevision,
     projectFingerprint: spec.projectFingerprint, studioFingerprint: cardProjectFingerprint(migrateProject(partial)) };
   await page.addInitScript(({ partial, installation }) => {
+    if (window !== window.top) return;
     localStorage.setItem('lw_autosave_v3', JSON.stringify(partial));
     localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
       version: 2, dirty: false, persistedDestination: null, installation,
     }));
   }, { partial, installation });
   await openCardHome(page, card);
+  await expect(page.getByRole('button', { name: 'Card settings', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   const primary = page.getByTestId('card-project-link-primary');
   await expect(primary).toHaveText('Open library version');
@@ -480,6 +492,9 @@ for (const fromMenu of [false, true]) test(fromMenu
     await page.getByTestId('controller-claim').click();
     await expect(control).toHaveAttribute('data-state', 'owned');
     if (await page.getByTestId('controller-panel').isVisible()) await control.click();
+    // On the current Layout, explicitly taking control can preview the old
+    // design. Make that condition real before opening the illustrated copy.
+    if (preview) await expect.poll(() => card.frames.length).toBeGreaterThan(2);
     const tab = page.locator(`.ct-tab[data-card="${card.state.cardId}"]`);
     await tab.click({ button: 'right' });
     const open = page.getByTestId('card-summary-project-primary');
@@ -493,11 +508,26 @@ for (const fromMenu of [false, true]) test(fromMenu
   if (fromMenu) {
     await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', card.state.cardId);
     await expect(page.getByText('Matrix piece', { exact: true }).first()).toBeVisible();
+    if (preview) {
+      await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-state', 'owned');
+      await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'paused');
+    }
+    const sent = preview ? card.frames.length : 0;
     await page.waitForTimeout(1_500);
-    expect(card.frames).toHaveLength(0);
+    expect(card.frames).toHaveLength(sent);
   }
   await expect(primary.filter({ hasText: 'Open library version' })).toHaveCount(0);
   expect(library.projects.get(saved.id)!.document).toEqual(before);
   expect(library.projects.get(saved.id)!.revision).toBe(1);
-  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  const writes = card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability');
+  // Only a preview that was already running must explicitly stop.
+  expect(writes.map(({ path, body }) => ({ path, body }))).toEqual(preview
+    ? [{ path: '/api/control', body: { cancelStream: true } }] : []);
+  if (preview) {
+    const beforeEdit = card.frames.length;
+    await page.getByTestId('pattern-tile-ocean').click();
+    await expect.poll(() => card.frames.length).toBeGreaterThan(beforeEdit + 2);
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
+  }
+  expect(screenFailures).toEqual([]);
 });

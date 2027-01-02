@@ -291,6 +291,7 @@ export function useLayoutState() {
   const canvas = useLayoutCanvasInteraction(ctx, { stripsApi, artworkApi, wireApi });
   const importApi = useLayoutImport(ctx, {
     resetView: canvas.resetView,
+    showNote: canvas.showNote,
     setDrawMode: canvas.setDrawMode,
     setWaypoints: canvas.setWaypoints,
   });

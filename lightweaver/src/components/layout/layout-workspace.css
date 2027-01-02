@@ -7,6 +7,45 @@
 
 .la-workspace-toolbar .tb-btn { white-space: nowrap; }
 
+/* Artwork belongs to the workspace, even when the movable tools are closed.
+   Keep its button fixed while long selection controls can scroll beside it. */
+.la .lw-control-slot:has(.la-artwork-action) {
+  display: flex;
+  align-items: center;
+  container-type: inline-size;
+}
+.la .la-artwork-action {
+  order: -1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border-inline-end: var(--hair) solid var(--border);
+}
+.la .la-svg-status { color: var(--text-mid); font-size: var(--text-small); white-space: nowrap; }
+@container (width < 850px) {
+  .la .la-artwork-action .la-svg-status { display: none; }
+}
+.la .lw-control-slot:has(.la-artwork-action) .lw-control-bar {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.la .la-import-svg {
+  flex: none;
+  justify-content: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  background: var(--control-fill);
+  border-color: var(--control-edge);
+  color: var(--text-hi);
+  font-weight: 600;
+}
+.la .la-import-svg:hover { background: var(--control-hover); border-color: var(--text-lo); }
+.la .la-import-svg:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.la .la-artwork-action .la-import-svg { height: var(--control-h-sm); }
+
 .la-workspace-toolbar .la-view-tools,
 .la-workspace-toolbar .la-preview-tools {
   display: flex;

@@ -7,20 +7,23 @@
 //   library path   the card's project id is in the owner's online library
 //   fallback path  signed out, so only the card's own copy is reachable
 //
-// The fallback test pins the honest difference: the card keeps strips, wiring,
-// arrangements, looks and playlist, and drops only the artwork.
+// New card copies keep the drawing and its layers with the strips, wiring,
+// arrangements, looks and playlist. Older copies may lack the drawing.
 // Custom patterns are account assets, so they come with a sign-in, not with
 // the card's copy (it stays small on purpose). The project file does carry them:
 // see the last test.
 //
-// Practice card, Fast timing: this is content, not timing.
+// Practice cards with shortened waits. These tests check the saved content.
 import { openSavedLooks } from './helpers/saved-looks';
 import type { Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { createCardSimulator } from './harness/cardSimulator';
-import { LAYOUT_BACKUP_CARD_STATE } from './harness/cardStates';
-import { openCardHome } from './harness/cardHomeSetup';
+import { LAYOUT_BACKUP_CARD_STATE, MATRIX_CARD_ID } from './harness/cardStates';
+import { openCardHome, REMEMBER_CARD } from './harness/cardHomeSetup';
 import { LibraryFixture } from './harness/libraryFixture';
+import { useOwnerLayout } from './harness/ownerLayout';
+import { drawing, paths, expectNoCardChange, openPartialArtwork, readBrowserProject } from './harness/partialArtwork';
+import { createProjectPreviewStrip } from '../src/lib/previewVisuals.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { embedCustomPatterns, EMBEDDED_CUSTOM_PATTERNS_FIELD } from '../src/lib/embeddedCustomPatterns.js';
@@ -77,8 +80,7 @@ function lotusProject() {
   return project;
 }
 
-// What the card holds for that project: its own layout copy (no artwork).
-function cardHolding(project: any) {
+function cardHolding(project: any, legacy = false) {
   const card = createCardSimulator({
     ...LAYOUT_BACKUP_CARD_STATE,
     projectId: PROJECT_ID,
@@ -86,8 +88,10 @@ function cardHolding(project: any) {
     pixels: OUTER.pixels + INNER.pixels,
     storedLayoutBackup: undefined,
   });
+  const copy = layoutBackupFromProject(project, { owner: { accountId: 'account-owner', name: 'owner@example.test' }, at: 1 });
+  if (legacy) Object.assign(copy.layout, { svgText: null, layers: [], layerOrder: [] });
   const envelope = createProjectEnvelope(
-    layoutBackupFromProject(project, { owner: { accountId: 'account-owner', name: 'owner@example.test' }, at: 1 }),
+    copy,
     { source: { kind: 'card', cardId: card.state.cardId } },
   );
   card.state.projectStore = { projectId: envelope.projectId, head: envelope.contentHash, text: canonicalProjectJson(envelope) };
@@ -131,6 +135,88 @@ async function goTo(page: Page, screen: string) {
   await expect(page).toHaveURL(new RegExp(`#screen=${screen}`));
 }
 
+test('one pattern edit automatically keeps the recovered SVG with the verified card layout', async ({ page, browser, baseURL }) => {
+  const { card, before } = await openPartialArtwork(page, { screen: 'pattern', quietSave: true });
+  const initial = card.state.projectStore!;
+  expect(JSON.parse(initial.text).project.layout.svgText).toBeFalsy();
+  await expect.poll(async () => (await readBrowserProject(page)).layout.svgText, { timeout: 12_000 }).toBe(drawing);
+  const recovered = (await readBrowserProject(page)).layout;
+  expect(recovered.strips.map((s: any) => s.pathData)).toEqual(paths);
+  expect(recovered.layers.length).toBeGreaterThan(0);
+  expect(recovered.layerOrder.length).toBeGreaterThan(0);
+  expect(recovered.pxPerMm).toBe(2.5);
+  expect(recovered.wiring).toEqual(before.layout.wiring);
+  expectNoCardChange(card);
+  const bootId = card.state.bootId;
+  const reads: string[] = [];
+  page.on('response', async response => {
+    if (response.ok() && new URL(response.url()).pathname === '/api/projects/read') {
+      const reply = await response.json().catch(() => null);
+      if (reply?.project?.layout && reply.contentHash) reads.push(reply.contentHash);
+    }
+  });
+  await page.getByTestId('comp-cell-c1-whole').click();
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Save pending');
+  await expect(page.locator('header').getByTestId('pattern-install-on-card'))
+    .toHaveAttribute('data-save-state', 'on-card', { timeout: 28_000 });
+  await expect.poll(() => card.state.projectStore?.head).not.toBe(initial.head);
+  const stored = card.state.projectStore!;
+  await expect.poll(() => reads).toContain(stored.head);
+  const { project } = JSON.parse(stored.text);
+  function checkLayout(layout: typeof recovered) {
+    expect(layout.svgText).toBe(drawing);
+    for (const field of ['layers', 'layerOrder', 'wiring', 'patchBoard', 'pxPerMm', 'viewBox']) {
+      expect(layout[field], field).toEqual(recovered[field]);
+    }
+    expect(layout.strips.map((s: any) => s.pathData)).toEqual(paths);
+    expect(layout.strips.map((s: any) => s.pixels)).toEqual(recovered.strips.map((s: any) => s.pixels));
+    // The mirror must follow its original source LED for LED, in order.
+    expect(layout.strips[2]).toMatchObject({ id: 'strip-3', twinOf: 'strip-1' });
+    const preview = createProjectPreviewStrip(layout);
+    expect(preview.pts).toHaveLength(44);
+    expect(preview.twins.map(({ of }) => preview.order[of])).toEqual(
+      Array.from({ length: 27 }, (_, i) => 'strip-1:' + i),
+    );
+    const groups = layout.groupings;
+    expect(groups.groupings.find((g: any) => g.id === groups.activeId).whole.look.swatchId).toBe('ocean');
+  }
+  checkLayout(project.layout);
+  const sends = card.requests.filter(r => r.method === 'POST' && ['/api/config', '/api/projects/commit'].includes(r.path));
+  expect(sends.map(r => r.path)).toEqual(['/api/config', '/api/projects/commit']);
+  expect(sends[0].exact).toEqual({ cardId: MATRIX_CARD_ID, bootId });
+
+  // A clean, signed-out browser knows only the card address and identity.
+  await page.close();
+  const other = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const fresh = await other.newPage();
+    await useOwnerLayout(fresh);
+    await new LibraryFixture(null).install(fresh);
+    await card.install(fresh);
+    const { cardId: id, firmwareVersion, buildId } = card.state;
+    await fresh.addInitScript(REMEMBER_CARD, { id, firmwareVersion, buildId });
+    const start = card.requests.length;
+    const frames = card.frames.length;
+    await fresh.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await expect(fresh.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
+    await expect(fresh.locator('[data-strip-hit="strip-1"]').first()).toHaveAttribute('d', paths[0]);
+    await expect(fresh.locator('[data-twin="strip-1"]').first()).toHaveAttribute('d', paths[2]);
+    await expect.poll(async () => (await readBrowserProject(fresh)).layout?.svgText).toBe(drawing);
+    const opened = await readBrowserProject(fresh);
+    expect(opened.id).toBe(before.id);
+    checkLayout(opened.layout);
+    const requests = card.requests.slice(start);
+    expect(requests.filter(r => r.method === 'GET' && r.path === '/api/projects/read')).toHaveLength(1);
+    expect(requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability').map(r => r.path)).toEqual([]);
+    expect(card.frames.length).toBe(frames);
+    expect(card.state.projectStore?.head).toBe(stored.head);
+  } finally {
+    await other.close();
+  }
+});
+
 test('signed-in owner on a new computer: Open brings the library project, artwork and all', async ({ page }) => {
   const project = lotusProject();
   const card = cardHolding(project);
@@ -167,9 +253,11 @@ test('signed-in owner on a new computer: Open brings the library project, artwor
   for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
 });
 
-test('signed out: the card has only its own copy, so everything but the artwork arrives', async ({ page }) => {
+for (const legacy of [false, true]) test(legacy
+  ? 'signed out: the card can still open a legacy copy with no SVG'
+  : 'signed out: the card opens its drawing with the layout in one step', async ({ page }) => {
   const project = lotusProject();
-  const card = cardHolding(project);
+  const card = cardHolding(project, legacy);
   const library = new LibraryFixture(null);
   await library.install(page);
   await card.install(page);
@@ -181,13 +269,19 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   await expect(primary).toHaveText('Open the offline copy');
   await primary.click();
 
-  // Layout: strips, counts and arrangements are there. The artwork is not.
+  // An old backup must not invent artwork. A new one must bring it along.
   await goTo(page, 'layout');
   await expect(page.getByTestId('project-name-edit')).toHaveText(PROJECT_NAME, { timeout: 30000 });
   // The canvas names every strip with its count.
   await expect(page.locator('svg title', { hasText: `${OUTER.name} \u00b7 ${OUTER.pixels} LEDs` })).toHaveCount(1);
   await expect(page.locator('svg title', { hasText: `${INNER.name} \u00b7 ${INNER.pixels} LEDs` })).toHaveCount(1);
-  await expect(page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"]`)).toHaveCount(0);
+  const outline = page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"] path`);
+  if (legacy) await expect(outline).toHaveCount(0);
+  else {
+    await expect(outline).toHaveAttribute('d', ARTWORK_PATH);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText))
+      .toBe(project.layout.svgText);
+  }
   await openArrangements(page);
   // The arrangements live in the project's own layout, which the card's copy keeps.
   for (const name of ARRANGEMENTS) await expect(arrangementTab(page, name)).toBeVisible();
@@ -202,6 +296,22 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   await page.evaluate(() => { window.location.hash = '#screen=layout&time=open'; });
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
   for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
+});
+
+test('an empty browser automatically picks up a card drawing even without the library', async ({ page }) => {
+  const project = lotusProject();
+  const card = cardHolding(project);
+  const library = new LibraryFixture(null);
+  await library.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  await goTo(page, 'layout');
+  const outline = page.locator(`g[data-name="${ARTWORK_LAYER_NAME}"] path`);
+  await expect(outline).toHaveAttribute('d', ARTWORK_PATH, { timeout: 30_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(outline).toHaveAttribute('d', ARTWORK_PATH);
+  expect(card.frames).toHaveLength(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 // A browser holding only the untouched starter project picks the card's

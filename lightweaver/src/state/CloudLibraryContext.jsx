@@ -1917,7 +1917,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     librarySettled, online, projectLifecycle.editedRevision, projectLifecycle.generation, recoveredRequestId,
     projectLifecycle.restored, restoringOnlineProject, session.email, session.mustChangePassword, session.role, session.status, session.username]);
 
-  const associateOpenedProject = useCallback(async (remote, { force = false, canApply } = {}) => {
+  const associateOpenedProject = useCallback(async (remote, { force = false, canApply, onReplaced } = {}) => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
     // The discard dialog can outlive the request, its account, or its card.
@@ -1925,7 +1925,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const operation = openOperationRef.current;
     const stillCurrent = () => operation === openOperationRef.current && authenticatedSessionIsCurrent(authToken)
       && (!canApply || canApply() === true);
-    const result = await replaceProject(remote.document, { canApply: stillCurrent, ...(force ? { confirmDiscard: () => true } : {}) });
+    const result = await replaceProject(remote.document, { canApply: stillCurrent, onReplaced, ...(force ? { confirmDiscard: () => true } : {}) });
     if (!result.ok) return result;
     if (!authenticatedSessionIsCurrent(authToken)) {
       // Replacement has already committed. Do not retain the prior cloud

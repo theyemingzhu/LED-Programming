@@ -258,9 +258,11 @@ function layoutRootReducer(state, action) {
     case 'layout/setWiring':
       return { ...state, wiring: action.wiring };
     case 'layout/mapArtworkStrips': {
+      if (action.artwork && state.strips !== action.originalStrips) return state;
       const snapshot = { ...makeLayoutSnapshot(state), wiring: state.wiring };
       const next = {
         ...state,
+        ...action.artwork,
         strips: action.strips,
         nextStripSeq: action.strips.reduce((sequence, strip) => {
           const match = /^strip-(\d+)$/.exec(strip.id);
@@ -522,6 +524,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return next;
   }, []);
   const projectFingerprintRef = useRef('');
+  const svgRecoveryRef = useRef(null);
   // A non-edit belongs to the render that applies it. A flag waiting for
   // the next different document would swallow the user's first edit after
   // reopening a byte-identical project or committing unchanged metadata.
@@ -1221,6 +1224,14 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     const baselineChanged = observedBaselineRef.current !== baselineRevision;
     observedBaselineRef.current = baselineRevision;
     projectFingerprintRef.current = fingerprint;
+    // A verified drawing is part of opening the layout. Exempt only this
+    // exact transition so a simultaneous edit can never lose its dirty flag.
+    const svg = svgRecoveryRef.current;
+    if (svg && svg.before === previous && svg.after === fingerprint
+      && svg.generation === projectLifecycleRef.current.generation) return;
+    if (svg && (svg.after !== fingerprint || svg.generation !== projectLifecycleRef.current.generation)) {
+      svgRecoveryRef.current = null;
+    }
     if (!previous || baselineChanged || previous === fingerprint) return;
     dispatchProjectLifecycle({ type: 'edited' });
   }, [baselineRevision, serializeProject]);
@@ -1423,6 +1434,9 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
           generation: nextLifecycle.generation,
           revision: nextLifecycle.editedRevision,
         };
+        // A replacement can render before this promise settles. Park an
+        // existing preview only on commit, before it can see the new picture.
+        options.onReplaced?.();
       },
     });
     return result.ok ? { ...result, marker: replacementMarker } : result;
@@ -1455,6 +1469,20 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       && Number.isSafeInteger(marker?.revision)
       && marker.revision === projectLifecycleRef.current.editedRevision
   ), []);
+  const recoverCardArtwork = useCallback((project, marker, artwork, strips) => {
+    if (!isProjectLifecycleMarkerCurrent(marker) || marker.revision !== 0) return;
+    const before = JSON.stringify(project);
+    if (before !== projectFingerprintRef.current) return;
+    const connected = { ...project, layout: { ...project.layout, ...artwork, strips } };
+    const installed = currentInstallation(projectLifecycleRef.current);
+    if (!installed?.verified || !studioFingerprintsForCard(connected).includes(installed.studioFingerprint)) return;
+    // Keep the installed receipt and card wiring. All saves and exports
+    // include the drawing, while an untouched departure still knows the
+    // exact partial it opened and need not create a new library version.
+    svgRecoveryRef.current = { generation: marker.generation, before, after: JSON.stringify(connected), project };
+    dispatchLayout({ type: 'layout/mapArtworkStrips', artwork, originalStrips: project.layout.strips,
+      strips, wiring: project.layout.wiring, history: false });
+  }, [isProjectLifecycleMarkerCurrent]);
   // Every install to a card also leaves two notes of which project the card
   // plays: a binding inside the project itself (so a signed-in library carries
   // it to any browser) and a local map entry (the fallback for a wiped card).
@@ -1512,6 +1540,9 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   }, [serializeProject, cardBinding, autosaveEnabled, cardDraft, saveBrowserRecovery]);
   const hasSavedCardPickup = useCallback(({ project, marker }, { fresh = false } = {}) => {
     if (project?.origin?.kind !== 'card-partial' || marker.revision !== 0 || !isProjectLifecycleMarkerCurrent(marker)) return false;
+    const svg = svgRecoveryRef.current;
+    if (!fresh && svg?.generation === marker.generation && svg.after === projectFingerprintRef.current
+      && svg.after === JSON.stringify(project)) project = svg.project;
     const pickup = pickupRecoveryRef.current;
     const original = pickup?.source && !pickup.pending && pickup.generation === marker.generation
       && pickup.revision === marker.revision && pickup.firstView === JSON.stringify(project);
@@ -1527,7 +1558,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       const clean = row => Number.isSafeInteger(row.createdAt) && row.createdAt > 0 && row.createdAt === row.updatedAt;
       return !pickup?.pending && !projectLifecycleRef.current.restored && !hasUnsavedChanges(projectLifecycleRef.current)
         && !readKeepOwed().includes(project.id) && !readActiveProjectLibraryRecordId()
-        && projectFingerprintRef.current === JSON.stringify(project)
+        && (projectFingerprintRef.current === JSON.stringify(project) || svg?.project === project)
         && project.layout && !project.layout.svgText && !project.layout.layers?.length && !project.layout.backgroundImage
         && new Set(matches.map(row => row.id)).size === matches.length
         && matches.every(row => row.id)
@@ -1587,7 +1618,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       wiring, updateWiring, compiledWiring, sideReflections, applyRunSectionConversion,
       sectionTargets, deriveProjectSectionTargets,
       updateStripKaleidoscope,
-      replaceLayoutGeometry, mapArtworkStrips,
+      replaceLayoutGeometry, mapArtworkStrips, recoverCardArtwork,
       // Layout undo/redo (single shared snapshot stack)
       pushLayoutHistory, undoLayout, redoLayout, layoutHistoryError,
       layoutHistLen,     layoutFutLen,

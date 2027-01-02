@@ -12,6 +12,7 @@ import { whenPickupVisible } from './passiveCardPickup.js';
 import { beginCardSwitch } from './cardSwitch.js';
 import { LOAD_VERSION_ROUTE } from './artworkSend.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { editorPaused, guardSwitchedEditor, resumeEditor } from './installedLook.js';
 import { reconcileCardProjectFingerprint } from './cardProjectResolver.js';
 
 const FP_A = 'a'.repeat(32);
@@ -893,6 +894,19 @@ test('signed in as the backup owner, with the project gone from the library, say
   assert.equal(none.secondary, null);
 });
 
+test('the removed-library message describes the artwork actually in the card copy', () => {
+  for (const svgText of ['<svg><path d="M0 0L4 3"/></svg>', '', null]) {
+    const project = { id: backup.projectId, layout: { svgText } };
+    const link = deriveCardProjectLink({ card: lotusCard, signedIn: true, account: { id: 'acct-adrian' },
+      openProject: testStrip, backup: { ...backup, project } });
+    assert.equal(link.state, 'removed-from-library');
+    assert.equal(link.line, svgText
+      ? 'Gallery Lotus was removed from your library. The card still has its artwork, strips and wiring.'
+      : 'Gallery Lotus was removed from your library. The card still has its strips and wiring, without the artwork.');
+    assert.equal(link.primary.id, 'open-offline-backup');
+  }
+});
+
 test('the owner is matched by username when ids are not both known', () => {
   const named = { projectId: 'lotus', owner: { name: 'Adrian', username: 'Adrian' } };
   const mine = deriveCardProjectLink({ card: lotusCard, signedIn: true, account: { username: 'adrian' }, openProject: testStrip, backup: named });
@@ -1142,13 +1156,17 @@ test('the explicit library press rechecks both the card and the open edit after 
   const version = { id: 'c1', revision: 2, embeddedProjectId: 'tree' };
   const remote = { ...version, document: { id: 'tree', layout: { svgText: '<svg/>' } } };
   const offered = { current: 'offer' };
-  let live = selected, revision = 3, check;
+  let live = selected, revision = 3, generation = 9, check;
+  const owned = { state: 'owned', reason: 'take', generation: 4 };
+  let control = owned;
   const deps = {
-    cardId, selected, installedProjectIdFromCardStatus, version, versionKey: 'offer', offered, verifyLibraryVersion,
+    cardId, selected, cardLink: selected, installedProjectIdFromCardStatus, version, versionKey: 'offer', offered, verifyLibraryVersion,
+    getCardController: () => control, readProjectLifecycle: () => ({ generation, editedRevision: revision }),
+    guardSwitchedEditor: (target, read) => guardSwitchedEditor(target, read, () => control),
     projectLifecycle: { generation: 9, editedRevision: revision },
     link: { primary: { id: 'open-library-version' } }, actionId: 'open-library-version', report: () => {},
     cardSwitchPending: () => false, getCardLinkState: () => live, isCardLinkConnected: value => value.state === 'connected-direct',
-    isProjectLifecycleMarkerCurrent: marker => marker.generation === 9 && marker.revision === revision,
+    isProjectLifecycleMarkerCurrent: marker => marker.generation === generation && marker.revision === revision,
     wifiJoinPending: wifi => wifi?.transitionPending,
     openCardProject: options => { assert.equal(options.cloudId, version.id); check = options.switchCheck; },
   };
@@ -1169,12 +1187,25 @@ test('the explicit library press rechecks both the card and the open edit after 
     assert.equal(check.current(), false);
   }
   live = selected;
+  for (control of [{ ...owned, state: 'checking' }, { ...owned, generation: 5 }]) {
+    assert.equal(check.current(), false, 'a delayed open cannot borrow a different controller');
+    assert.equal(check.verify(remote), false);
+  }
+  control = owned;
   offered.current = null;
   assert.equal(check.current(), false);
   offered.current = 'offer';
   revision += 1;
   assert.equal(check.current(), false);
   assert.equal(check.verify(remote), false);
+  assert.equal(editorPaused(cardId, 'tree'), false, 'reads and refusals leave the current picture alone');
+  revision -= 1;
+  assert.equal(check.verify(remote), true);
+  generation += 1;
+  check.onReplaced();
+  assert.equal(editorPaused(cardId, 'tree'), true);
+  resumeEditor(cardId, 'tree');
+  assert.equal(editorPaused(cardId, 'tree'), false);
 });
 
 test('signed in, library listed, project not in it: offers to save it online', () => {

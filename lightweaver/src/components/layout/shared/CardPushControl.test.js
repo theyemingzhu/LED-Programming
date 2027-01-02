@@ -11,7 +11,7 @@ import { saveTrialWiringPoll } from '../../../lib/wiringTrial.js';
 import { beginEditorSave, manualLayoutIssue, storedByCard } from '../../../lib/editorTrail.js';
 import { cardActionLabel, clearCardActionTrail, noteCardAction, readCardActionTrail } from '../../../lib/cardActionTrail.js';
 import { cardSaveHoldsUpdate, holdUpdateForCardSave } from '../../../lib/keepOnPiece.js';
-import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
+import { LAYOUT_BACKUP_TOO_BIG_SENTENCE, layoutBackupWarning } from '../../../lib/cardLayoutBackup.js';
 
 const source = await readFile(new URL('./CardPushControl.jsx', import.meta.url), 'utf8');
 
@@ -209,7 +209,7 @@ test('a direct manual install and its read-only Retry keep one exact playback an
   const readEvidence = async () => ({ ...correlateCardDeploymentReadinessEvidence(normalizeCardProjectEvidence(status), status), readiness: status });
   const verification = await waitForCardDeploymentVerification(prepared, { readEvidence, attempts: 1, requireReady: true });
   const noop = () => {};
-  for (const path of ['direct', 'late', 'late refused', 'refused', 'no proof', 'rejected', 'superseded', 'too big']) {
+  for (const path of ['direct', 'late', 'late refused', 'refused', 'no proof', 'rejected', 'superseded', 'too big', 'svg-protected']) {
     const late = path === 'late' || path === 'late refused';
     clearCardActionTrail();
     const attempt = { host: 'fixture.invalid', projectId: status.projectId, generation: 2, revision: 3, zoneCount: 1, prepared };
@@ -221,7 +221,7 @@ test('a direct manual install and its read-only Retry keep one exact playback an
       beginEditorSave, storedByCard, noteCardAction, holdUpdateForCardSave, latestBackupRef, attempt, cleanHost: attempt.host,
       cardIsRestarting: true, bootBeforeSave: 'earlier-boot', restartPlanned: true, noteCardRestartSettled: noop,
       failedAttemptRef: {}, standaloneController: {}, onInstalled: noop, setInstallRestarting: noop, cloudSession: null,
-      LAYOUT_BACKUP_TOO_BIG_SENTENCE, setLayoutWarning: value => { warning = value; },
+      layoutBackupWarning, setLayoutWarning: value => { warning = value; },
       setPushStatus: value => { message = typeof value === 'function' ? value(message) : value; },
       dispatchAction: noop, markProjectInstalled: noop, markCardLookConfirmed: noop, recordArtworkVersion: noop,
       assertCurrentAttempt: noop, actionLabel: 'Save to card', pushToCard: () => assert.fail('Retry sent another config'),
@@ -255,6 +255,7 @@ test('a direct manual install and its read-only Retry keep one exact playback an
     if (path === 'superseded') { latestBackupRef.current = null; message = 'Sending a newer save'; }
     if (path === 'rejected') fail(new Error('no answer'));
     else if (path === 'too big') complete({ ok: false, reason: 'too-big' });
+    else if (path === 'svg-protected') complete({ ok: false, reason: 'svg-protected' });
     else if (path === 'no proof') complete({ ok: true });
     else if (['refused', 'late refused', 'superseded'].includes(path)) {
       Object.assign(copies[0].layoutCheck, { stage: 'readback', issue: 'refused' });
@@ -269,7 +270,8 @@ test('a direct manual install and its read-only Retry keep one exact playback an
       assert.equal(receipt.revision, 7);
       for (const field of ['cardId', 'bootId', 'projectId']) assert.equal(receipt[field], cardActionLabel(snapshot, status[field]));
     }
-    const expected = path === 'too big' ? 'full' : ['refused', 'late refused', 'superseded'].includes(path) ? 'refused'
+    const expected = path === 'too big' ? 'full' : path === 'svg-protected' ? path
+      : ['refused', 'late refused', 'superseded'].includes(path) ? 'refused'
       : ['direct', 'late'].includes(path) ? 'verified' : 'unconfirmed';
     assert.equal(layouts[0].layoutResult, expected, path);
     const connected = { card: { id: status.cardId }, validatedBootId: status.bootId, readiness: status };
@@ -280,7 +282,8 @@ test('a direct manual install and its read-only Retry keep one exact playback an
     assert.equal(message, path === 'superseded' ? 'Sending a newer save' : playback, 'the green message covers playback only');
     if (path === 'superseded' || expected === 'verified') assert.equal(warning, undefined);
     else {
-      assert.equal(warning.text, path === 'too big' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE : 'Studio could not verify the offline layout copy.');
+      if (path === 'svg-protected') assert.match(warning.text, /Playback saved.*previous layout.*SVG/);
+      else assert.equal(warning.text, path === 'too big' ? LAYOUT_BACKUP_TOO_BIG_SENTENCE : 'Studio could not verify the offline layout copy.');
       const visible = Function('layoutWarning', 'link', 'projectId', 'projectLifecycle',
         source.slice(source.indexOf('  const showLayoutWarning ='), source.indexOf('  const [staleLookIds,')) + 'return showLayoutWarning;');
       const current = (different = {}) => visible(warning, { card: { id: different.card || status.cardId } },

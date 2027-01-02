@@ -14,6 +14,7 @@ import { cardPartialOrigin } from './projectCopyLabel.js';
 import { runProjectSwitchSaveBarrier } from './projectSwitchSaveBarrier.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { whenPickupVisible } from './passiveCardPickup.js';
+import { svgImportTarget } from './reconnectSvg.js';
 import { deferPassiveLayoutRead, deferredLayoutNotice } from './cardLink.js';
 import { matchesPickerProject, wifiJoinPending } from './cardPicker.js';
 import { switchTargetKey } from './cardTabs.js';
@@ -244,6 +245,13 @@ function setupPickup(t, fault = '') {
       return projectLifecycleRef.current;
     },
     studioFingerprintForCard: () => 'b'.repeat(16), readProjectLifecycle: () => projectLifecycleRef.current,
+    svgRecoveryRef: { current: null }, studioFingerprintsForCard: () => ['b'.repeat(16)],
+    dispatchLayout: action => {
+      assert.equal(action.type, 'layout/mapArtworkStrips');
+      assert.equal(action.originalStrips, editor.layout.strips);
+      assert.equal(action.history, false);
+      editor = { ...editor, layout: { ...editor.layout, ...action.artwork, strips: action.strips } };
+    },
     cardLink: link, getCardLinkState: () => active, isCardLinkConnected: () => true, recoveredProjectFromCardParts,
     replaceProject: async project => ({ ok: true, project: migrateProject(project), marker }),
     isProjectLifecycleMarkerCurrent: () => fault !== 'edited',
@@ -261,14 +269,18 @@ function setupPickup(t, fault = '') {
   };
   const apply = new Function(...Object.keys(deps),
     section(context, 'const lifecycleRecordWriteReadyRef', 'const prepareOnlineCardHandoff')
-    + section(context, 'const markProjectInstalled =', 'const readProjectLifecycle =')
+    + section(context, 'const recoverCardArtwork =', 'const readProjectLifecycle =')
     + section(setup, 'const recordCardInstallation =', 'const applyCardParts =')
     + section(setup, 'const applyRecoveredCardParts =', 'const startFromCard =')
     + section(app, 'const saveBeforeCardProjectSwitch =', '// Test strip mode')
-    + 'return { applyRecoveredCardParts, saveBrowserRecovery, saveBeforeCardProjectSwitch, hasSavedCardPickup };')(...Object.values(deps));
+    + 'return { applyRecoveredCardParts, saveBrowserRecovery, saveBeforeCardProjectSwitch, hasSavedCardPickup, recoverCardArtwork };')(...Object.values(deps));
   return { copies, previous, primary, backup, status, binding: () => binding,
     run: origin => apply.applyRecoveredCardParts({ strips: [{ id: 's', pin: 18, pixels: 41 }], origin }, status, { canApply: () => true }),
     mount: project => { editor = project; deps.projectFingerprintRef.current = JSON.stringify(editor); effect(); effect(); },
+    drawing: source => {
+      apply.recoverCardArtwork(source, marker, { svgText: '<svg/>', layers: [{ layerId: 'outline' }] }, source.layout.strips);
+      return editor;
+    },
     fresh: project => apply.hasSavedCardPickup({ project, marker }, { fresh: true }),
     view: (project, mode = '') => {
       const entry = { ...status, projectHead: '1'.repeat(64) };
@@ -358,6 +370,27 @@ test('switching away preserves one unchanged pickup, but always keeps a separate
   assert.ok(updated.find(row => row.name === 'Chosen draft title'));
   snapshot.mount({ ...editor, name: 'Draft' });
   assert.equal(snapshot.fresh(editor), false);
+});
+
+test('an automatically reconnected drawing leaves the original browser pickup alone and follows the first real edit', async t => {
+  const snapshot = setupPickup(t);
+  assert.equal((await snapshot.run(cardPartialOrigin(snapshot.status.cardId))).ok, true);
+  const initial = storage.listProjectLibraryRecords();
+  const editor = structuredClone(initial[0].project);
+  snapshot.mount(editor);
+  assert.equal(snapshot.drawing({ ...editor, name: 'Stale' }), editor);
+  const connected = snapshot.drawing(editor);
+  assert.equal(connected.layout.svgText, '<svg/>');
+  snapshot.mount(connected);
+  assert.equal((await snapshot.saveOutgoing(connected)).ok, true);
+  assert.deepEqual(storage.listProjectLibraryRecords(), initial);
+  const draft = { ...connected, name: 'Changed drawing' };
+  snapshot.mount(draft);
+  assert.equal((await snapshot.saveOutgoing(draft, 1)).ok, true);
+  const rows = storage.listProjectLibraryRecords();
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find(row => row.name === draft.name).project.layout.svgText, '<svg/>');
+  assert.deepEqual(rows.find(row => row.id === initial[0].id), initial[0]);
 });
 
 for (const variant of ['receipt only', 'no active record', 'another revision', 'different binding', 'changed artwork', 'two records', 'edit']) {
@@ -611,6 +644,8 @@ function guestSwitch({ shared = false, failure = '', readLayout, projectHead = '
     let cleanup;
     const setup = {
       ...deps, useProject: () => ({ ...app, serializeProject: () => starter, projectLifecycle: lifecycle, readProjectLifecycle: () => lifecycle }),
+      svgImportTarget, useOptionalCloudLibrary: () => null, useMemo: fn => fn(), useLayoutEffect: fn => fn(),
+      useSyncExternalStore: (_, get) => get(), subscribeCardSwitch() {}, cardSwitchPending: () => false,
       useEffect: run => { cleanup = run(); }, keepProjectForCardControls: () => false,
       automaticPickupCurrent: () => () => true, deferPassiveLayoutRead, lifecycleLabel: () => 'New project',
       whenPickupVisible: run => whenPickupVisible(run, page), link,

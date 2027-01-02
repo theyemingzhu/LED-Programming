@@ -4,6 +4,7 @@ import { cardReportedLedCount, studioTypedLedCount } from './cardLifecycle.js';
 import { canReadWithoutControl, cardControlBinding, cardControlGeneration } from './cardController.js';
 import { cardProjectFingerprintVariants, matchesCardProjectEvidence, resolveCardProject } from './cardProjectResolver.js';
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { hasRealArtwork } from './projectCopyLabel.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
 import { readKeepOwed } from './keepOnPiece.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -57,6 +58,21 @@ function repeatedPartials(match, evidence) {
   return expected && rows.every(({ candidate, project, recordId }) =>
     recordId && Number.isSafeInteger(candidate.createdAt) && candidate.createdAt > 0 && candidate.createdAt === candidate.updatedAt
     && sameProjectLibraryRecordSnapshot(expected, partialContent(project, evidence))) ? expected : null;
+}
+
+// Newer layout backups also carry the drawing. Only the independently
+// verified card read can supply it. Never infer artwork from a matching
+// playback hash or choose between a local drawing and the card's drawing.
+function illustratedTabView(project, evidence, originals) {
+  const { layout, origin } = project;
+  if (!hasRealArtwork(project) || !Array.isArray(layout.layers) || !layout.layers.length || layout.backgroundImage
+    || (origin && (origin.kind !== 'card-partial' || origin.cardId !== evidence.cardId))) return false;
+  return originals.every(({ project: local }) => {
+    // Old pickup receipts can have an earlier revision. None of those
+    // bindings are imported or used to verify the current installation.
+    const { cardBinding, ...partial } = local;
+    return (!cardBinding || cardBinding.cardId === evidence.cardId) && partialContent(partial, evidence);
+  });
 }
 
 // Only a deliberate tab opening another project follows an installed browser
@@ -152,7 +168,7 @@ export function openVerifiedTabCopy({
         || cardBinding.projectRevision < 0)) return null;
       const count = cardReportedLedCount(evidence);
       if (count && count !== studioTypedLedCount(layout)) return null;
-      if (!partialContent(layout, evidence, true)) return null;
+      if (!partialContent(layout, evidence, true) && !illustratedTabView(layout, evidence, originals)) return null;
       note('view-unconfirmed');
       return openLayout({ ...found, project: layout }, link, valid, saved, { passiveView: true });
     }

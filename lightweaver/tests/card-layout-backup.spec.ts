@@ -1,5 +1,5 @@
-// The card keeps a small offline backup of the layout (strips and wiring, no
-// artwork) in its existing project store. Save to card writes it as a quiet
+// The card keeps the SVG and layers alongside the strips and wiring
+// in its existing project store. Save to card writes it as a quiet
 // second stage, and readCardLayoutBackup brings it back for an install with no
 // internet or sign-in. No firmware change: this is the /api/projects/* store.
 import { test, expect, type Page } from '@playwright/test';
@@ -350,6 +350,12 @@ test('a clear empty reply is shared until the backup changes', async ({ page }) 
   expect(count()).toBe(2);
 });
 
+const installedDrawing = {
+  svgText: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L6 8"/></svg>',
+  layers: [{ layerId: 'art', name: 'Diagonal', pathData: 'M0 0L6 8', svgLength: 10 }],
+  layerOrder: [{ type: 'layer', id: 'art' }],
+};
+
 async function readyManualInstall(page: Page, exact = false) {
   // Firmware 3500 starts with an empty project store even when a pattern
   // is installed. Its playback fingerprint is never the saved layout head.
@@ -366,7 +372,7 @@ async function readyManualInstall(page: Page, exact = false) {
   const project = await readyInstallProject(page, edited => {
     edited.id = MATRIX_PROJECT_ID;
     edited.name = 'Matrix piece';
-    edited.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>';
+    Object.assign(edited.layout, structuredClone(installedDrawing));
     edited.devices.standaloneController.led.type = 'WS2812B';
     edited.devices.standaloneController.led.maxMilliamps = 2000;
   });
@@ -382,20 +388,21 @@ async function readyManualInstall(page: Page, exact = false) {
   return card;
 }
 
-test('Save to card writes a layout-only backup to the card, and it reads back', async ({ page }) => {
+test('Save to card writes a layout-only backup including the SVG and reads it back', async ({ page }) => {
   const card = await readyManualInstall(page);
   await page.getByTestId('layout-send-to-card').click();
   await expect(page.getByText(/Installed revision .* on card/)).toBeVisible({ timeout: 30000 });
   await expect.poll(() => card.state.projectStore?.projectId, { timeout: 30000 }).toBe(MATRIX_PROJECT_ID);
   const stored = JSON.parse(card.state.projectStore!.text);
   expect(stored.project.backup.kind).toBe('layout-only');
-  expect(stored.project.layout.svgText).toBeNull();
+  expect(stored.project.layout).toMatchObject(installedDrawing);
   expect(stored.project.layout.strips.length).toBeGreaterThan(0);
   expect(card.state.projectStore!.text.length).toBeLessThan(768 * 1024);
 
   await expect.poll(async () => (await readBackup(page))?.projectId, { timeout: 15000 }).toBe(MATRIX_PROJECT_ID);
   const found = await readBackup(page);
   expect(found.project.backup.kind).toBe('layout-only');
+  expect(found.project.layout).toMatchObject(installedDrawing);
   expect(found.owner).toBeNull();
   expect(found.head).toBe(card.state.projectStore!.head);
 });
@@ -565,6 +572,7 @@ for (const [mode, name] of [
   const project = await readyInstallProject(page, edited => {
     edited.id = MATRIX_PROJECT_ID;
     edited.name = 'Matrix piece';
+    if (mode === 'normal' || mode === 'lost') Object.assign(edited.layout, structuredClone(installedDrawing));
     edited.devices.standaloneController.led.type = 'WS2812B';
     edited.devices.standaloneController.led.maxMilliamps = 2000;
   });
@@ -677,6 +685,9 @@ for (const [mode, name] of [
       await expect(save).toHaveAttribute('data-save-state', 'saving');
     }
     committedHead = card.state.projectStore!.head;
+    if (mode === 'normal' || mode === 'lost') {
+      expect(JSON.parse(card.state.projectStore!.text).project.layout).toMatchObject(installedDrawing);
+    }
     if (mode === 'lost') card.respondThenDrop('/api/projects/read');
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }

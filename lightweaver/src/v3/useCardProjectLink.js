@@ -8,6 +8,8 @@ import { deferPassiveLayoutRead, getCardLinkState, isCardLinkConnected, subscrib
 import { getCardWriteLeaseRegistry } from '../lib/cardWriteLease.js';
 import { whenPickupVisible } from '../lib/passiveCardPickup.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
+import { getCardController } from '../lib/cardController.js';
+import { guardSwitchedEditor } from '../lib/installedLook.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
@@ -324,15 +326,21 @@ export function useCardProjectLink() {
         // The ordinary library opener saves this copy first. Recheck the
         // selection, the editor and the downloaded document before replacing it.
         const marker = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+        const control = getCardController(cardId);
         const stillCurrent = () => {
           const live = getCardLinkState();
+          const now = getCardController(cardId);
           return versionKey && offered.current === versionKey && isProjectLifecycleMarkerCurrent(marker)
+            && now.state !== 'checking' && now.generation === control.generation
             && !cardSwitchPending() && isCardLinkConnected(live) && !wifiJoinPending(live.readiness?.wifi)
             && backupSelectionKey(live) === bootKey;
         };
         if (link?.primary?.id !== actionId || !stillCurrent()) return { ok: false, reason: 'card-project-mismatch' };
+        const checkEditor = guardSwitchedEditor(cardLink, readProjectLifecycle);
         return openCardProject({ cloudId: version.id, report, switchCheck: {
           current: stillCurrent, verify: remote => stillCurrent() && verifyLibraryVersion(version, remote, cardId),
+          // This opens a drawing only, even if its playback matches the card.
+          onReplaced: () => checkEditor({ untilEdit: true }),
         } });
       }
       case 'open-library-project':

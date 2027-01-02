@@ -169,6 +169,12 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     lookLimit: Number(status?.limits?.looks) || 32,
     lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
+    // Reading a version for this card's chip is independent of the inventory
+    // required to offer a live pattern to a whole group.
+    ...(status?.cardId === artwork.cardId && text(status?.bootId) && text(status?.firmwareVersion)
+      && { displayFirmwareVersion: text(status.firmwareVersion) }),
+    ...((status?.safeMode || status?.provisionalSetup || status?.wiringProbation?.active)
+      && { firmwareReviewBlocked: true }),
     ...(status?.cardId === artwork.cardId && livePatternCandidate(status, patterns, zones)
       && { firmwareVersion: status.firmwareVersion }),
     buildId: text(status?.buildId),

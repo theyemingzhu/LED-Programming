@@ -12,6 +12,7 @@ import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { LAYOUT_BACKUP_KIND, noteLayoutIssue, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
 import { layoutBackupSignal } from './cardProjectRepository.js';
+import { hasRealArtwork, projectCopyKind } from './projectCopyLabel.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const skipped = reason => ({ ok: false, reason });
@@ -181,6 +182,11 @@ export async function saveInstalledLayoutBackup({
         if (existing.head !== head || (previousStatus && (previousStatus.projectHead || null) !== head)) return skipped('head-conflict');
         if (existing.project?.backup?.kind !== LAYOUT_BACKUP_KIND) return skipped('full-project');
         if (existing.projectId !== project.id && !replaceProject) return skipped('different-project');
+        // A partial playback reconstruction has no drawing to save. Matching
+        // project IDs and layout heads do not prove the paths still line up.
+        if (!replaceProject && projectCopyKind(project) === 'card-partial' && hasRealArtwork(existing.project)) {
+          return skipped('svg-protected');
+        }
         if (existing.projectId === project.id) owner ||= existing.owner;
       }
     }

@@ -3,6 +3,7 @@ import { sanitizeProjectId } from './projectIdentity.js';
 import { lifecycleLabel } from './projectLifecycle.js';
 import { cardLooksUnreadable } from './cardLookReadState.js';
 import { projectCopyKind } from './projectCopyLabel.js';
+import { layoutBackupWarning } from './cardLayoutBackup.js';
 
 // A direct or bridge ping can carry the raw firmware field. The Card page
 // may still hold a different source from earlier in this very same boot.
@@ -90,11 +91,12 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
   const namesDiffer = reportedTitle && project?.name && reportedTitle !== project.name;
   // The installed fingerprint proves playback. Only a separate readback
   // verifies the editable layout saved by this window.
-  const layoutNotice = layoutIssue && installedControl && r.identityValid !== false && installationState === 'installed'
-    && relationship === 'matches' && !partial && !namesDiffer
+  const showLayoutIssue = layoutIssue && installedControl && r.identityValid !== false && installationState === 'installed'
+    && relationship === 'matches' && (!partial || layoutIssue === 'svg-protected') && !namesDiffer;
+  const layoutNotice = showLayoutIssue
     ? layoutIssue === 'full'
       ? 'Playback matches. The offline backup did not fit on the card. Keep the original project.'
-      : 'Playback matches. Keep the original project until the layout is verified.'
+      : layoutBackupWarning(layoutIssue) || 'Playback matches. Keep the original project until the layout is verified.'
     : '';
   const verifiedPlayback = current && r.identityValid !== false
     && (!r.cardId || !link.card?.id || r.cardId === link.card.id);
@@ -116,7 +118,7 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     primaryAction: installedControl ? 'Control installed project' : life.label,
     differenceCopy: untouchedStarter || !current ? '' : relationship === 'matches'
       ? namesDiffer ? 'The project names differ.'
-        : partial ? 'Playback matches. This copy lacks the original artwork.' : layoutNotice || 'Studio and the card match.'
+        : layoutNotice || (partial ? 'Playback matches. This copy lacks the original artwork.' : 'Studio and the card match.')
       : relationship === 'differs'
       ? changedDomains.includes('wiring') ? 'The light counts in Studio and on the card differ.' : 'The project in Studio differs from the one on the card.'
       : 'Studio can’t confirm that these copies match.',

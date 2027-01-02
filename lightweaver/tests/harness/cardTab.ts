@@ -1,7 +1,7 @@
 // The connected card's tab on the bottom bar opens its menu; the connection
 // window and "Looks and brightness" are one press inside it. With no card known,
 // or when the card asks for something by name, the button opens its window itself.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export async function openCardFromBar(page: Page) {
   const status = page.getByTestId('card-link-status');
@@ -23,4 +23,19 @@ export async function openCardFromBar(page: Page) {
   if (await arrow.count()) await arrow.click();
   else await status.click();
   if (hasMenu) await page.getByTestId('card-menu-controls').or(page.getByTestId('card-menu-connect')).first().click();
+}
+
+// In a two-card fixture the other card can be known only to the account.
+// Inspect its offline entry without selecting it or starting a fresh lookup.
+export async function inspectAwayCard(page: Page, cardId: string, name: string, timeout = 15_000) {
+  const more = page.getByTestId('card-tabs-more');
+  await expect(more).toHaveText('1 more', { timeout });
+  await expect(page.locator('.ct-tab[data-card="' + cardId + '"]')).toHaveCount(0);
+  await more.click();
+  const row = page.getByRole('dialog', { name: 'More cards' }).getByRole('button', { name });
+  await expect(row).toHaveAttribute('data-dot', 'off', { timeout });
+  await expect(row.locator('strong')).toHaveText(name);
+  await expect(row).toContainText('Not connected here');
+  await expect(row).not.toContainText('Update');
+  return row;
 }

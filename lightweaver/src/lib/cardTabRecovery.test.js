@@ -341,6 +341,24 @@ test('a playing pattern, shared name or uncertain readback cannot displace the s
   }
 });
 
+test('the current illustrated card backup wins over ambiguous old partials without reconstructing a drawing', async () => {
+  const trial = guest({ direct: true });
+  const { backup, records, calls, app } = trial;
+  const project = structuredClone(records[0].project);
+  project.layout.svgText = '<svg><path d="M0 0L3 4"/></svg>';
+  project.layout.layers = [{ layerId: 'leaf', name: 'Leaf', pathData: 'M0 0L3 4', svgLength: 5 }];
+  project.layout.layerOrder = [{ type: 'layer', id: 'leaf' }];
+  backup.project = layoutBackupFromProject(project);
+  records.push({ ...structuredClone(records[0]), id: 'second' });
+  const before = structuredClone(records);
+  assert.equal((await trial.open()).source, 'backup');
+  assert.equal(app.opened.layout.svgText, project.layout.svgText);
+  assert.deepEqual(app.opened.layout.layers, project.layout.layers);
+  assert.deepEqual(app.opened.layout.layerOrder, project.layout.layerOrder);
+  assert.equal(calls.includes('readCardPatternsFromCard'), false);
+  assert.deepEqual(records, before);
+});
+
 test('a normal backup, changed title only, unrelated or ambiguous local copies and explicit choices retain their original path', async () => {
   for (const change of [
     ({ backup, records }) => { backup.project = layoutBackupFromProject(records[0].project); },

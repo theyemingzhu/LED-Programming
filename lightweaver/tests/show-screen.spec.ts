@@ -560,13 +560,25 @@ test('pausing with lights active atomically pushes the displayed frame and freez
   await expect(page.getByTestId('show-destination')).toBeInViewport({ ratio: 1 });
   await expect(stop).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('show-streaming-phone.png') });
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    const destination = page.getByTestId('show-destination').locator('strong');
+  const destination = page.getByTestId('show-destination').locator('strong');
+  const fits = async () => {
     await expect(destination).toContainText('Whole piece');
     await expect.poll(() => destination.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const name = destination.getByText('Whole piece', { exact: true });
+    await expect(name).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => name.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await expect(stop).toBeInViewport({ ratio: 1 });
     await expect(stop).toBeEnabled();
+  };
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await fits();
+    if (width === 320) {
+      // Wider type can fit the destination on its own but truncate it alongside Output.
+      const wide = await page.addStyleTag({ content: '.sh-destination strong { letter-spacing: 0.1em }' });
+      await fits();
+      await wide.evaluate(el => el.remove());
+    }
   }
   await stop.click();
   await expect(page.getByText('Keep this Studio tab visible during playback')).toBeVisible();

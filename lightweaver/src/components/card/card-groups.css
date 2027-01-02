@@ -286,6 +286,33 @@ section.lw-facts.is-compact .power-readings .lw-rv {
   font-size: var(--text-body);
   overflow-wrap: anywhere;
 }
+/* Keep the two offline choices above the phone navigation on first use.
+   Fit Find beside its status when there is room, still wrapping longer
+   connection messages. Keep the full touch height of every action. */
+@media (max-width: 480px) and (height <= 760px) {
+  .card-workspace-screen .sh-guide:has(.sh-steps[data-current="card"] .sh-device) {
+    gap: var(--space-1);
+    padding: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .sh-guide .sh-steps[data-current="card"] .sh-step:has(.sh-device) {
+    padding: var(--space-1) var(--space-2);
+    column-gap: var(--space-2);
+  }
+  .sh-guide .sh-steps[data-current="card"] .sh-device > .btn { flex-basis: auto; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-worker-start[data-start-panel="overview"]:has(.sh-intro-local) {
+    gap: var(--space-1);
+    padding: var(--space-2);
+  }
+  .lw-mod-status [data-start-panel="overview"] .sh-intro-local {
+    margin: 0;
+    padding-top: var(--space-1);
+  }
+  .card-workspace-screen .lw-mod-status .lw-worker-start[data-start-panel="overview"]:has(.sh-intro-local) .lw-worker-start-path {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+}
 .lw-facts.is-compact .fact-group-title {
   display: flex;
   gap: var(--space-2);

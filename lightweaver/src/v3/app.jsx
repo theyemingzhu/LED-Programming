@@ -41,7 +41,7 @@ import { CardConnectionCenter } from '../components/card/CardConnectionCenter.js
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
 import { syncCardEditIntent } from '../lib/cardEditIntent.js';
-import { CardTabs, UPDATE_MARK } from '../components/card/CardTabs.jsx';
+import { CardTabs } from '../components/card/CardTabs.jsx';
 import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { useExpressionPreviewContext } from '../hooks/useExpressionPreviewContext.js';
@@ -130,6 +130,7 @@ import { matchingPickupRecords } from '../lib/cardPickup.js';
 import { CardActionsProvider, useCardActions } from './CardActionsProvider.jsx';
 import { DesignCard } from './DesignCard.jsx';
 import { CardPickup, saveCardBackupAfterInstall } from './CardPickup.jsx';
+import { layoutBackupWarning } from '../lib/cardLayoutBackup.js';
 import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { formatBrowserProjectSaveLabel } from '../lib/studioActionStatus.js';
 import {
@@ -901,9 +902,9 @@ function CopyVersionsButton({ getReport }) {
   );
 }
 
-// The connected card's firmware, on its own tab. It speaks up only when there is
-// something to do; the numbers are in the tab's menu, and here for a screen reader.
-function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, releaseError, onOpenFirmwareUpdate }) {
+// The live chip exposes the numbers. Keep the full verdict and recovery path
+// here, including the independent USB and pending-verification states.
+function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, releaseError, onOpenFirmwareUpdate, onReview, allowUpdate, usbVerified }) {
   const details = [
     status.label,
     installedBuildId ? `Installed revision ${installedBuildId}.` : 'No installed card revision is connected.',
@@ -912,8 +913,12 @@ function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, relea
   // An update that was started and not yet proven asks to be looked at, not started again.
   const words = status.state === 'pending' ? 'Check update' : 'Update ready';
   const common = { 'data-testid': 'footer-firmware-status', 'data-state': status.state };
-  return status.actionable
-    ? <button type="button" {...common} className="sb-card-firmware" title={words} aria-label={`${words}. ${details}`} onClick={onOpenFirmwareUpdate}>{UPDATE_MARK}<span className="sr-only">{words}</span></button>
+  const recovery = status.state === 'pending' || usbVerified;
+  return status.actionable && (recovery || allowUpdate)
+    ? <button type="button" {...common} className="sb-card-firmware" title={words} aria-label={`${words}. ${details}`}
+        onClick={recovery ? () => onOpenFirmwareUpdate() : onReview}>
+        {status.state === 'pending' ? words : <>Update<span className="sr-only"> ready</span></>}
+      </button>
     : <span {...common} className="sb-card-firmware sr-only" role="status">{status.label}</span>;
 }
 
@@ -1017,8 +1022,11 @@ function StatusBar({ link, lifecycle, project, projectLifecycle, footerSurface, 
           recoveryPending={recoveryPending}
           firmwareStatus={firmwareStatus}
           firmwareRelease={firmwareRelease}
-          firmwareBadge={(
+          onReviewFirmware={onOpenFirmwareUpdate}
+          firmwareBadge={props => (
             <FirmwareStatusControl
+              {...props}
+              usbVerified={!transportConnected && getInstallFirmwareEvidence()?.source === 'usb-runtime'}
               status={firmwareStatus}
               installedBuildId={installedBuildId}
               releaseBuildId={firmwareRelease?.buildId}
@@ -2475,6 +2483,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             sameBootSave: response.rebooting ? null : { link: cardLink, evidence: returned, current },
           }).catch(() => ({ ok: false, reason: 'failed' }));
         layoutReport?.finish(backup);
+        const warning = layoutBackupWarning(backup.reason);
+        if (warning && current() && getCardLinkState().card?.id === before.cardId) {
+          publishNotice({ key: 'card-save-error', tone: 'warning', title: warning, source: 'layout-backup' });
+        }
         if (compSave?.sentences.length) showCompSaveNotice(compSave.sentences);
       });
     } catch (error) {
@@ -4165,13 +4177,16 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         cardControlOpen={cardControlOpen}
         onOpenCardControl={openCardControl}
         firmwareStatus={footerFirmware}
-        firmwareRelease={firmwareReleaseIdentity.manifest}
+        firmwareRelease={firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null}
         firmwareReleaseError={firmwareReleaseIdentity.error}
-        onOpenFirmwareUpdate={() => {
+        onOpenFirmwareUpdate={cardId => {
+          // A review press supersedes any earlier one-click prompt. It never
+          // authorizes a transfer, even if that earlier prompt is still fresh.
+          requestCardUpdateAutostart(null);
           // Where the owner was before the update took the screen — the
           // preserving update's continue button reads this back to send them
           // home instead of always to Patterns (cardReturnDestination).
-          rememberCardReturnIntent({ hash: window.location.hash, cardId: cardLink.card?.id || cardLink.readiness?.cardId });
+          rememberCardReturnIntent({ hash: window.location.hash, cardId: cardId || cardLink.card?.id || cardLink.readiness?.cardId });
           openCardSection('install');
         }}
         offlineUpdateState={offlineUpdateState}

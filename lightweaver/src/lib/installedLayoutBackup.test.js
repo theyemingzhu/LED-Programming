@@ -5,7 +5,8 @@ import { projectAfterLayoutBackup, reduceCardLink } from './cardLink.js';
 import { matchesPickerProject } from './cardPicker.js';
 import { canControlCard, cardControlGeneration, observeCardController } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
-import { readCardLayoutBackup } from './cardLayoutBackup.js';
+import { CARD_PROJECT_MAX_BYTES, readCardLayoutBackup } from './cardLayoutBackup.js';
+import { cardCopyOrigin, cardPartialOrigin } from './projectCopyLabel.js';
 import { createDefaultProject } from './projectModel.js';
 import { normalizeCardProjectEvidence } from './cardIdentity.js';
 import { waitForCardDeploymentVerification } from './cardDeployment.js';
@@ -142,6 +143,53 @@ test('a new project on an empty no-touch card needs no additional choice', async
   assert.equal((await saveInstalledLayoutBackup(opts)).ok, true);
   assert.deepEqual(writes[0].owner, { accountId: 'artist', name: 'Artist' });
   assert.equal(writes[0].expectedHead, null);
+});
+
+test('a partial playback save cannot overwrite the SVG in the previous layout at the same head', async () => {
+  for (const origin of [cardPartialOrigin('lw-tree'), cardCopyOrigin({ cardId: 'lw-tree', partial: true })]) {
+    const { opts, previous, writes } = fixture();
+    previous.project.layout = { svgText: '<svg><path d="M0 0L5 8"/></svg>' };
+    Object.assign(opts.project, { origin, layout: { svgText: '', layers: [] } });
+    const initial = structuredClone({ incoming: opts.project, previous });
+    assert.deepEqual(await saveInstalledLayoutBackup(opts), { ok: false, reason: 'svg-protected' });
+    assert.deepEqual(writes, []);
+    assert.deepEqual({ incoming: opts.project, previous }, initial);
+  }
+});
+
+test('protection leaves explicit replacements, illustrated saves and older bare layouts independent', async () => {
+  for (const scenario of ['replace', 'new drawing', 'no prior drawing', 'full project', 'head changed']) {
+    const { opts, previous, writes } = fixture();
+    previous.project.layout = { svgText: scenario === 'no prior drawing' ? null : '<svg id="original"/>' };
+    const svgText = scenario === 'new drawing' ? '<svg id="new"/>' : '';
+    Object.assign(opts.project, { origin: cardPartialOrigin('lw-tree'), layout: { svgText } });
+    opts.replaceProject = scenario === 'replace' || scenario === 'full project';
+    if (scenario === 'full project') delete previous.project.backup;
+    if (scenario === 'head changed') previous.head = 'changed';
+    const result = await saveInstalledLayoutBackup(opts);
+    if (scenario === 'full project' || scenario === 'head changed') {
+      assert.equal(result.reason, scenario === 'full project' ? 'full-project' : 'head-conflict');
+      assert.equal(writes.length, 0);
+    } else {
+      assert.equal(result.ok, true, scenario);
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].project.layout.svgText, svgText);
+    }
+  }
+});
+
+test('the installed-layout writer reports an oversized SVG before starting a transfer', async () => {
+  const { opts, previous, status, authority } = fixture();
+  opts.project = { ...createDefaultProject(), id: opts.project.id };
+  opts.project.layout.svgText = `<svg><desc>${'x'.repeat(CARD_PROJECT_MAX_BYTES)}</desc></svg>`;
+  status.projectHead = previous.head = opts.previousStatus.projectHead = 'a'.repeat(64);
+  delete opts.write;
+  const paths = [];
+  authority.request = async path => { paths.push(path); return status; };
+  const result = await saveInstalledLayoutBackup(opts);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'too-big');
+  assert.deepEqual(paths, ['/api/status']);
 });
 
 test('a competing project, changed head, full project, disconnect or missing permission leaves the copy intact', async () => {

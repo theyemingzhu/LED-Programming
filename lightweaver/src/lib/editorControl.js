@@ -102,6 +102,19 @@ function recentGesture(cardId, projectId, screen) {
     && performance.now() - gesture.time < 1800 && getCardLinkState().readiness?.bootId === gesture.boot;
 }
 
+// Connecting an SVG to the card's existing strips edits the drawing only.
+// Retire only that gesture. If another Layout input arrived while reading,
+// the late placement must neither borrow nor dismiss the new press.
+export function layoutArtworkInput() {
+  const press = gesture;
+  return () => {
+    if (gesture?.screen !== 'layout') return true;
+    if (gesture !== press || press.claim || press.rename) return false;
+    gesture = null;
+    return true;
+  };
+}
+
 export function hasEditorInput(cardId, projectId, screen) {
   return !gesture?.rename && recentGesture(cardId, projectId, screen);
 }

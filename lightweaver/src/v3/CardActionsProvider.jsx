@@ -199,7 +199,8 @@ export function CardActionsProvider({ deps, children }) {
         stillCurrent: () => sessionCurrent() && switchCheck.current() && isCardLinkConnected(getCardLinkState()),
         verifyTarget: switchCheck.verifyTarget,
       }) : undefined;
-    const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify, openInstalledCopy });
+    const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify,
+      onReplaced: switchCheck?.onReplaced, openInstalledCopy });
     if (result?.replacementCommitted) return result;
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
     if (result.source === 'browser' || result.source === 'backup') return result;

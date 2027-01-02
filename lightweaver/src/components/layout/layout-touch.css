@@ -19,7 +19,7 @@
 }
 .la .la-workspace-toolbar--compact .la-create-tools {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-wrap: nowrap;
   gap: var(--hair);
 }
@@ -38,7 +38,14 @@
   padding: 0;
 }
 .la .la-workspace-toolbar--compact .la-preview-tools { gap: var(--space-1); }
-.la .la-workspace-toolbar--compact .la-toolbar-end { margin-inline-start: 0; }
+.la .la-workspace-toolbar--compact .la-toolbar-end { flex: 0 1 auto; flex-wrap: nowrap; margin-inline-start: 0; }
+.la .la-workspace-toolbar--compact .lw-piece { flex: 0 1 auto; }
+.la .la-workspace-toolbar--compact .lw-piece-words {
+  white-space: normal;
+  line-height: var(--text-control);
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+}
 .la .la-workspace-toolbar--compact .la-preview-tools .tb-btn.icon > svg { display: block; }
 
 @media (max-width: 600px) {
@@ -47,26 +54,20 @@
     padding-inline: var(--space-2);
   }
 }
-@media (max-width: 379px) {
+@media (max-width: 410px) {
   .la .toolbar.la-workspace-toolbar--compact { gap: 0; padding-inline: 0; }
-  .la .la-workspace-toolbar--compact .la-create-tools .tb-btn { padding-inline: 0; }
   .la .la-workspace-toolbar--compact .la-preview-trigger { padding-inline: var(--space-1); }
 }
-
-/* A tablet held upright: Play and Light stay in the row instead of behind Preview. */
-@media (min-width: 601px) and (max-width: 740px) and (pointer: coarse) {
-  .la .la-workspace-toolbar--compact .la-preview-trigger,
-  .la .la-workspace-toolbar--compact .la-preview-backdrop { display: none; }
-  .la .la-workspace-toolbar--compact .la-preview-tools {
-    display: flex;
-    position: static;
-    flex-wrap: nowrap;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-  }
-  .la .la-workspace-toolbar--compact .la-preview-tools .tb-btn > svg { display: block; }
+/* Make room for both words before taking space from any finger target. */
+.la .la-workspace-toolbar--compact .la-create-tools > .la-import-svg {
+  flex: 0 1 auto;
+  line-height: var(--text-control);
+  white-space: normal;
+  padding-inline: var(--space-1);
+}
+@media (max-width: 359px) {
+  .la .la-workspace-toolbar--compact .la-create-tools > .la-import-svg { padding-inline: calc(2 * var(--hair)); }
+  .la .la-workspace-toolbar--compact .la-import-svg svg { display: none; }
 }
 
 /* Upright, the Timeline runs under the panel too, so it is wide enough to be a
@@ -77,6 +78,7 @@
 
 /* ---- a tablet on its side: the tool strip is as wide as its buttons ---- */
 @media (min-width: 901px) and (pointer: coarse) {
+  .la .body:has(.la-artwork-action) { --lw-cb-h: calc(var(--lw-tap) + var(--space-2)); }
   .la, .la-rail-tools { --strip-btn: calc(var(--space-1) * 9.5); }
   .la .la-tool-strip--strip { width: calc(var(--strip-btn) + var(--space-1)); overflow: hidden auto; scrollbar-width: none; }
   .la.la--strip .body { margin-inline-start: calc(var(--strip-btn) + var(--space-1)); }

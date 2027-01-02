@@ -1,24 +1,28 @@
-// The card's small OFFLINE BACKUP of a project: strip positions and wiring only.
+// The card's offline copy of an editable layout.
 //
-// The cloud library is the source of truth for projects and artwork. The card
-// keeps just enough to reopen the layout at an install with no internet or
-// sign-in: the strips, wiring, patch board, sections, looks and controller
-// settings, with no artwork, no SVG and no image assets. It rides the card's
-// EXISTING editable project store (/api/projects/*, 768 KB per project), so it
-// needs no firmware change. Nothing here ever throws; a backup that cannot be
-// written is a quiet "not saved", never a failed save.
+// Keep the original SVG together with its measured paths, layer order and
+// wiring so the layout can reopen offline. The existing 'layout-only' marker
+// also identifies older copies made without artwork. If the complete envelope
+// is too large, report that separately from the already verified playback.
 
 import { cardNeedsTouch } from './cardNeedsTouch.js';
 import { retryWhileTransient } from './cardTransientFailure.js';
 import { withoutEmbeddedCustomPatterns } from './embeddedCustomPatterns.js';
 import { createCardProjectRepository } from './cardProjectRepository.js';
 import { saveProjectToCardFromGesture } from './cardProjectSave.js';
-import { canonicalProjectJson, createProjectEnvelope, validateProjectEnvelope } from './projectRepository.js';
+import { assertProjectPackage, canonicalProjectJson, createProjectEnvelope, validateProjectEnvelope } from './projectRepository.js';
 
 export const LAYOUT_BACKUP_KIND = 'layout-only';
 /** The firmware's per-project limit (LW_PROJECT_MAX_BYTES). */
 export const CARD_PROJECT_MAX_BYTES = 768 * 1024;
 export const LAYOUT_BACKUP_TOO_BIG_SENTENCE = 'Saved. The offline backup did not fit on the card.';
+
+export function layoutBackupWarning(reason) {
+  if (reason === 'too-big' || reason === 'full') return LAYOUT_BACKUP_TOO_BIG_SENTENCE;
+  if (reason === 'svg-protected') return 'Playback saved. The card kept its previous layout to protect the SVG.';
+  if (reason === 'svg-mismatch') return 'Playback saved. Studio could not copy the SVG layout safely. Keep your original project.';
+  return '';
+}
 
 function stripEmbeddedBlobs(value) {
   if (typeof value === 'string') return /^data:/i.test(value) ? '' : value;
@@ -35,15 +39,51 @@ function normalizeOwner(owner) {
   return { accountId, name: String(owner?.name || '').trim() };
 }
 
-/** A copy of the project with the artwork taken out and a `backup` marker added. Pure. */
+/** Copy the editable layout, excluding unrelated assets and custom pattern source. */
 export function layoutBackupFromProject(project, { owner = null, at = Date.now() } = {}) {
-  // Embedded custom pattern source stays out: the card's copy has a hard size budget.
   const copy = stripEmbeddedBlobs(structuredClone(withoutEmbeddedCustomPatterns(project || {})));
-  copy.layout = { ...(copy.layout || {}), svgText: null, layers: [], layerOrder: [] };
   // A recording is performance data, not layout.
   if (copy.live && typeof copy.live === 'object') copy.live = { ...copy.live, recording: false };
   copy.backup = { kind: LAYOUT_BACKUP_KIND, owner: normalizeOwner(owner), at: Number(at) || Date.now() };
   return copy;
+}
+
+// A matching readback only proves that the card stored what we sent. Check
+// the drawing against the current edit before asking for upload permission.
+// Compare in place so we don't encode the SVG and every pixel a second time.
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, index) => sameValue(item, b[index]));
+  }
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+const drawingFields = [
+  'svgText', 'viewBox', 'pxPerMm', 'density', 'layers', 'layerOrder', 'layerGroups', 'hidden', 'woodStack',
+  'symmetry', 'mirrorSets', 'sectionFamilies', 'groupings',
+  'stripCountOverrides', 'stripDensities', 'editCounts', 'strips', 'patchBoard',
+];
+
+function preservesDrawing(project, prepared) {
+  const matches = layout => layout && drawingFields.every(key => sameValue(layout[key], prepared[key]))
+    && sameValue(layout.wiring && { migrationWarnings: [], ...layout.wiring }, prepared.wiring);
+  if (matches(project.layout)) return true;
+  // Only normalize the original for older IDs and defaults. Even a change
+  // shared by both migrations must keep the SVG and each twin's source.
+  const raw = project.layout || project;
+  if ((raw.svgText ?? null) !== (prepared.svgText ?? null)) return false;
+  if (raw.strips?.length) {
+    if (raw.strips.length !== prepared.strips.length) return false;
+    const renamed = new Map(raw.strips.map((strip, i) => [strip.id, prepared.strips[i].id]));
+    if (raw.strips.some((strip, i) => strip.twinOf
+      && (!prepared.strips[i].twinOf || prepared.strips[i].twinOf !== renamed.get(strip.twinOf)))) return false;
+  }
+  return matches(assertProjectPackage(project).layout);
 }
 
 function failureReasonOf(result) {
@@ -84,8 +124,8 @@ export async function writeCardLayoutBackup({
       const status = await authority.request('/api/status');
       head = String(status?.projectHead || '') || null;
     }
-    const stripped = layoutBackupFromProject(project, { owner, at: now() });
-    const envelope = createProjectEnvelope(stripped, {
+    const backup = layoutBackupFromProject(project, { owner, at: now() });
+    const envelope = createProjectEnvelope(backup, {
       parentHash: head || null,
       localRevision: 1,
       modifiedAt: now(),
@@ -93,6 +133,10 @@ export async function writeCardLayoutBackup({
     });
     bytes = new TextEncoder().encode(canonicalProjectJson(envelope)).byteLength;
     if (bytes > CARD_PROJECT_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
+    if (!preservesDrawing(project, envelope.project.layout)) {
+      const reason = (project.layout || project).svgText ? (head ? 'svg-protected' : 'svg-mismatch') : 'failed';
+      return { ok: false, reason, bytes };
+    }
     const result = await saveSource({
       authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true, layoutCheck,
     });
@@ -100,8 +144,11 @@ export async function writeCardLayoutBackup({
       // The repository returns this envelope only after verifying the
       // commit and reading the exact uploaded content back from the card.
       const copy = result.envelope;
-      const verified = copy?.projectId === envelope.projectId && copy?.contentHash === envelope.contentHash;
-      return { ok: true, bytes, ...(verified ? { verifiedHead: copy.contentHash } : {}) };
+      if (!Array.isArray(copy?.project?.layout?.strips) || copy.project.id !== envelope.project.id
+        || copy.projectId !== envelope.projectId || copy.contentHash !== envelope.contentHash) {
+        return { ok: false, reason: 'failed', bytes };
+      }
+      return { ok: true, bytes, verifiedHead: copy.contentHash };
     }
     noteLayoutIssue(layoutCheck, result?.error, signal);
     return { ok: false, reason: failureReasonOf(result), bytes };
