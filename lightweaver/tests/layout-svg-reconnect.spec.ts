@@ -7,6 +7,7 @@ import { useOwnerLayout } from './harness/ownerLayout';
 import { projectSkeletonFromCardStatus } from '../src/lib/discoveryCommit.js';
 import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
+import { createProjectPreviewStrip } from '../src/lib/previewVisuals.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { migrateProject } from '../src/lib/projectModel.js';
 
@@ -219,6 +220,13 @@ test('one pattern edit automatically keeps the recovered SVG with the verified c
     expect(project.layout[field], field).toEqual(recovered[field]);
   }
   expect(project.layout.strips.map((s: any) => s.pixels)).toEqual(recovered.strips.map((s: any) => s.pixels));
+  // Saving both outlines is insufficient if the parallel strip loses its source or plays backwards.
+  expect(project.layout.strips[2]).toMatchObject({ id: 'strip-3', twinOf: 'strip-1' });
+  const preview = createProjectPreviewStrip(project.layout);
+  expect(preview.pts).toHaveLength(44);
+  expect(preview.twins.map(({ of }) => preview.order[of])).toEqual(
+    Array.from({ length: 27 }, (_, i) => 'strip-1:' + i),
+  );
   const groups = project.layout.groupings;
   expect(groups.groupings.find((g: any) => g.id === groups.activeId).whole.look.swatchId).toBe('ocean');
   const sends = card.requests.filter(r => r.method === 'POST' && ['/api/config', '/api/projects/commit'].includes(r.path));
