@@ -8,7 +8,9 @@ import { canonicalLibraryBackupFileName, isLibraryBackup } from '../lib/libraryB
 import { isFullBackup, noteFullBackup, readFullBackup, restoreFullBackup } from '../lib/fullBackup.js';
 import { downloadJsonFile, downloadTextFile } from '../lib/downloadFile.js';
 import { canonicalProjectFileName } from '../lib/projectFiles.js';
-import { createProjectId, migrateProject } from '../lib/projectModel.js';
+import { createProjectId, migrateProject, PROJECT_VERSION } from '../lib/projectModel.js';
+import { DEFAULT_PLAYLIST_DWELL_SECONDS, derivePlaylistLookIds } from '../lib/cardPlaylist.js';
+import { normalizeWiring } from '../lib/wiringModel.js';
 import { makePortableProject } from '../lib/projectTransfer.js';
 import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend.js';
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
@@ -249,6 +251,42 @@ function canonicalJson(value) {
     return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+// The same project id can describe reconstructions from different cards.
+// A partial cannot resume an upload to a different source or a full drawing.
+function compatibleRecoverySource(local, remote) {
+  if (projectCopyKind(local) !== 'card-partial') return true;
+  const source = local.origin;
+  return projectCopyKind(remote) === 'card-partial' && source.kind === remote.origin.kind
+    && Boolean(source.cardId) && source.cardId === remote.origin.cardId
+    && source.sourceProjectId === remote.origin.sourceProjectId;
+}
+
+// Opening an older v3 drawing fills in empty layout collections, wiring
+// defaults and a playlist's missing dwell and derived dial cycle. Reproduce
+// only those additions on the original online document. Migrating both sides
+// could silently drop fields, hide a local edit or change the stored digest.
+function matchesOpenedDefaults(remote, recoveryJson) {
+  const wiring = remote?.layout?.wiring;
+  if (remote?.version !== PROJECT_VERSION || !wiring || typeof wiring !== 'object' || Array.isArray(wiring)) return false;
+  const layout = { projectWarnings: [], sectionFamilies: [], stripDensities: {}, stripCountOverrides: {}, ...remote.layout };
+  const { controllerAnchor, migrationWarnings } = normalizeWiring();
+  layout.wiring = { controllerAnchor, migrationWarnings, ...wiring };
+  const opened = { ...remote, layout };
+  const controller = remote.devices?.standaloneController;
+  const encoder = controller?.controls?.encoder;
+  if (Array.isArray(controller?.playlist) && controller.playlist.length
+    && controller.playlist.every(item => item?.type === 'pattern' && typeof item.id === 'string' && item.id)) {
+    const playlist = controller.playlist.map(item => ({ dwellSeconds: DEFAULT_PLAYLIST_DWELL_SECONDS, ...item }));
+    const controls = controller.controls;
+    const next = { ...controller, playlist };
+    if (Array.isArray(encoder?.patternCycleIds) && !encoder.patternCycleIds.length) {
+      next.controls = { ...controls, encoder: { ...encoder, patternCycleIds: derivePlaylistLookIds(playlist) } };
+    }
+    opened.devices = { ...remote.devices, standaloneController: next };
+  }
+  return canonicalJson(opened) === recoveryJson;
 }
 
 // Not a security hash: a 53-bit fingerprint that says whether two documents
@@ -1409,7 +1447,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
             writeActiveRemoteAssociation(null);
             return superseded();
           }
-          const matchesRecoveryCopy = canonicalJson(remote.document) === canonicalJson(documentRef.current);
+          const recoveryJson = canonicalJson(documentRef.current);
+          const matchesRecoveryCopy = canonicalJson(remote.document) === recoveryJson;
           const unchangedSinceSync = !matchesRecoveryCopy
             && rememberedAssociation.syncedDigests.includes(documentDigest(documentRef.current));
           // Identical documents cannot conflict, whatever revision this
@@ -1426,18 +1465,28 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
             if (!adopted?.ok) return superseded();
             if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
           } else if (!tabOnly && !rememberedAssociation.signedOut && canUseWorkspaceAssets(authenticated)
-            && !remembered.archived && !remote.archived && !remote.draftOfProjectId
+            // The missing-media notice sits outside the document digest.
+            // A recovered copy may even have lost the recording reference.
+            && !remembered.archived && !remote.archived && !remote.draftOfProjectId && !remote.missingRecordingNotice
             && rememberedAssociation.principal === principal && projectId
             && rememberedAssociation.projectId === projectId && remote.document?.id === projectId
-            && (projectCopyKind(documentRef.current) !== 'card-partial' || projectCopyKind(remote.document) === 'card-partial')
+            && compatibleRecoverySource(documentRef.current, remote.document)
             && rememberedAssociation.revision === remote.revision && rememberedAssociation.syncedRevision === remote.revision
             && rememberedAssociation.syncedDigests.at(-1) === documentDigest(remote.document)) {
-            // Pagehide saved the edit before the debounced online save. Keep
-            // the recovered work dirty and let the ordinary revision-checked
-            // save run. Never mark the local document as already uploaded.
             setCurrentConflict(null);
-            setActiveRemote(remote, null, undefined, { keepStored: true });
-            setSyncStatus('pending');
+            if (marker.revision === 0 && !lifecycleRef.current.restored
+              && matchesOpenedDefaults(remote.document, recoveryJson)) {
+              // A clean reload of this exact acknowledged head has no edit to
+              // upload. Keep its original association and raw server digest.
+              setActiveRemote(remote, marker, undefined, { keepStored: true });
+              markProjectPersisted('cloud', marker);
+              setSyncStatus('saved');
+            } else {
+              // Pagehide saved an edit before the debounced online save.
+              // Resume the ordinary revision-checked save with the work dirty.
+              setActiveRemote(remote, null, undefined, { keepStored: true });
+              setSyncStatus('pending');
+            }
           } else {
             const nextConflict = {
               remoteId: remote.id,
