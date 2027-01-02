@@ -24,7 +24,7 @@ import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { createTilePieceSelector, createTileYield } from '../lib/carvedTile.js';
-import { PatternCategories, SectionPatternName } from './PatternControls.jsx';
+import { compactBankContext, PatternCategories, SectionPatternName } from './PatternControls.jsx';
 import { PieceCaption, PreviewMeta, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
@@ -4635,6 +4635,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       failure: previewFailure?.code || (uncheckedHere ? previewChecks[selectedTarget.id]?.failure : ''),
     });
     // A whole-project save includes the other sections, too.
+    const foldContext = compactBankContext({
+      connected, held: preview.held, label: preview.label, all: selectedTarget?.kind === 'all',
+      origin: bankOriginId, invalid: handoffInvalid,
+    }) && showPieceCaption && !previewDiffers;
     const holdPreviewSave = preview.held || unchecked.length > 0;
     const pendingTile = useRef(null);
     React.useLayoutEffect(() => {
@@ -5073,7 +5077,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 {layersMode && !paneTab
                   ? <PatternsTarget compName={compNameOpen} layerName={targetName} layerColour={targetLayerColour} spine={compSpine}/>
                   : null}
-                <strong className={`pm-artwork-name${layersMode ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
+                <strong className={`pm-artwork-name${layersMode || !hasNamedProject ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
                 {/* The room tab already says where you are; the h1 stays for screen
                     readers and is named with the room's own word (GLOSSARY.md). */}
                 <h1 tabIndex={-1} className="sr-only">Patterns</h1>
@@ -5216,7 +5220,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
             <nav className="pm-jump" aria-label="Jump to part of Patterns">
               {[['Artwork', '.pm-preview-pane'], ['Sections', '.pm-section-register'], ['Library', '.pm-browse'], ['Tune', '.pm-instrument']].map(([label, selector]) => (
-                <button key={label} type="button" onClick={() => workspaceScrollRef.current?.querySelector(selector)?.scrollIntoView({ block: 'start' })}>{label}</button>
+                <button key={label} type="button" onClick={event => {
+                  const part = workspaceScrollRef.current?.querySelector(selector);
+                  if (!part) return;
+                  part.scrollIntoView({ block: 'start' });
+                  if (!event.detail) part.querySelector('button:enabled, input:enabled, select:enabled')?.focus({ preventScroll: true });
+                }}>{label}</button>
               ))}
             </nav>
             <div className="pm-grid">
@@ -5402,7 +5411,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                      <p className="pm-section-help" data-testid="sides-hint">{sidesHintCopy({ symmetry: layoutSymmetry, sidesMirrored: sidesMirrored !== false })}</p>
                    </>}
                    <span className="sr-only" id="pattern-section-order-help">Drag to reorder, or use the Up and Down keys. Display order only.</span>
-                   <div className="pm-section-list" data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
+                   <div className="pm-section-list" data-shared-pair={sectionGroups.length === 2 && sectionGroups.every(group => group.kind === 'single')
+                     && displayedSectionRows[0]?.id === ALL_SECTIONS_TARGET_ID && Boolean(displayedSectionRows[0].patternId) || undefined} data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
                      {(() => {
                      const allRow = displayedSectionRows.find(row => row.id === ALL_SECTIONS_TARGET_ID);
                      const renderSectionEntry = (row, index, group = null) => {
@@ -5444,7 +5454,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                          aria-pressed={selected}
                          onClick={() => chooseSectionLook(target)}
                        >
-                         <span className="pm-section-identity"><strong title={rowLabel}>{labelPrefix && <span className="sr-only">{labelPrefix}</span>}{shortLabel}</strong><small data-testid={sidesMeta ? `section-meta-${row.id}` : undefined}>{sidesMeta || (row.id === ALL_SECTIONS_TARGET_ID ? `${row.pixelCount} LEDs` : `${row.routeLabel || 'Output not mapped'} · ${row.pixelCount} LEDs`)}</small></span>
+                         <span className="pm-section-identity"><strong title={rowLabel}>{labelPrefix && <span className="sr-only">{labelPrefix}</span>}{shortLabel}</strong><small data-testid={sidesMeta ? `section-meta-${row.id}` : undefined}>{sidesMeta || (row.id === ALL_SECTIONS_TARGET_ID ? `${row.pixelCount} LEDs` : <>{row.routeLabel || 'Output not mapped'} · <span className="pm-led-count">{row.pixelCount} LEDs</span></>)}</small></span>
                          <span className="pm-section-look">
                            {paletteFill && <span className="pm-section-palette" data-pattern-id={row.patternId} style={{ background: paletteFill }} title={`${row.lookLabel} palette`} aria-hidden="true" />}
                            <SectionPatternName row={row} all={allRow} />
@@ -5612,7 +5622,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     </div>
                   </div> : <div className="pm-pattern-bank" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'patterns')} aria-labelledby={stackLibraryTabId('lighting-library', 'patterns')}>
                   <div className="pm-bank-bar">
-                  <div className="pm-bank-context"><p className="pm-bank-scope" data-testid="pattern-bank-scope">
+                  <div className={foldContext ? 'sr-only' : 'pm-bank-context'}><p className="pm-bank-scope" data-testid="pattern-bank-scope">
                     <strong>{handoffInvalid ? 'Choose a current section' : `Editing: ${selectedTarget?.kind === 'section'
                       ? `${targetLabel(selectedTarget)}${sectionGpioLabels.get(selectedTarget.id) ? ` · ${sectionGpioLabels.get(selectedTarget.id)}` : ''}`
                       : 'All sections'}`}</strong>

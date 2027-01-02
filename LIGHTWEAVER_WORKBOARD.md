@@ -7,6 +7,15 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Sprint · Studio interaction review · 1 Jan 2027
+
+Done locally from b2bb7656. Impeccable review reached 40/40 for the reviewed
+Live show, Patterns, Projects and setup states. Visual evidence in Studio-29/
+Studio-polish.html. Checkpoint passed 7,927 unit checks. Final build and 34
+isolated browser checks passed. Guarded Show tests covered audio recovery,
+strip routing and Stop visibility on 320/390 px phones with simulated output.
+No real device, account, public deployment or hardware verification.
+
 ## Sprint · Studio next actions · 1 Jan 2027
 
 Done locally on codex/studio-edit-20 from 2c719dd6. Twenty approved changes

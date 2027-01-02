@@ -47,6 +47,33 @@ test('Category buttons expose selection and keep the last filter reachable', () 
   const html = renderToStaticMarkup(createElement(PatternCategories, { selected: 'shape', categories: [
     { id: 'all', label: 'All' }, { id: 'shape', label: 'Shape' },
   ] }));
+  assert.match(html, /Clear the Shape category filter/);
   assert.match(html, /aria-pressed="false">All/);
   assert.match(html, /aria-pressed="true">Shape/);
+});
+
+test('Category arrows and Home/End move focus without changing the active filter', () => {
+  const { focusCategory } = load('./PatternControls.jsx');
+  const focused = [];
+  const buttons = [0, 1, 2].map(i => ({ focus() { focused.push(i); } }));
+  const press = (key, index, modifiers) => focusCategory({
+    key, target: buttons[index], currentTarget: { children: buttons }, preventDefault() {}, ...modifiers,
+  });
+  press('ArrowRight', 0);
+  press('ArrowLeft', 1);
+  press('End', 0);
+  press('Home', 2);
+  press('ArrowLeft', 0, { altKey: true });
+  press('Enter', 1);
+  assert.deepEqual(focused, [1, 0, 2, 0]);
+});
+
+test('Only a quiet local preview with the default target can fold its duplicate context', () => {
+  const { compactBankContext } = load('./PatternControls.jsx');
+  const local = { label: 'Previewing in Studio', all: true };
+  assert.equal(compactBankContext(local), true);
+  for (const change of [{ connected: true }, { held: true }, { all: false }, { invalid: true },
+    { origin: 'outer' }, { label: 'Sending to Lightweaver' }, { label: 'Preview sent to card' }]) {
+    assert.equal(compactBankContext({ ...local, ...change }), false);
+  }
 });

@@ -214,9 +214,58 @@ const LIGHTS_LET_GO_TEXT = {
   recover: 'Live sound stopped: the card was recovering its lights.',
 };
 
-function Chip({ on, onClick, children, title }) {
+// Prepare the new track while it is still disconnected from the analyser.
+// Until this succeeds, leave the running song, mic or demo untouched.
+export function prepareShowDemo(ensureAudio, id) {
+  let track;
+  try {
+    const audio = ensureAudio();
+    track = createDemoTrack(audio.ctx, id);
+    track.start();
+    return { audio, track };
+  } catch {
+    try { track?.dispose(); } catch { /* context closing */ }
+    return null;
+  }
+}
+
+export function AudioRecovery({ issue, onRetry, onDismiss }) {
+  const retryRef = useRef(null);
+  useEffect(() => {
+    const retry = retryRef.current;
+    // A request can settle with Show hidden behind a different tab.
+    if (!retry?.getClientRects().length || document.hidden) return;
+    retry.focus({ preventScroll: true });
+    retry.parentElement.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [issue]);
+  const mic = issue.type === 'mic';
+  let message;
+  const demo = issue.type === 'demo';
+  if (demo) {
+    message = 'Unable to start this built-in track. Retry or choose a different track under Built-in.';
+  } else if (!mic) {
+    message = issue.name === 'NotAllowedError'
+      ? 'Playback was blocked. Choose another file or use Resume song to try again.'
+      : 'Studio could not play this song. Try an MP3 or WAV file.';
+  } else if (issue.name === 'NotAllowedError') {
+    message = "Couldn't use the microphone: permission denied. Allow microphone access in site settings or choose Built-in.";
+  } else if (issue.name === 'NotFoundError') {
+    message = 'No microphone found. Connect a microphone or choose Built-in.';
+  } else {
+    message = 'Microphone unavailable. Check your input device or choose Built-in.';
+  }
   return (
-    <button type="button" title={title} aria-pressed={on} style={chipStyle(on)} onClick={onClick}>{children}</button>
+    <div className="sh-audio-recovery" data-testid="show-audio-recovery">
+      <p role="alert">{message}</p>
+      <button ref={retryRef} className="btn" type="button" onClick={onRetry}>{mic ? 'Retry mic' : demo ? 'Retry track' : 'Choose another file'}</button>
+      <button className="btn" type="button" onClick={onDismiss}>Dismiss</button>
+    </div>
+  );
+}
+
+function Chip({ on, onClick, children, title, buttonRef }) {
+  return (
+    <button type="button" ref={buttonRef} title={title} aria-pressed={on} style={chipStyle(on)} onClick={onClick}>{children}</button>
   );
 }
 
@@ -365,6 +414,10 @@ function ShowScreen({
   const [onLights, setOnLights] = useState(false); // frames are reaching the card
   const [lightsClaimed, setLightsClaimed] = useState(false); // this screen holds the lights, delivered or not
   const [lightsBusy, setLightsBusy] = useState(false);
+  const [audioIssue, setAudioIssue] = useState(null);
+  const demoButtonRef = useRef(null);
+  const micButtonRef = useRef(null);
+  const fileButtonRef = useRef(null);
   const [notice, setNotice] = useState(null); // { kind: 'err'|'info', text, action? }
   const [levels, setLevels] = useState({ bass: 0, mid: 0, high: 0, energy: 0 });
   const [knobs, setKnobs] = useState(KNOB_DEFAULTS);
@@ -739,9 +792,9 @@ function ShowScreen({
   // ── audio plumbing (mirrors the simulator's Web Audio pipeline) ──────────
   const ensureAudio = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio.ctx) {
+    if (!audio.ctx || !audio.analyser) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      audio.ctx = new Ctx();
+      audio.ctx ??= new Ctx();
       audio.analyser = audio.ctx.createAnalyser();
       audio.analyser.fftSize = 2048;
       // Feature extraction owns the musical envelope, so the browser analyser
@@ -796,6 +849,7 @@ function ShowScreen({
     setSongPaused(false);
     engineRef.current.setListening(false);
     setShowTracks(false);
+    setAudioIssue(null);
     setSource('quiet');
   }, [stopDemo, stopMicTracks]);
 
@@ -810,8 +864,8 @@ function ShowScreen({
     // the user-gesture activation and the context stays suspended forever.
     const requestGeneration = sourceRequestGenerationRef.current + 1;
     sourceRequestGenerationRef.current = requestGeneration;
-    const audio = ensureAudio();
     try {
+      const audio = ensureAudio();
       const mic = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
@@ -830,32 +884,36 @@ function ShowScreen({
       engineRef.current.setListening(true);
       setShowTracks(false);
       setSource('mic');
-      setNotice(null);
+      setAudioIssue(null);
     } catch (error) {
       if (sourceRequestGenerationRef.current !== requestGeneration) return;
-      setNotice({ kind: 'err', text: `Couldn't use the microphone: ${error?.message || error}` });
+      const denied = /permission denied/i.test(error?.message);
+      setAudioIssue({ type: 'mic', name: denied ? 'NotAllowedError' : error?.name });
     }
   }, [connectSource, ensureAudio, onOpenSecureStudioTool, stopDemo, stopMicTracks]);
 
   // Built-in music: no microphone, no file to find. Synthesised in the browser
   // (src/lib/demoTracks.js) and looping until something else takes the source.
-  const startDemoTrack = useCallback((id) => {
+  const startDemoTrack = useCallback((id, trigger) => {
     const requestGeneration = sourceRequestGenerationRef.current + 1;
     sourceRequestGenerationRef.current = requestGeneration;
-    const audio = ensureAudio();
+    const prepared = prepareShowDemo(ensureAudio, id);
+    if (!prepared) {
+      setAudioIssue({ type: 'demo', id, trigger });
+      return;
+    }
+    const { audio, track } = prepared;
     try { playerRef.current?.pause(); } catch { /* noop */ }
     stopMicTracks();
     stopDemo();
-    let track;
+    audio.demo = track;
     try {
-      track = createDemoTrack(audio.ctx, id);
-    } catch (error) {
-      setNotice({ kind: 'err', text: `Couldn't start the demo track: ${error?.message || error}` });
+      connectSource(track.node, true);
+    } catch {
+      goQuiet();
+      setAudioIssue({ type: 'demo', id, trigger });
       return;
     }
-    audio.demo = track;
-    connectSource(track.node, true);
-    track.start();
     pausedRef.current = false;
     resetTimingRef.current = true;
     setSongPaused(false);
@@ -863,8 +921,8 @@ function ShowScreen({
     setDemoId(id);
     setShowTracks(true);
     setSource('demo');
-    setNotice(null);
-  }, [connectSource, ensureAudio, stopDemo, stopMicTracks]);
+    setAudioIssue(null);
+  }, [connectSource, ensureAudio, goQuiet, stopDemo, stopMicTracks]);
 
   const pickFile = useCallback(() => fileInputRef.current?.click(), []);
 
@@ -874,7 +932,13 @@ function ShowScreen({
     if (!file) return;
     const requestGeneration = sourceRequestGenerationRef.current + 1;
     sourceRequestGenerationRef.current = requestGeneration;
-    const audio = ensureAudio();
+    let audio;
+    try {
+      audio = ensureAudio();
+    } catch (error) {
+      setAudioIssue({ type: 'file', name: error?.name });
+      return;
+    }
     const player = playerRef.current;
     stopMicTracks();
     stopDemo();
@@ -900,12 +964,12 @@ function ShowScreen({
     setFileName(file.name);
     setShowTracks(false);
     setSource('file');
-    setNotice(null);
+    setAudioIssue(null);
     Promise.resolve(playResult).catch((error) => {
       if (sourceRequestGenerationRef.current !== requestGeneration) return;
       pausedRef.current = true;
       setSongPaused(true);
-      setNotice({ kind: 'err', text: `Couldn't play the song: ${error?.message || error}` });
+      setAudioIssue({ type: 'file', name: error?.name });
     });
   }, [connectSource, ensureAudio, stopDemo, stopMicTracks]);
 
@@ -932,14 +996,14 @@ function ShowScreen({
           pausedRef.current = false;
           resetTimingRef.current = true;
           setSongPaused(false);
-          setNotice(null);
+          setAudioIssue(null);
         }
       }).catch((error) => {
         if (sourceRequestGenerationRef.current !== requestGeneration || source !== 'file') return;
         try { player?.pause(); } catch { /* noop */ }
         pausedRef.current = true;
         setSongPaused(true);
-        setNotice({ kind: 'err', text: `Couldn't resume the song: ${error?.message || error}` });
+        setAudioIssue({ type: 'file', name: error?.name });
       });
       return;
     }
@@ -1135,8 +1199,9 @@ function ShowScreen({
 
   const soundStatus = songPaused ? `Paused · ${hearing}`
     : listening ? `Hearing ${hearing} · ${engineMode === 'voices' ? `${voiceCards.length} voices` : modeInfo.name.toLowerCase()}`
-      : 'Quiet · dim glow, no audio input';
-  const destination = benchStripChoices.find(strip => strip.id === benchStripId)?.name || 'Whole design';
+      : 'Quiet · no audio input';
+  const outputStrip = benchStripChoices.find(strip => strip.id === benchStripId);
+  const destination = outputStrip?.name || 'Whole piece';
 
 
   return (
@@ -1147,10 +1212,9 @@ function ShowScreen({
         <div className="transport">
           <div className="show-transport-source">
             <div className="sh-source-name">
-              <span>Live sound</span>
-              {!onLights && <span className="sh-preview-label">Studio preview</span>}
+              {onLights ? 'Live sound' : <span className="sh-preview-label">Studio preview</span>}
             </div>
-            <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>
+            <span className="sh-sound-status" role="status" title={soundStatus}>
               {soundStatus}
             </span>
           </div>
@@ -1159,7 +1223,7 @@ function ShowScreen({
               type="button"
               className="sh-try-demo"
               data-testid="show-try-demo"
-              onClick={source === 'demo' ? goQuiet : () => startDemoTrack(DEMO_TRACKS[0].id)}
+              onClick={source === 'demo' ? goQuiet : event => startDemoTrack(DEMO_TRACKS[0].id, event.currentTarget)}
             >
               {source === 'demo' ? 'Stop music' : 'Try built-in music'}
             </button>
@@ -1170,6 +1234,8 @@ function ShowScreen({
               {onLights ? 'Streaming from Studio · keep this tab visible' : 'Keep this Studio tab visible during playback'}
             </span>
           )}
+        </div>
+        <div className="transport sh-output-row">
           <RoomSlot name="primary" active={active}>
             <div className="sh-destination" id="show-destination" data-testid="show-destination">
               <strong title={destination}><span className="sh-output-label">Output</span> {destination}</strong>
@@ -1224,15 +1290,15 @@ function ShowScreen({
                 aria-pressed={activeTemplateKind === 'connected'}
                 disabled={!connectedUsable}
                 onClick={() => setRequestedTemplate('connected')}
-                title={connectedUsable ? 'Preview and stream your project layout' : 'No visible pixels in the project layout'}
+                title={connectedUsable ? 'Preview and stream your piece layout' : 'No visible pixels in the piece layout'}
                 style={{ ...chipStyle(activeTemplateKind === 'connected'), opacity: connectedUsable ? 1 : 0.45, cursor: connectedUsable ? 'pointer' : 'not-allowed' }}
               >
-                Project layout
+                Piece layout
               </button>
             </div>
             {!connectedUsable && (
               <div style={{ maxWidth: 460, fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-faint)', textAlign: 'center' }}>
-                Project layout has no visible pixels, so Show is using the Mandala template.
+                Piece layout has no visible pixels, so Show is using the Mandala template.
               </div>
             )}
             <div
@@ -1279,23 +1345,23 @@ function ShowScreen({
               pinned right under the sticky transport bar, and a second row up
               there pushed them underneath it on a short window.
             */}
-            {benchStripChoices.length > 1 && (
+            {(benchStripChoices.length > 1 || outputStrip) && (
               <div
                 role="group"
                 aria-label="What plays on the card"
                 data-testid="show-bench-strip"
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}
               >
-                <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>On the card:</span>
+                <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>Output</span>
                 <button
                   type="button"
                   data-testid="show-bench-whole"
                   aria-pressed={benchStripId === ''}
                   onClick={() => setBenchStripId('')}
-                  title="Send the whole design to the card."
+                  title="Send the whole piece to the card."
                   style={chipStyle(benchStripId === '')}
                 >
-                  Whole design
+                  Whole piece
                 </button>
                 {benchStripChoices.map(choice => (
                   <button
@@ -1310,6 +1376,11 @@ function ShowScreen({
                     {choice.name} · {choice.length}
                   </button>
                 ))}
+                {outputStrip && (
+                  <p className="sh-strip-note" data-testid="show-strip-note" role="status">
+                    When playing, only {outputStrip.name} goes to the card, starting at LED 1. Preview shows the whole piece.
+                  </p>
+                )}
               </div>
             )}
             {notice && (
@@ -1327,7 +1398,7 @@ function ShowScreen({
                 gap: 10,
               }}>
                 {notice.kind === 'pending' && <span className="lw-notice-spinner" aria-hidden="true" />}
-                <span style={{ flex: 1 }} data-testid="show-notice">{notice.text}</span>
+                <span style={{ flex: 1 }} role={notice.kind === 'err' ? 'alert' : 'status'} data-testid="show-notice">{notice.text}</span>
                 {notice.action === 'flash' && (
                   <button type="button" className="btn primary" onClick={() => go?.('flash')}>Open Flash</button>
                 )}
@@ -1343,12 +1414,39 @@ function ShowScreen({
               <section className="sh-mod" data-testid="show-section-sound">
               <div className="sec-h"><span className="t">Sound</span><span className="m">{songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}</span><span className="line" /></div>
               <div className="sh-source-options" role="group" aria-label="Sound source">
-                <Chip on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
-                <Chip on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
-                <button type="button" data-testid="show-source-demo" aria-expanded={showTracks}
-                  style={chipStyle(source === 'demo')} onClick={() => setShowTracks(open => !open)}>Built-in</button>
+                <Chip buttonRef={micButtonRef} on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
+                <Chip buttonRef={fileButtonRef} on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
+                <button type="button" ref={demoButtonRef} data-testid="show-source-demo" aria-expanded={showTracks}
+                  style={chipStyle(source === 'demo')} onClick={() => setShowTracks(open => !open)}>
+                  Built-in<svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12">
+                    <path d={showTracks ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                </button>
                 <Chip on={source === 'quiet'} onClick={goQuiet} title="Stop listening: the piece settles to a dim glow">Quiet</Chip>
               </div>
+              {audioIssue && (
+                <AudioRecovery
+                  issue={audioIssue}
+                  onRetry={() => {
+                    if (audioIssue.type === 'demo') {
+                      demoButtonRef.current?.focus({ preventScroll: true });
+                      startDemoTrack(audioIssue.id, audioIssue.trigger);
+                    } else if (audioIssue.type === 'mic') {
+                      micButtonRef.current?.focus();
+                      startMic();
+                    } else {
+                      fileButtonRef.current?.focus();
+                      pickFile();
+                    }
+                  }}
+                  onDismiss={() => {
+                    const fallback = { mic: micButtonRef, file: fileButtonRef, demo: demoButtonRef }[audioIssue.type];
+                    const trigger = audioIssue.trigger;
+                    (trigger?.getClientRects().length ? trigger : fallback.current)?.focus();
+                    setAudioIssue(null);
+                  }}
+                />
+              )}
               {showTracks && (
                 <div className="sh-track-options" data-testid="show-demo-tracks" role="group" aria-label="Built-in music">
                   {DEMO_TRACKS.map(track => {
@@ -1359,7 +1457,7 @@ function ShowScreen({
                         type="button"
                         data-testid={`show-demo-${track.id}`}
                         aria-pressed={on}
-                        onClick={() => startDemoTrack(track.id)}
+                        onClick={event => startDemoTrack(track.id, event.currentTarget)}
                         style={chipStyle(on)}
                       >
                         {track.name}
@@ -1388,6 +1486,11 @@ function ShowScreen({
                 </div>
                 <Slider k="Sensitivity" v={`${sensitivity.toFixed(1)}×`} value={sensitivity} min={0.3} max={3} step={0.05} onChange={changeSensitivity} />
               </div>
+              <details className="sh-sound-help">
+                <summary>How sound works</summary>
+                <p>Choose Built-in to try a track without a mic. Raise Sensitivity if the meters barely move.</p>
+                <p>Quiet stops the audio. To end live output, choose Stop playing on the lights.</p>
+              </details>
               </section>
 
               {/*

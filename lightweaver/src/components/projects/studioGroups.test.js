@@ -39,7 +39,7 @@ test('The working copy, saved list and card task have independent headings and e
   const home = readFileSync(new URL('../home/HomeScreen.jsx', import.meta.url), 'utf8');
   assert.ok(home.includes('Open in Studio</h3>'));
   assert.ok(home.includes('Saved projects</h3>'));
-  assert.match(home, /className="btn primary"[^>]*.*>Save project<\/button>/);
+  assert.match(home, /className="btn primary" aria-haspopup="dialog"[^>]*.*>Save project<\/button>/);
   assert.ok(home.includes('className="btn btn-ghost" onClick={() => void onSaveCopyToComputer()}'));
   assert.ok(home.includes("showCard={page !== 'cards'}"));
   assert.ok(home.includes("page === 'device' || page === 'recent') && recovery"));
@@ -95,4 +95,18 @@ test('Open project and destination share a label and value layout without transp
   const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
   assert.ok(!settings.includes('local card write'));
   assert.match(settings, /<dt>Open copy<\/dt><dd>\{projectCopySource\}<\/dd>\s*<dt>Destination<\/dt>/);
+});
+
+test('Cards separates local connection from account search and project destinations from file copies', () => {
+  const cards = readFileSync(new URL('../home/HomeCardsPage.jsx', import.meta.url), 'utf8');
+  assert.ok(cards.includes('without signing in'));
+  const home = readFileSync(new URL('../home/HomeScreen.jsx', import.meta.url), 'utf8');
+  assert.ok(home.includes('aria-haspopup="dialog"'));
+  assert.ok(home.includes('This browser or online'));
+});
+
+test('The card address field describes how to recover from a failed name lookup', () => {
+  const settings = readFileSync(new URL('../../v3/lw-settings.jsx', import.meta.url), 'utf8');
+  assert.ok(settings.includes('aria-describedby="card-address-help"'));
+  assert.match(settings, /id="card-address-help"[^>]*>[^<]*IP address/);
 });

@@ -3,14 +3,34 @@
   font-size: var(--text-control);
   color: var(--text-hi);
 }
-.sh .sh-preview-label {
-  margin-inline-start: var(--space-2);
-  padding-inline-start: var(--space-2);
-  border-inline-start: 1px solid var(--border);
+.sh .sh-sound-status {
   color: var(--text-mid);
   font-size: var(--text-small);
-  font-weight: 500;
   white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.sh .sh-audio-recovery,
+.sh .sh-sound-help {
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+  margin-top: var(--space-3);
+}
+.sh .sh-audio-recovery {
+  border-inline-start: 2px solid var(--danger);
+  padding-inline-start: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sh .sh-audio-recovery p { flex-basis: 100%; margin: 0; color: var(--text-hi); }
+.sh .sh-sound-help summary { color: var(--text-hi); cursor: pointer; }
+.sh .sh-sound-help p { margin: var(--space-2) 0 0; }
+.sh .sh-insp-body :is(button, summary, input):focus-visible,
+.sh .sh-try-demo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .sh .sh-preview-layout {
   display: flex;
@@ -75,16 +95,47 @@
   margin-top: var(--space-3);
   padding-top: var(--space-3);
 }
+/* On desktop the room header owns these controls through RoomSlot.
+   Phones keep the same controls above the scrolling preview and inspector. */
+.sh .transport.sh-output-row { display: contents; }
 @media (max-width: 640px) {
+  .sh { scroll-padding-block-start: calc(var(--lw-tap) + var(--space-6) + 1em); }
+  .sh .transport.sh-output-row:not(:empty) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex: none;
+    flex-wrap: nowrap;
+    background: var(--bg-panel);
+    padding-block: var(--space-2);
+  }
+  /* Only the idle shell shortcut duplicates Show. Keep restoring cards,
+     connection progress, the add menu and firmware status available. */
+  .app:has(.room-pane:not([hidden]) .sh-output-row .btn[data-needs-card], .room-slot-primary .sh-destination + .btn[data-needs-card]) .status-bar .ct-tab[data-dot="off"]:has(> .ct-main[title="Connect a card"]) {
+    display: none;
+  }
   .sh .sh-preview-layout > span { flex-basis: 100%; text-align: center; }
   .sh .transport .show-transport-source { flex: 1 1 calc(100% - 145px); }
   .sh .transport .tp-spring { display: none; }
+  /* A resized room can keep the output controls in the header. Share the
+     same two-line destination and wrap only the action on narrow devices. */
+  .room-slot-primary:has(.sh-destination) {
+    flex: 1 1 auto;
+    padding-block-end: var(--space-2);
+  }
+  .room-slot-primary .sh-destination,
   .sh .transport .sh-destination {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    white-space: normal;
     order: 2;
     text-align: left;
     flex: 1 1 calc(45% - var(--space-3));
     max-width: none;
   }
+  .room-slot-primary .sh-destination + .btn,
   .sh .transport .sh-destination + .btn { order: 3; max-width: 55%; white-space: normal; height: auto; min-height: var(--lw-tap); }
   .sh .transport .show-stream-execution { order: 4; }
 }
@@ -128,4 +179,18 @@
   .sh .sh-source-options button,
   .sh .sh-track-options button,
   .sh .sh-engine-switch button { min-height: var(--lw-tap); }
+}
+
+.sh .sh-source-options svg {
+  margin-inline-start: var(--space-2);
+  vertical-align: middle;
+}
+.sh .sh-strip-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  text-align: center;
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
 }

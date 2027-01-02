@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recommendPowerRange } from '../../lib/powerRecommendation.js';
-import { projectCopyTarget, cardToolBackLabel, powerReadings, pinSelectionState } from './cardPresentation.js';
+import { discoveryConnectionHelp, projectCopyTarget, cardToolBackLabel, powerReadings, pinSelectionState } from './cardPresentation.js';
 
 test('project copy emphasizes only the current card and boot', () => {
   const link = { card: { id: 'Neon' }, validatedBootId: 'now' };
@@ -25,6 +25,13 @@ test('power estimates keep LED draw separate from supply sizes and wait for a co
   assert.deepEqual(powerReadings(null), { draw: 'Needs LED count', supply: '' });
   const range = recommendPowerRange({ ledCount: 41, milliampsPerPixel: 50 });
   assert.deepEqual(powerReadings(range), { draw: 'Most looks draw about 0.61 A, all white 2.05 A.', supply: '1 A to 3 A supply' });
+});
+
+test('offline strip checks offer a local route that this browser can use', () => {
+  assert.match(discoveryConnectionHelp(true), /USB data cable/);
+  assert.match(discoveryConnectionHelp(true), /same Wi-Fi/);
+  assert.match(discoveryConnectionHelp(false), /same Wi-Fi/);
+  assert.match(discoveryConnectionHelp(false), /computer/);
 });
 
 test('pin selection waits for a target, then shows the checking state until pins are known', () => {

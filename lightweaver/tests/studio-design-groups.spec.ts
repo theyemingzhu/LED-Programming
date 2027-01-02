@@ -196,7 +196,7 @@ test('Wiring distinguishes channel order from correction and the supply from the
 
 test('Live names the geometry without implying the card is connected', async ({page}) => {
   await page.goto('/#screen=show');
-  await expect(page.getByTestId('show-template-connected')).toHaveText('Project layout');
+  await expect(page.getByTestId('show-template-connected')).toHaveText('Piece layout');
   await expect(page.getByTestId('show-destination')).toContainText('No card connected');
 });
 
@@ -290,4 +290,133 @@ test('Offline cards explain disconnection just once', async ({ page }) => {
   await expect(page.getByTestId('home-connected-card')).toContainText('No card connected');
   await expect(page.locator('.home-open-now-actions .btn.primary')).toHaveText('Save project');
   await expect(page.getByText(/^No card connected\.?$/)).toHaveCount(1);
+});
+
+test('Phone category keys explore without applying a new filter', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#screen=pattern');
+  const filters = page.getByRole('group', { name: 'Pattern categories' });
+  const all = filters.getByRole('button', { name: 'All', exact: true });
+  const last = filters.getByRole('button', { name: 'Shape', exact: true });
+  await all.press('End');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 0.95 });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await last.press('Home');
+  await expect(all).toBeFocused();
+  await all.press('ArrowRight');
+  await expect(filters.locator('.chip').nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(filters.locator('.chip').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('End');
+  await expect(last).toBeFocused();
+  await expect(all).toBeInViewport({ ratio: 0.95 });
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => filters.locator('.chips').evaluate(el => el.scrollLeft)).toBe(0);
+  await fits(page);
+});
+
+test('Live sound help is keyboard accessible and keeps the output idle', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#screen=show');
+  const help = page.getByText('How sound works', { exact: true });
+  await help.press('Enter');
+  await expect(page.locator('.sh-sound-help')).toContainText('Stop playing on the lights');
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await help.press('Enter');
+  await expect(page.locator('.sh-sound-help p').first()).toBeHidden();
+  await fits(page);
+});
+
+test('Connection help stays beside the decision and explains local access', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#screen=card&home=cards');
+  await expect(page.getByTestId('home-connected-card')).toContainText('without signing in');
+  await fits(page);
+  await page.goto('/#screen=card&section=settings');
+  await expect(page.locator('#card-address-help')).toContainText('IP address');
+  await fits(page);
+  await page.goto('/#screen=discovery');
+  await expect(page.getByTestId('discovery-connection-help')).toBeVisible();
+  await expect(page.getByTestId('discovery-connect')).toBeInViewport();
+  await fits(page);
+});
+
+test('An unavailable audio engine leaves Studio quiet and offers a keyboard retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    class UnavailableAudio {
+      constructor() { throw new Error('Simulated audio device unavailable'); }
+    }
+    Object.defineProperty(window, 'AudioContext', { value: UnavailableAudio });
+  });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#screen=show');
+  const demo = page.getByTestId('show-try-demo');
+  await demo.press('Enter');
+  const recovery = page.getByTestId('show-audio-recovery');
+  await expect(recovery.getByRole('alert')).toBeInViewport({ ratio: 0.95 });
+  await expect(recovery.getByRole('button', { name: 'Retry track' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(demo).toHaveText('Try built-in music');
+  await expect(page.getByTestId('show-output-action')).toHaveText('Connect a card');
+  await recovery.getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(recovery).toBeHidden();
+  await expect(demo).toBeFocused();
+  await fits(page);
+});
+
+test('A matching pair shares a row on a phone without losing either target', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#screen=pattern');
+  const pair = page.locator('[data-shared-pair] .pm-section-group');
+  await expect(pair).toHaveCount(2);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [a, b] = await pair.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    expect(b.x).toBeGreaterThanOrEqual(a.right - 1);
+    await fits(page);
+  }
+});
+
+test('The local pattern preview draws colored pixels before a card is connected', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#screen=pattern');
+  const canvas = page.getByTestId('pattern-piece-preview').locator('canvas');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.evaluate(source => {
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 96;
+    const context = sample.getContext('2d')!;
+    context.drawImage(source as HTMLCanvasElement, 0, 0, 96, 96);
+    const data = context.getImageData(0, 0, 96, 96).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const channels = [data[i], data[i + 1], data[i + 2]];
+      if (Math.max(...channels) - Math.min(...channels) > 30 && data[i + 3] > 0) count++;
+    }
+    return count;
+  })).toBeGreaterThan(10);
+  await page.screenshot({ path: info.outputPath('preview-phone.jpg') });
+});
+
+test('Mobile Show keeps one connection action and its destination in view while tuning', async ({ page }) => {
+  await page.goto('/#screen=show');
+  const action = page.getByTestId('show-output-action');
+  const target = page.getByTestId('show-destination');
+  const help = page.getByText('How sound works', { exact: true });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(action).toHaveText('Connect a card');
+    await help.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expect.soft(target).toBeInViewport({ ratio: 0.95 });
+    await expect.soft(action).toBeInViewport({ ratio: 0.95 });
+    await expect.soft(page.getByText('Connect a card', { exact: true }).filter({ visible: true })).toHaveCount(1);
+    await help.click();
+    await expect(page.locator('.sh-sound-help p').first()).toBeVisible();
+    await expect(action).toBeInViewport();
+    await help.click();
+    await fits(page);
+  }
 });

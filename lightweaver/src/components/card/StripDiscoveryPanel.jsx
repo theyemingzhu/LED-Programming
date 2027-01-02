@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './strip-discovery.css';
-import { pinSelectionState } from './cardPresentation.js';
+import { discoveryConnectionHelp, pinSelectionState } from './cardPresentation.js';
+import { currentPlatformCapabilities } from '../../lib/platformCapabilities.js';
 import {
   BENCH_DEFAULT_PORT_PIXELS,
   BENCH_MAX_MILLIAMPS,
@@ -2126,6 +2127,7 @@ export function StripDiscoveryPanel({
     ? cardLink?.readiness?.outputs?.map(output => output.pin) : []);
   const eligiblePins = sweepPins.filter(pin => !shownConfiguredPins.has(pin)).sort((a, b) => pinPriority(b) - pinPriority(a));
   const selection = pinSelectionState(testTarget, portsKnown);
+  const offerConnection = !testTarget && selectedPort === null && findMode === 'pick' && Boolean(onConnect);
   const choosingSparePin = selection.showPins && shownConfiguredPins.size > 0 && selectedPort === null && findMode === 'pick';
   const fullPinoutButton = <button type="button" className="btn btn-ghost" ref={pinoutButtonRef}
     onClick={() => showPinout(true)}>Full pinout</button>;
@@ -2295,10 +2297,15 @@ export function StripDiscoveryPanel({
                 </>
               )}
               {notices}
+              {offerConnection && (
+                <p id="discovery-connection-help" data-testid="discovery-connection-help">
+                  {discoveryConnectionHelp(currentPlatformCapabilities().canWebSerialInstall)}
+                </p>
+              )}
               {!choosingSparePin && (
                 <div className="strip-discovery-actions">
-                  {!testTarget && selectedPort === null && findMode === 'pick' && onConnect && (
-                    <button type="button" className="btn primary" data-testid="discovery-connect" onClick={onConnect}>
+                  {offerConnection && (
+                    <button type="button" className="btn primary" data-testid="discovery-connect" aria-describedby="discovery-connection-help" onClick={onConnect}>
                       Connect a card
                     </button>
                   )}

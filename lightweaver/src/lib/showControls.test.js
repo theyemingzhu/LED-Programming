@@ -40,3 +40,51 @@ test('Sound starts quiet with built-in tracks collapsed and one shared mode sele
   assert.ok(html.includes('aria-label="Input level"') && html.includes('aria-label="Sensitivity"'));
   assert.equal(html.split('data-testid="show-engine-modes"').length, 2);
 });
+
+test('Show labels the local preview once and keeps sound help keyboard accessible', () => {
+  const html = show(false);
+  assert.ok(html.includes('Studio preview') && !html.includes('>Live sound<'));
+  assert.match(html, /<details[^>]*><summary>How sound works<\/summary>/);
+  assert.match(html, /role="status"[^>]*>Quiet/);
+});
+
+test('A blocked mic and an unreadable song offer specific recovery by the source controls', () => {
+  const panel = (type, name) => renderToStaticMarkup(createElement(mod.exports.AudioRecovery, {
+    issue: { type, name },
+  }));
+  const mic = panel('mic', 'NotAllowedError');
+  assert.match(mic, /role="alert".*permission denied.*site settings/);
+  assert.match(mic, />Retry mic</);
+  assert.match(panel('mic', 'NotFoundError'), /No microphone found/);
+  assert.match(panel('file', 'NotSupportedError'), /MP3.*Choose another file/);
+});
+
+test('Audio failure actions match the available recovery controls', () => {
+  const panel = type => renderToStaticMarkup(createElement(mod.exports.AudioRecovery, {
+    issue: { type, name: 'NotAllowedError' },
+  }));
+  assert.match(panel('file'), /Choose another file.*>Choose another file</);
+  assert.match(panel('demo'), /built-in track.*>Retry track</);
+});
+
+test('Failed built-in music setup leaves the active source alone', () => {
+  const prepare = mod.exports.prepareShowDemo;
+  assert.equal(prepare(() => { throw new Error('No AudioContext'); }, 'ember'), null);
+  const active = { ctx: {}, demo: { dispose: () => assert.fail('stopped current audio') } };
+  assert.equal(prepare(() => active, 'unknown-track'), null);
+});
+
+test('Show consistently names the piece and marks the built-in source as a disclosure', () => {
+  const html = show(false);
+  assert.match(html, /data-testid="show-template-connected"[^>]*>Piece layout</);
+  assert.match(html, /data-testid="show-destination".*Whole piece/);
+  assert.match(html, /data-testid="show-source-demo"[^>]*>Built-in<svg aria-hidden="true"/);
+  assert.ok(!html.includes('show-strip-note'));
+});
+
+test('Mobile Show keeps one output action in a separate row while sound controls scroll', () => {
+  const html = show(false);
+  assert.match(html, /class="transport sh-output-row".*show-destination.*show-output-action/);
+  assert.ok(html.indexOf('show-try-demo') < html.indexOf('sh-output-row'));
+  assert.equal(html.split('data-testid="show-output-action"').length, 2);
+});

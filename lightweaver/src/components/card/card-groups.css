@@ -63,6 +63,12 @@
 
 .set .set-card-destination { margin-bottom: var(--space-4); }
 .set .set-card-destination .set-v > div { min-width: 0; }
+.set .set-card-destination #card-address-help {
+  margin: var(--space-2) 0 0;
+  color: var(--text-mid);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
 .set .set-card-destination .copy-destination {
   display: flex;
   flex-wrap: wrap;

@@ -577,7 +577,14 @@ export function HomeScreen({
             </span>
           </div>
           <div className="home-open-now-actions">
-            {onSave && <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>}
+            {onSave && <>
+              <button type="button" className="btn primary" aria-haspopup="dialog"
+                aria-describedby={page === 'cards' ? 'project-save-options' : undefined}
+                onClick={() => void onSave()}>Save project</button>
+              {page === 'cards' && <span id="project-save-options">
+                {library.session.role === 'customer' && !library.activeRemoteProject ? 'This browser' : 'This browser or online'}
+              </span>}
+            </>}
           </div>
           <section className="home-file" aria-labelledby="projects-file-heading">
             <h3 id="projects-file-heading" className={page === 'files' ? 'home-file-title' : 'sr-only'}>Project file</h3>

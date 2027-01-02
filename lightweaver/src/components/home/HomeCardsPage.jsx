@@ -56,7 +56,12 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
               <CardIdentity {...current} piece={signedIn && current.id ? known.find(card => card.id === current.id)?.piece : null} />
               <span className="home-current-status">{cardLinkStatusText(link)}</span>
             </>
-          ) : <p>No card connected.</p>}
+          ) : (
+            <div className="home-card-empty">
+              <p>No card connected.</p>
+              {!signedIn && <span>Use Card Home to connect without signing in.</span>}
+            </div>
+          )}
           <div className="home-card-actions">
             <button type="button" className={current ? 'btn primary' : 'btn'} onClick={() => onOpenCardHome?.()}>Open Card Home</button>
             <button type="button" className="btn btn-ghost" onClick={() => onFindCards?.()}>
@@ -69,7 +74,7 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
       <div className="home-section" data-testid="home-known-cards">
         <h3>Saved cards</h3>
         {!signedIn && <p className="home-page-note">Cards linked to your account appear here.</p>}
-        {signedIn && !known.length && <p className="home-page-note">No cards are on your pieces yet.</p>}
+        {signedIn && !known.length && <p className="home-page-note">Find a card on this Wi-Fi to link it to a piece.</p>}
         {signedIn && known.length > 0 && (
           <ul className="home-card-list">
             {known.map(card => (
