@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultProject } from './projectModel.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
-import { CARD_PROJECT_MAX_BYTES, layoutBackupFromProject, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
+import { CARD_PROJECT_MAX_BYTES, layoutBackupFromProject, layoutBackupWarning, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
 import { canonicalProjectJson, createProjectEnvelope } from './projectRepository.js';
 
 function artworkProject() {
@@ -131,18 +131,106 @@ test('an oversized SVG fails the whole layout backup before any upload, even whe
   assert.equal(result.verifiedHead, undefined);
 });
 
-test('only the matching readback supplies a new layout head for a later card switch', async () => {
-  for (const mode of ['verified', 'missing', 'different', 'failed']) {
+test('a damaged prepared layout cannot be sent even if the card would confirm that exact copy', async t => {
+  const clone = globalThis.structuredClone;
+  let damage, both;
+  // Inject loss into the independent backup just before normalization and
+  // hashing. The resulting envelope is internally valid, unlike a bad read.
+  t.mock.method(globalThis, 'structuredClone', value => {
+    const copy = clone(value);
+    if (copy?.backup?.kind === 'layout-only' || (both && copy?.layout)) damage(copy.layout);
+    return copy;
+  });
+  const project = artworkProject();
+  const [first, second] = project.layout.strips;
+  project.layout.strips.push({ ...clone(first), id: 'strip-3', twinOf: first.id, x: 10 });
+  project.layout.symmetry = { fold: 2, sides: [{ stripIds: [first.id] }, { stripIds: [second.id] }] };
+  project.layout.sectionFamilies = [{ id: 'pair', stripIds: [first.id, second.id] }];
+  project.layout.groupings = { groupings: [{ id: 'g1', layers: [{ id: 'l1', children: [{ stripId: first.id }] }] }] };
+  const effects = [], missed = [];
+  for (const [name, change] of Object.entries({
+    artwork: l => Object.assign(l, { svgText: null, layers: [], layerOrder: [] }),
+    'first copy': l => { l.svgText = null; },
+    text: l => { l.svgText += ' '; },
+    path: l => { l.layers[0].subPaths[0].pathData = 'M1 1L2 2'; },
+    order: l => l.layerOrder.reverse(),
+    scale: l => { l.pxPerMm = 2.5; },
+    viewBox: l => { l.viewBox = '0 0 500 500'; },
+    strip: l => l.strips.pop(),
+    offset: l => { l.strips[2].x++; },
+    pixel: l => { l.strips[0].pixels[0].y++; },
+    twin: l => { delete l.strips[2].twinOf; },
+    symmetry: l => { delete l.symmetry; },
+    families: l => { delete l.sectionFamilies; },
+    groups: l => { delete l.groupings; },
+    'both lose SVG': l => { l.svgText = null; },
+    'both lose twin': l => { delete l.strips[2].twinOf; },
+    direction: l => { l.wiring.runs[0].physicalDirection = 'source-reverse'; },
+    pin: l => { l.wiring.outputs[0].pin = 17; },
+    'no SVG': l => l.wiring.outputs[0].runIds.reverse(),
+  })) {
+    const input = name === 'no SVG' ? createDefaultProject() : project;
+    both = name.startsWith('both');
+    let injected = false;
+    damage = layout => { injected = true; change(layout); };
+    const result = await writeCardLayoutBackup({
+      project: input, card: { ownerNoTouch: 1 }, expectedHead: name === 'first copy' ? null : 'a'.repeat(64),
+      authority: { request: () => effects.push('request'), issueOwnerCapability: () => effects.push('permission') },
+      saveSource: async ({ envelope }) => { effects.push(name); return { ok: true, envelope }; },
+    });
+    assert.equal(injected, true, name);
+    const reason = name === 'no SVG' ? 'failed' : name === 'first copy' ? 'svg-mismatch' : 'svg-protected';
+    if (name === 'first copy') {
+      assert.match(layoutBackupWarning(result.reason), /Playback saved.*SVG/);
+      assert.doesNotMatch(layoutBackupWarning(result.reason), /previous|kept/);
+    }
+    if (result.ok !== false || result.reason !== reason || result.verifiedHead) missed.push(name);
+  }
+  assert.deepEqual(effects, []);
+  assert.deepEqual(missed, []);
+});
+
+test('comparison follows the current edit, supports legacy defaults and ignores unrelated embedded assets', async () => {
+  const replacement = artworkProject();
+  replacement.layout.svgText = '<svg><image href="data:image/png;base64,BBBB"/></svg>';
+  const partial = createDefaultProject();
+  partial.origin = { kind: 'card-partial' };
+  const legacy = { version: 2, id: partial.id, strips: [
+    { id: 'old-line', pixels: [{ x: 1, y: 2 }] }, { id: 'twin', twinOf: 'old-line', pixels: [{ x: 3, y: 4 }] },
+  ] };
+  const mirrors = artworkProject();
+  mirrors.layout.mirrorSets = [{ id: 'mirror-1', members: mirrors.layout.strips.map(strip => strip.id) }];
+  for (const project of [replacement, partial, legacy, mirrors]) {
+    let layout;
+    const result = await writeCardLayoutBackup({
+      authority: fakeAuthority(), project, card: { ownerNoTouch: 1 }, expectedHead: null,
+      saveSource: async ({ envelope }) => { layout = envelope.project.layout; return { ok: true, envelope }; },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(layout.svgText, project.layout?.svgText ?? null);
+    if (project === replacement) assert.equal(layout.logo, '');
+    if (project === legacy) assert.equal(layout.strips[1].twinOf, 'strip-1');
+    if (project === mirrors) assert.equal(layout.symmetry.fold, 2);
+  }
+});
+
+test('only a matching readback confirms success and supplies a new layout head for a later card switch', async () => {
+  for (const mode of ['verified', 'missing', 'metadata only', 'no layout', 'different', 'other project', 'failed']) {
     let sent;
     const result = await writeCardLayoutBackup({
       authority: fakeAuthority(), project: artworkProject(), card: { capabilities: { ownerNoTouch: 1 } },
       expectedHead: 'previous', saveSource: async ({ envelope }) => {
         sent = envelope;
-        const copy = mode === 'different' ? { ...envelope, contentHash: 'a'.repeat(64) } : envelope;
+        const copy = { ...envelope };
+        if (mode === 'metadata only') delete copy.project;
+        if (mode === 'no layout') copy.project = { ...envelope.project, layout: null };
+        if (mode === 'different') copy.contentHash = 'a'.repeat(64);
+        if (mode === 'other project') copy.projectId = 'other';
         return { ok: mode !== 'failed', envelope: mode === 'missing' ? undefined : copy };
       },
     });
     assert.equal(result.verifiedHead, mode === 'verified' ? sent.contentHash : undefined, mode);
+    assert.equal(result.ok, mode === 'verified', mode);
   }
 });
 

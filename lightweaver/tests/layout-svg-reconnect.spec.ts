@@ -1,110 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createCardSimulator } from './harness/cardSimulator';
-import { REMEMBER_CARD } from './harness/cardHomeSetup';
-import { MATRIX_CARD_ID, MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
-import { LibraryFixture, portable } from './harness/libraryFixture';
-import { useOwnerLayout } from './harness/ownerLayout';
-import { projectSkeletonFromCardStatus } from '../src/lib/discoveryCommit.js';
-import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
-import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
-import { createProjectPreviewStrip } from '../src/lib/previewVisuals.js';
-import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
-import { migrateProject } from '../src/lib/projectModel.js';
+import { expect, test } from '@playwright/test';
+import { MATRIX_CARD_ID } from './harness/cardStates';
+import {
+  drawing, paths, expectNoCardChange as noCardChange,
+  openPartialArtwork as openPartial, readBrowserProject as read,
+} from './harness/partialArtwork';
 
-const paths = ['M 50 150 L 240 40', 'M 50 220 L 290 340', 'M 590 150 L 400 40'];
-const drawing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><g id="Canopy">${paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
 const file = (svg: string) => ({ name: 'Branch.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
-const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
-
-async function openPartial(page: Page, options: {
-  hold?: boolean, screen?: 'layout' | 'pattern' | 'card', placed?: 'exact' | 'moved', quietSave?: boolean,
-} = {}) {
-  await useOwnerLayout(page);
-  const spec = cardState('installed-match');
-  const partial = portable('Matrix piece', MATRIX_PROJECT_ID);
-  const skeleton = projectSkeletonFromCardStatus({
-    cardId: MATRIX_CARD_ID, projectId: partial.id, outputReady: true, knownGoodProject: true,
-    outputs: [{ id: 'out1', pin: 16, pixels: 44, segments: [
-      { id: 'run-strip-1', count: 27, direction: 'forward' },
-      { id: 'run-strip-2', count: 17, direction: 'reverse' },
-    ] }],
-  });
-  const { strips, patchBoard, wiring } = skeleton;
-  partial.origin = skeleton.origin;
-  partial.cardBinding = { cardId: MATRIX_CARD_ID, projectRevision: spec.projectRevision, at: 100 };
-  Object.assign(partial.layout, { starterPending: false, strips, wiring, patchBoard, svgText: '', layers: [],
-    stripCountOverrides: {}, stripDensities: {}, sectionFamilies: [] });
-  const source = structuredClone(partial);
-  source.cardBinding = { ...partial.cardBinding, projectRevision: spec.projectRevision - 2, at: 50 };
-  source.layout.svgText = drawing;
-  // The drawing was calibrated in Layout. Its SVG has no physical-unit attributes.
-  source.layout.pxPerMm = 2.5;
-  const placed = (strip: any, index: number) => {
-    const [x, y, endX, endY] = paths[index].match(/\d+/g)!.map(Number);
-    const pixels = Array.from({ length: strip.pixelCount }, (_, i) => ({
-      index: i, x: x + (endX - x) * i / (strip.pixelCount - 1), y: y + (endY - y) * i / (strip.pixelCount - 1),
-    }));
-    return { ...strip, pathData: paths[index], pixels, svgLength: Math.hypot(x - endX, y - endY),
-      calibratedFromArtwork: true, reversed: false };
-  };
-  source.layout.strips = source.layout.strips.map(placed);
-  source.layout.strips.push({ ...placed(strips[0], 2), id: 'strip-3', twinOf: strips[0].id });
-  if (options.placed) {
-    const subPaths = paths.map((pathData, index) => ({ pathId: 'Canopy-p' + index, pathData }));
-    source.layout.layers = [{ layerId: 'Canopy', name: 'Canopy', pathData: paths.join(' '), subPaths }];
-    source.layout.layerOrder = [{ type: 'layer', id: 'Canopy' }];
-    source.layout.strips.forEach((strip: any, i: number) => {
-      strip.sourceLayerId = 'Canopy';
-      strip.sourcePathId = subPaths[i].pathId;
-    });
-    partial.layout.strips = structuredClone(source.layout.strips);
-    if (options.placed === 'moved') partial.layout.strips[1].pixels[0].x += 15;
-  }
-  source.layout.wiring.outputs.push({ id: 'spare', pin: 21, name: 'Unused', runIds: [] });
-  source.devices.standaloneController.led.brightnessLimit = 0.29;
-  source.devices.standaloneController.defaultLook.patternId = 'fire';
-  const library = new LibraryFixture('owner');
-  const saved = library.seed(source.name, { revisions: [source] });
-  if (options.hold) library.holdRead(saved.id);
-  const initial = structuredClone(saved.document);
-  const current = migrateProject(partial);
-  const config = cardProjectConfig(current);
-  if (options.quietSave) Object.assign(spec, {
-    firmwareVersion: '1.9.1', buildNumber: 3500, ownerNoTouch: true, exactWrites: true,
-    patternBank: 4, lookZoneSets: true, studioStreamPriority: true, segmentsSaveDirectly: true,
-    ledType: config.led.type, maxMilliamps: config.led.maxMilliamps,
-  });
-  const card = createCardSimulator({ ...spec, projectFingerprint: config.projectFingerprint,
-    pixels: config.led.pixels, pin: config.led.outputs[0].pin }, { initialOutputs: config.led.outputs,
-    ...(options.quietSave && { independentLayoutHead: true, resumeStartupOnSave: true,
-      previewPlayback: { syncZones: false, zones: [] }, compiledPatternIds: ['aurora', 'plasma', 'fire', 'ocean'] }),
-  });
-  if (options.quietSave) {
-    const old = createProjectEnvelope(layoutBackupFromProject(current), { source: { kind: 'browser' } });
-    card.state.projectStore = { projectId: old.projectId, head: old.contentHash, text: canonicalProjectJson(old) };
-    await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2500; });
-  }
-  await library.install(page);
-  await card.install(page);
-  await page.addInitScript(REMEMBER_CARD, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
-  const installation = { cardId: card.state.cardId, projectRevision: spec.projectRevision,
-    projectFingerprint: config.projectFingerprint, studioFingerprint: cardProjectFingerprint(current) };
-  await page.addInitScript(({ project, installation }) => {
-    if (window !== window.top || localStorage.getItem('lw_autosave_v3')) return;
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
-      version: 2, dirty: false, persistedDestination: null, installation,
-    }));
-  }, { project: current, installation });
-  await page.goto('/#screen=' + (options.screen || 'layout'), { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', MATRIX_CARD_ID, { timeout: 15_000 });
-  return { library, saved, initial, card, before: current };
-}
-
-function noCardChange(card: ReturnType<typeof createCardSimulator>) {
-  expect(card.frames.length).toBe(0);
-  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability').map(r => r.path)).toEqual([]);
-}
 
 for (const width of [1440, 390]) test.describe('drawing fit at ' + width, () => {
   test.use({ viewport: { width, height: 844 }, isMobile: width === 390, hasTouch: width === 390 });
@@ -187,51 +88,6 @@ for (const screen of ['layout', 'pattern'] as const) test('automatic artwork on 
   expect(saved.document).toEqual(initial);
   expect(saved.revision).toBe(1);
   noCardChange(card);
-});
-
-test('one pattern edit automatically keeps the recovered SVG with the verified card layout', async ({ page }) => {
-  const { card } = await openPartial(page, { screen: 'pattern', quietSave: true });
-  const initial = card.state.projectStore!;
-  expect(JSON.parse(initial.text).project.layout.svgText).toBeFalsy();
-  await expect.poll(async () => (await read(page)).layout.svgText, { timeout: 12_000 }).toBe(drawing);
-  const recovered = (await read(page)).layout;
-  expect(recovered.strips.map((s: any) => s.pathData)).toEqual(paths);
-  noCardChange(card);
-  const bootId = card.state.bootId;
-  const reads: string[] = [];
-  page.on('response', async response => {
-    if (response.ok() && new URL(response.url()).pathname === '/api/projects/read') {
-      const reply = await response.json().catch(() => null);
-      if (reply?.project?.layout?.svgText === drawing) reads.push(reply.contentHash);
-    }
-  });
-  await page.getByTestId('comp-cell-c1-whole').click();
-  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
-  await page.getByTestId('pattern-tile-ocean').click();
-  await expect(page.getByTestId('installed-project-chip')).toHaveText('Save pending');
-  await expect(page.locator('header').getByTestId('pattern-install-on-card'))
-    .toHaveAttribute('data-save-state', 'on-card', { timeout: 28_000 });
-  await expect.poll(() => card.state.projectStore?.head).not.toBe(initial.head);
-  const stored = card.state.projectStore!;
-  await expect.poll(() => reads).toContain(stored.head);
-  const { project } = JSON.parse(stored.text);
-  expect(project.layout.svgText).toBe(drawing);
-  for (const field of ['layers', 'layerOrder', 'wiring', 'pxPerMm', 'viewBox']) {
-    expect(project.layout[field], field).toEqual(recovered[field]);
-  }
-  expect(project.layout.strips.map((s: any) => s.pixels)).toEqual(recovered.strips.map((s: any) => s.pixels));
-  // Saving both outlines is insufficient if the parallel strip loses its source or plays backwards.
-  expect(project.layout.strips[2]).toMatchObject({ id: 'strip-3', twinOf: 'strip-1' });
-  const preview = createProjectPreviewStrip(project.layout);
-  expect(preview.pts).toHaveLength(44);
-  expect(preview.twins.map(({ of }) => preview.order[of])).toEqual(
-    Array.from({ length: 27 }, (_, i) => 'strip-1:' + i),
-  );
-  const groups = project.layout.groupings;
-  expect(groups.groupings.find((g: any) => g.id === groups.activeId).whole.look.swatchId).toBe('ocean');
-  const sends = card.requests.filter(r => r.method === 'POST' && ['/api/config', '/api/projects/commit'].includes(r.path));
-  expect(sends.map(r => r.path)).toEqual(['/api/config', '/api/projects/commit']);
-  expect(sends[0].exact).toEqual({ cardId: MATRIX_CARD_ID, bootId });
 });
 
 test('a late drawing read cannot change the layout after the user takes control', async ({ page }) => {
