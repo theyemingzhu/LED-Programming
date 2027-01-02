@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
-import { aimLight, lightSentence, moveInStack, packStack, shineOnWall } from '../../../lib/woodStack.js';
+import { useId, useRef, useState } from 'react';
+import { isClosedPath } from '../../../lib/wallView.js';
+import { layerPaths, aimLight, lightSentence, moveInStack, packStack, shineOnWall } from '../../../lib/woodStack.js';
 import { trackPointer } from '../timeline/trackPointer.js';
-import { EmptyHint } from '../layers/EmptyHint.jsx';
 import { SideView } from './SideView.jsx';
 import './build.css';
 
@@ -26,6 +26,27 @@ function AimPicker({ light, onAim, testId }) {
   );
 }
 
+// Keep each body mounted so folding a section preserves its controls and
+// the side view. Film stays a separate action even when that view is folded.
+function BuildSection({ id, title, extra, children, expanded, onExpand }) {
+  const bodyId = useId();
+  const [localOpen, setLocalOpen] = useState(true);
+  const open = expanded ?? localOpen;
+  const setOpen = onExpand ?? setLocalOpen;
+  return (
+    <section className="bld-section">
+      <div className="pnl-bar">
+        <button type="button" className="pnl-fold bld-fold" data-testid={`build-fold-${id}`}
+                aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          {icon(<path d="m6 4 4 4-4 4"/>)}<span className="pnl-title" title={title}>{title}</span>
+        </button>
+        {extra}
+      </div>
+      <div id={bodyId} hidden={!open}>{children}</div>
+    </section>
+  );
+}
+
 /**
  * The Build tab: the piece from front to back. Dragging a row changes what covers what,
  * and which surface each light falls on. It changes the picture only: never the wiring,
@@ -34,6 +55,8 @@ function AimPicker({ light, onAim, testId }) {
 export function BuildPanel({ state, stack, wiringLocked, onMakeFilm = null }) {
   const { setWoodStack, pushLayoutHistory, hidden, setHidden, selectStrips, layerToWood, layerToLights, layers } = state;
   const listRef = useRef(null);
+  const woodButton = useRef(null);
+  const [selectionOpen, setSelectionOpen] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
   const [drag, setDrag] = useState(null); // { id, index }: where the row would land
   const selected = stack.find(item => item.id === selectedId) || null;
@@ -80,60 +103,86 @@ export function BuildPanel({ state, stack, wiringLocked, onMakeFilm = null }) {
 
   const shown = drag ? moveInStack(stack, drag.id, drag.index) : stack;
   const wood = stack.some(item => item.kind === 'wood');
+  // A freehand strip is not an artwork layer. Removing its LEDs cannot
+  // create wood. Only offer closed shapes the stack can actually display.
+  const woodCandidate = !wood && !wiringLocked && stack.find(item => {
+    const layer = layers.find(candidate => candidate.layerId === item.id);
+    return layerPaths(layer).some(path => isClosedPath(path.pathData));
+  });
+  const chooseWood = () => {
+    choose(woodCandidate);
+    setSelectionOpen(true);
+    // Selection is reversible. Converting a layer removes strips, so leave
+    // that separate decision on the existing Wood button.
+    requestAnimationFrame(() => woodButton.current?.focus());
+  };
 
   return (
     <div className="bld" data-testid="build-panel">
-      <div className="pnl-bar"><span className="pnl-title">Wood and lights</span><span className="pnl-fill"/><span className="bld-note">Front to back</span></div>
-      <div className="bld-stack" ref={listRef} role="listbox" aria-label="Wood and lights, front to back">
-        {shown.map((item, index) => (
-          <div key={item.id} role="option" tabIndex={0} aria-selected={item.id === selectedId} data-stack-id={item.id} data-kind={item.kind}
-               data-testid={`build-row-${item.id}`} data-hidden={isHidden(item) || undefined}
-               className={`bld-row is-${item.kind}${item.id === selectedId ? ' is-selected' : ''}${drag?.id === item.id ? ' is-dragging' : ''}`}
-               onPointerDown={event => startDrag(event, item)} onClick={() => choose(item)} onKeyDown={event => onKey(event, item, index)}>
-            <button type="button" className="bld-eye" data-no-drag aria-pressed={!isHidden(item)} aria-label={`${isHidden(item) ? 'Show' : 'Hide'} ${item.name}`}
-                    title={isHidden(item) ? 'Show' : 'Hide'} onClick={event => { event.stopPropagation(); toggleHidden(item); }}>{isHidden(item) ? Shut : Eye}</button>
-            <span className="bld-name" title={item.name}>{item.name}</span>
-            {item.kind === 'light' && <span className="bld-count" title="LEDs">{item.leds}</span>}
-            <span className="pnl-fill"/>
-            {item.kind === 'light' && <AimPicker light={item} testId={`build-aim-${item.id}`} onAim={aim => { save(aimLight(stack, item.id, aim)); choose(item); }}/>}
-          </div>
-        ))}
-        <div className="bld-row is-wall" aria-hidden="true"><span className="bld-eye">{Wall}</span><span className="bld-name">Wall</span></div>
-      </div>
-      {!wood && (
-        <EmptyHint testId="build-empty">
-          Every layer here is LEDs, so there is no wood yet. Pick a row and choose Wood below. In a new SVG, a layer named Wood comes in as wood by itself.
-        </EmptyHint>
-      )}
-
-      <div className="pnl-bar"><span className="pnl-title">From the side</span><span className="pnl-fill"/>
-        {onMakeFilm && <button type="button" className="bld-film" data-testid="build-make-film" title="See the piece lit on a wall and save it as a video" onClick={onMakeFilm}>Make a film…</button>}
-      </div>
-      <SideView stack={shown.filter(item => !isHidden(item))} selectedId={selectedId}/>
-
-      <div className="pnl-bar"><span className="pnl-title">{selected ? selected.name : 'Selected'}</span></div>
-      {!selected && <p className="bld-hint">Pick a row to change it. Drag rows to restack the piece.</p>}
-      {selected && (
-        <div className="bld-detail" data-testid="build-detail">
-          {selected.kind === 'light' && <p className="bld-hint" data-testid="build-sentence">{lightSentence(selected)}</p>}
-          {fromArtwork && (
-            <div className="bld-field"><span>This layer is</span>
-              <span className="bld-kind" role="radiogroup" aria-label="What this layer is">
-                <button type="button" role="radio" aria-checked={selected.kind === 'wood'} disabled={wiringLocked} data-testid="build-kind-wood"
-                        title={wiringLocked ? 'Unlock wiring to change this' : 'Cut wood. Its LED strips are removed; Undo brings them back.'}
-                        onClick={() => { if (selected.kind !== 'wood') layerToWood(selected.id); }}>Wood</button>
-                <button type="button" role="radio" aria-checked={selected.kind === 'light'} disabled={wiringLocked} data-testid="build-kind-light"
-                        title={wiringLocked ? 'Unlock wiring to change this' : 'LED strips along its lines'}
-                        onClick={() => { if (selected.kind !== 'light') layerToLights(selected.id); }}>Lights</button>
-              </span>
+      <BuildSection id="stack" title="Wood and lights" extra={<span className="bld-note">Front to back</span>}>
+        <div className="bld-stack" ref={listRef} role="listbox" aria-label="Wood and lights, front to back">
+          {shown.map((item, index) => (
+            <div key={item.id} role="option" tabIndex={0} aria-selected={item.id === selectedId} data-stack-id={item.id} data-kind={item.kind}
+                 data-testid={`build-row-${item.id}`} data-hidden={isHidden(item) || undefined}
+                 className={`bld-row is-${item.kind}${item.id === selectedId ? ' is-selected' : ''}${drag?.id === item.id ? ' is-dragging' : ''}`}
+                 onPointerDown={event => startDrag(event, item)} onClick={() => choose(item)} onKeyDown={event => onKey(event, item, index)}>
+              <button type="button" className="bld-eye" data-no-drag aria-pressed={!isHidden(item)} aria-label={`${isHidden(item) ? 'Show' : 'Hide'} ${item.name}`}
+                      title={isHidden(item) ? 'Show' : 'Hide'} onClick={event => { event.stopPropagation(); toggleHidden(item); }}>{isHidden(item) ? Shut : Eye}</button>
+              <span className="bld-name" title={item.name}>{item.name}</span>
+              {item.kind === 'light' && <span className="bld-count" title="LEDs">{item.leds}</span>}
+              <span className="pnl-fill"/>
+              {item.kind === 'light' && <AimPicker light={item} testId={`build-aim-${item.id}`} onAim={aim => { save(aimLight(stack, item.id, aim)); choose(item); }}/>}
             </div>
-          )}
-          {selected.kind === 'light' && (
-            <button type="button" className="btn bld-wall" data-testid="build-shine-wall" disabled={!selected.lights && selected.aim === 'back'}
-                    title="Put this light behind all the wood, facing the wall" onClick={() => save(shineOnWall(stack, selected.id))}>{Wall}<span>Shine on the wall</span></button>
-          )}
+          ))}
+          <div className="bld-row is-wall" aria-hidden="true"><span className="bld-eye">{Wall}</span><span className="bld-name">Wall</span></div>
         </div>
-      )}
+        {!wood && (
+          <div className="bld-material" data-testid="build-empty">
+            {woodCandidate ? (
+              <button type="button" className="btn" data-testid="build-choose-wood" onClick={chooseWood}>
+                Select {woodCandidate.name} for wood
+              </button>
+            ) : <span>{wiringLocked ? 'Unlock wiring to change layer materials.' : 'Wood needs a closed artwork shape.'}</span>}
+            <details>
+              <summary>Wood in an SVG</summary>
+              Name a closed layer Wood and keep the lights on a separate layer.
+            </details>
+          </div>
+        )}
+      </BuildSection>
+      <BuildSection id="side" title="From the side" extra={onMakeFilm && (
+        <button type="button" className="bld-film" data-testid="build-make-film" title="See the piece lit on a wall and save it as a video" onClick={onMakeFilm}>Make a film…</button>
+      )}>
+        <SideView stack={shown.filter(item => !isHidden(item))} selectedId={selectedId}/>
+      </BuildSection>
+      <BuildSection id="selection" title={selected ? selected.name : 'Select a layer'} expanded={selectionOpen} onExpand={setSelectionOpen}>
+        {!selected && <p className="bld-hint">Choose a row to edit it. Drag to reorder.</p>}
+        {selected && (
+          <div className="bld-detail" data-testid="build-detail">
+            {selected.kind === 'light' && <p className="bld-hint" data-testid="build-sentence">{lightSentence(selected)}</p>}
+            {fromArtwork && (
+              <div className="bld-field"><span>This layer is</span>
+                <span className="bld-kind" role="radiogroup" aria-label="What this layer is">
+                  <button ref={woodButton} onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+                          aria-describedby={selected.kind === 'light' ? 'build-wood-warning' : undefined} type="button" role="radio" aria-checked={selected.kind === 'wood'} disabled={wiringLocked} data-testid="build-kind-wood"
+                          title={wiringLocked ? 'Unlock wiring to change this' : 'Cut wood. Its LED strips are removed; Undo brings them back.'}
+                          onClick={() => { if (selected.kind !== 'wood') layerToWood(selected.id); }}>Wood</button>
+                  <button type="button" role="radio" aria-checked={selected.kind === 'light'} disabled={wiringLocked} data-testid="build-kind-light"
+                          title={wiringLocked ? 'Unlock wiring to change this' : 'LED strips along its lines'}
+                          onClick={() => { if (selected.kind !== 'light') layerToLights(selected.id); }}>Lights</button>
+                </span>
+              </div>
+            )}
+            {fromArtwork && selected.kind === 'light' && !wiringLocked && (
+              <p className="bld-hint" id="build-wood-warning">Choosing Wood removes this layer’s LED strips. Undo restores them.</p>
+            )}
+            {selected.kind === 'light' && (
+              <button type="button" className="btn bld-wall" data-testid="build-shine-wall" disabled={!selected.lights && selected.aim === 'back'}
+                      title="Put this light behind all the wood, facing the wall" onClick={() => save(shineOnWall(stack, selected.id))}>{Wall}<span>Shine on the wall</span></button>
+            )}
+          </div>
+        )}
+      </BuildSection>
     </div>
   );
 }

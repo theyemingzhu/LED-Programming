@@ -267,7 +267,8 @@ test('Swatch options say the speed in seconds and offer gallery pace when it wil
   await page.getByTestId('pattern-swatch-aurora').dblclick();
   await expect(page.getByTestId('swatch-options-dialog')).toBeVisible();
   const pace = page.getByTestId('swatch-options-dialog').getByTestId('look-pace');
-  await expect(pace).toContainText('One wave every 4.6 s, restless.');
+  await expect(pace).toContainText('For display, try one wave every 24 s.');
+  await expect(pace.getByTestId('look-gallery-pace')).toHaveText('Slow to gallery pace');
   await page.getByTestId('look-gallery-pace').click();
   await expect(pace).toHaveText('One wave every 24 s, calm.');
   await expect(page.getByTestId('look-gallery-pace')).toHaveCount(0);

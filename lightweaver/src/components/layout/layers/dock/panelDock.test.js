@@ -5,7 +5,7 @@ import { withRests,
   clampDivider, clampFloating, closePanel, defaultDock, dockedOrder, dockPanel, fillerHost, floatPanel, floatRectOf, frameHeight, frameIds,
   groupOf, hostOf, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, leaveStack, migrateDock, moveDocked, neighbourBelow,
   SECOND_DEFAULT_W, SECOND_MAX_W, SECOND_MIN_W, columnOf, hasSecondColumn, iconicTop, isIconic, moveToSecond, secondOrder, setIconic, setSecondWidth, windowPanels,
-  normaliseDock, openPanel, resetDock, setActiveTab, setFolded, letGoOnce, roomStyle, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
+  normaliseDock, openPanel, resetDock, setActiveTab, setFolded, letGoOnce, revealDelta, roomStyle, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
 } from './panelDock.js';
 
 // Five panels, none grouped: the dock as it was before Swatches and Overlays shared a frame.
@@ -723,12 +723,49 @@ test('the second column width is clamped and normalise drops what cannot be ther
 
 test('Layers and Adjust make room for what is going on, and a height set by hand wins', () => {
   const state = defaultDock();
-  assert.match(roomStyle(state, 'layers', 'none').flex, /^1000 1 /, 'nothing picked: Layers is tall');
+  assert.equal(roomStyle(state, 'layers', 'none').flex, '0 0 auto', 'folding a lower frame must not stretch Layers above it');
   assert.match(roomStyle(state, 'motion', 'none').flex, /^0 0 /);
-  assert.match(roomStyle(state, 'motion', 'part').flex, /^1000 1 /, 'a part picked: Adjust opens');
+  assert.equal(roomStyle(state, 'motion', 'part').flex, '0 0 auto', 'Adjust fits its controls');
   assert.equal(roomStyle(state, 'layers', 'off'), null);
   assert.equal(roomStyle(state, 'layers', null), null);
   assert.equal(roomStyle(setHeight(state, 'motion', 200), 'motion', 'part'), null, 'kept');
+});
+
+test('Arrange fits controls to their contents, leaving long lists and saved sizes bounded', () => {
+  const state = openPanel(defaultDock(), 'properties');
+  for (const id of ['motion', 'properties', 'advanced']) {
+    for (const room of ['none', 'part', 'strip']) {
+      assert.deepEqual(roomStyle(state, id, room), { flex: '0 0 auto' });
+      assert.deepEqual(roomStyle(state, id, room, true), { flex: '1 0 auto' });
+      assert.equal(roomStyle(setHeight(state, id, 173), id, room), null);
+    }
+    assert.equal(roomStyle(state, id, null), null);
+    assert.equal(roomStyle(state, id, 'off'), null);
+  }
+  const overlays = setActiveTab(state, 'overlays');
+  assert.deepEqual(roomStyle(state, 'swatches', 'part'), roomStyle(overlays, 'overlays', 'part'));
+  assert.doesNotMatch(roomStyle(state, 'swatches', 'part').flex, /auto/);
+  assert.equal(roomStyle(state, 'layers', 'part').flex, '0 0 auto');
+  assert.match(roomStyle(state, 'layers', 'part').maxHeight, /clamp/);
+  assert.equal(roomStyle(state, 'layers', 'none', true), null, 'only the last open frame gets the remaining space');
+});
+
+test('folding Adjust keeps the selected library at its previous height even as the last open frame', () => {
+  const state = defaultDock();
+  for (const room of ['part', 'strip']) {
+    for (const id of ['swatches', 'overlays']) {
+      const active = setActiveTab(state, id);
+      assert.deepEqual(roomStyle(active, id, room, true), { flex: '0 0 206px' });
+      assert.deepEqual(roomStyle(active, id, room, true), roomStyle(active, id, room));
+    }
+  }
+});
+
+test('opening a frame reveals only the clipped part and keeps a tall frame’s title visible', () => {
+  assert.equal(revealDelta(100, 600, 112, 580), 0);
+  assert.equal(revealDelta(100, 600, 510, 680), 80);
+  assert.equal(revealDelta(100, 600, 410, 1100), 310);
+  assert.equal(revealDelta(100, 600, 80, 230), -20);
 });
 
 test('heights from before panels made room are let go of once, and later ones stay', () => {

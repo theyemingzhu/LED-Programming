@@ -1,11 +1,19 @@
 /* Layout · the panel dock. Panels reorder by their title bars, tear off to
    float over the canvas, and fold and resize, like Illustrator's. */
 
-.dock { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.dock { flex: 1 1 0; display: flex; flex-direction: column; gap: 0; background: var(--bg-panel); min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--text-lo) transparent; }
 .dock-panel { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-panel); }
-/* The column stacks from the top. Every open frame holds a height (the owner's, or its default), so a
-   fold or a resize moves only the frames below it. The last open resizable frame is the filler: it takes
-   what is left and scrolls inside itself. Only on a very short side does the dock itself scroll. */
+/* A folding panel can remove the scrollbar between two clicks. Keep the
+   chevron under the pointer and let the dock own scroll positioning. */
+@media (pointer: fine) {
+  .dock { scrollbar-gutter: stable; overflow-anchor: none; }
+}
+/* The column owns the scroll for automatic control groups. Only pinned
+   frames, floating windows and data lists need independent viewports. */
+.dock-panel[data-natural] > section { flex: none; max-height: none; }
+.dock-panel[data-natural] :is(.ptn-body, #sadv-content) { overflow: visible; }
+.la--rail .dock-panel[data-natural] > section { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+
 /* Layers as the filler grows to what it holds (the Selection section included) and keeps room for six tree rows. */
 .dock-panel[data-dock-panel="layers"][data-filler]:not([data-floating]) { min-height: auto; }
 /* Layers with a height of its own is exactly that tall; the tree scrolls inside and what is left is clipped. */
@@ -13,20 +21,22 @@
 .dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); }
 /* At a set height the tree gives way before the footer, so its buttons are never cut off or under the resize edge. */
 .dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 15); }
+.dock-panel[data-dock-panel="layers"][data-room] > .lyr-scroll { flex: 1 1 auto; }
 .dock-panel[data-dock-panel="layers"][data-sized] > .lyr-foot { flex: none; }
 /* Lines are selected in the artwork, or an overlay plays (on everything, or as a row in the tree): Layers takes back its full height, so those rows do not squeeze the tree away. */
 .dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]):has(> .sel) { min-height: var(--dock-full-h, 0); }
 /* The last panel is squeezed to its smallest and pushed past the bottom of a short screen: its bar stays in view at the bottom edge, so it is never lost. */
-.dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]) { position: sticky; bottom: calc(var(--space-1) * -9.5); z-index: 2; }
+.dock-panel[data-filler]:not([data-room]):not([data-dock-panel="layers"]):not([data-floating]) { position: sticky; bottom: calc(var(--space-1) * -9.5); z-index: 2; }
 .dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]):has(.dock-menu) { z-index: 85; }
 /* Layers with no height at all (a phone) may not let the tree push the panels below off screen: past about eleven rows it scrolls inside. */
 .dock-panel[data-dock-panel="layers"]:not([data-floating]):not([data-sized]) > .lyr-scroll { max-height: calc(var(--space-1) * 70); }
-/* Frames read as separate groups: a gap of the side's own background between them, and a hairline edge on each. */
-.dock-panel:not([data-floating]):not([data-stacked]) { outline: 1px solid var(--border-soft); outline-offset: -1px; }
+/* Adjacent title bands share one seam without changing divider geometry. */
+.dock > .dock-panel:not([data-floating]) > .ptn { border-bottom: 0; }
+.dock > .dock-panel:not([data-floating]) .pnl-bar { box-shadow: inset 0 var(--hair) var(--border-hair); }
 /* A folded frame is only its bar, docked or floating. A floating one gets its height back when it opens. */
-.dock-panel:has(.pnl-fold[aria-expanded="false"]):not([data-floating]),
-.dock-panel[data-folded]:not([data-floating]) { flex: none !important; min-height: 0 !important; height: auto !important; }
-.dock-panel[data-folded][data-floating] { height: auto !important; min-height: 0; }
+.dock-panel:has(.pnl-fold[aria-expanded="false"]):not([data-floating],[data-gliding]),
+.dock-panel[data-folded]:not([data-floating],[data-gliding]) { flex: none !important; min-height: 0 !important; height: auto !important; }
+.dock-panel[data-folded][data-floating]:not([data-gliding]) { height: auto !important; min-height: 0; }
 .dock-panel:has(.pnl-fold[aria-expanded="false"]) > .dock-resize { display: none; }
 .dock-panel[data-dragging] { opacity: 0.45; }
 .dock-panel[data-dragging][data-floating] { opacity: 0.85; }
@@ -68,6 +78,7 @@
   align-self: center;
   width: var(--space-2);
   height: var(--space-1);
+  order: -2;
   margin-inline: var(--space-1);
   color: var(--text-lo);
   background: radial-gradient(circle at center, currentColor 0.6px, transparent 1px) 0 0 / 3px 3px repeat;
@@ -80,12 +91,15 @@
 .dock-panel[data-dragging] .pnl-bar, body.is-dock-dragging, body.is-dock-dragging * { cursor: grabbing !important; }
 .dock-panel .pnl-title { font-weight: 500; color: var(--text-hi); }
 .dock-panel .pnl-sub { color: var(--text-hi); }
-/* Fold and menu: small, quiet and at the far right, fold first. Neither has a ground until hover. */
-.dock-panel .pnl-bar .pnl-fold { order: 8; margin-left: auto; width: var(--space-4); height: var(--space-4); min-width: 0; min-height: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
+/* Keep the disclosure before its label and panel actions at the opposite edge. */
+.dock-panel .pnl-bar .pnl-fold { order: -1; margin-inline-start: 0; width: calc(5 * var(--space-1)); height: calc(5 * var(--space-1)); min-width: 0; min-height: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
 .dock-panel .pnl-bar .pnl-fold:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
-.dock-panel .pnl-bar .pnl-fold svg { width: calc(var(--space-1) * 2.25); height: calc(var(--space-1) * 2.25); stroke-width: 1.8; }
+.dock-panel .pnl-bar .pnl-fold svg { width: var(--space-3); height: var(--space-3); stroke-width: 1.8; }
+.dock-panel .pnl-bar .pnl-fold[aria-expanded="false"] svg { transform: none; }
 .dock-panel[data-floating] .pnl-bar { box-shadow: inset 0 2px 0 var(--accent-hi); }
 
+.dock-panel .pnl-bar > .dock-shrink-btn,
+.dock-panel .pnl-bar:not(:has(.dock-shrink-btn)) > .dock-menu-btn { margin-inline-start: auto; }
 .dock-menu-btn { order: 9; display: inline-grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); margin-left: var(--space-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); cursor: pointer; }
 .dock-menu-btn svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .dock-menu-btn:hover, .dock-menu-btn[aria-expanded="true"] { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
@@ -210,9 +224,7 @@
 
 /* ---- the resize handle on a docked panel's edge ---- */
 .dock-resize { position: absolute; left: 0; right: 0; z-index: 3; height: calc(var(--space-1) * 1.25); cursor: row-resize; touch-action: none; }
-.dock-resize { bottom: -2px; }
-/* A frame that clips its own content keeps the handle inside it. */
-.dock-panel[data-dock-panel="layers"] > .dock-resize { bottom: 0; }
+.dock-resize { bottom: 0; }
 /* No visible grip, as in Illustrator: only a hairline appears when the edge is hovered or dragged. */
 .dock-resize > span { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px solid var(--accent-hi); transform: translateY(-50%); opacity: 0; transition: opacity 0.12s; }
 .dock-resize:hover > span, .dock-resize[data-active] > span, .dock-resize:focus-visible > span { opacity: 1; }
@@ -352,6 +364,7 @@ body.is-dock-col-resizing, body.is-dock-col-resizing * { cursor: col-resize !imp
 }
 
 /* Panels that make room for what you are doing (roomStyle in panelDock.js) glide to their new height. */
-.dock-panel[data-room] { transition: flex-basis 160ms ease-out, flex-grow 160ms ease-out, max-height 160ms ease-out; }
+.dock-panel[data-room]:not([data-natural]) { transition: flex-basis var(--dur-quiet) var(--ease-out), flex-grow var(--dur-quiet) var(--ease-out); }
+body.is-dock-resizing .dock-panel[data-room] { transition: none; }
 .dock-panel[data-dock-panel="layers"][data-room]:not([data-room="none"]) { min-height: 0; }
 @media (prefers-reduced-motion: reduce) { .dock-panel[data-room] { transition: none; } }

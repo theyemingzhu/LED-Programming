@@ -514,6 +514,11 @@ test('Advanced divides a strip into sections, and one Undo puts it back', async 
   await openAdvanced(page);
   await page.getByTestId('sadv-divide-count').fill('3');
   await page.getByTestId('sadv-divide').click();
+  // The owner workspace groups repeated parts. Open the group to inspect its rows.
+  const group = page.getByRole('treeitem').filter({ hasText: /GPIO 16 × 3/ });
+  await expect(rows.nth(2).or(group).first()).toBeVisible();
+  const open = group.getByRole('button', { name: 'Open GPIO 16', exact: true });
+  if (await open.isVisible()) await open.click();
   await expect(rows).toHaveCount(3);
 
   await page.getByTitle(/Undo/).first().click();

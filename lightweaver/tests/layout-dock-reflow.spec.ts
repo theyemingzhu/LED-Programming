@@ -68,11 +68,15 @@ test('folding Pattern keeps its bar where it is and the frames below move up; un
   expect(Math.abs(folded.swatches - open.swatches)).toBeLessThanOrEqual(1);
   expect(Math.abs(folded.layers - open.layers)).toBeLessThanOrEqual(1);
   expect(Math.abs(folded.comps - open.comps)).toBeLessThanOrEqual(1);
-  // Pattern is only its bar, and the last open frame stretches to the dock's bottom.
+  // Pattern is only its bar. The last frame fills the column or grows with
+  // its contents. Its bottom must be reachable in the column's own scroll.
   expect(await high(page, 'swatches')).toBeLessThanOrEqual(28);
-  const dockBottom = (await page.getByTestId('panel-dock').boundingBox())!;
-  const lastBottom = (await page.getByTestId('dock-panel-advanced').boundingBox())!;
-  expect(Math.abs(lastBottom.y + lastBottom.height - (dockBottom.y + dockBottom.height))).toBeLessThanOrEqual(1);
+  const dock = page.getByTestId('panel-dock');
+  await expect.poll(() => dock.evaluate(column => {
+    const last = column.querySelector('[data-dock-panel="advanced"]')!;
+    const bottom = last.getBoundingClientRect().bottom - column.getBoundingClientRect().top;
+    return Math.abs(bottom + column.scrollTop - column.scrollHeight);
+  })).toBeLessThanOrEqual(1);
   expect((await dockState(page)).folded).toEqual({ swatches: true });
 
   await page.getByTestId('pattern-fold').click();

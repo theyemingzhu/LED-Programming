@@ -6,6 +6,7 @@ import { stripFacingAngle } from '../../../lib/stripFacing.js';
 import { EmptyHint } from './EmptyHint.jsx';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
+import './wiring-settings.css';
 import { DockBarTools, DockTitle, useDockFold, useDockRest } from './dock/PanelDock.jsx';
 
 // Advanced: the strip settings that are not on the strip's row or in the
@@ -32,13 +33,32 @@ export const Icon = {
   merge: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.500 8 8l-5 3.500M13 4.500 8 8l5 3.500"/></svg>,
   minus: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>,
   plus: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8"/></svg>,
-  omni: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M3.400 12.600l1.400-1.400M11.200 4.800l1.400-1.400"/></svg>,
-  facing: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M4.500 6.500 8 3l3.500 3.500"/></svg>,
 };
 
 // Which way a strip's light points, in degrees clockwise from up (0 = up,
 // 90 = right), or all around. Aimed here once it stays aimed: the light preview
 // draws it that way and the Build summary lists the angle for mounting.
+export function FacingDiagram({ strip }) {
+  const angle = stripFacingAngle(strip);
+  return (
+    <svg className="sadv-compass" data-testid="sadv-direction" aria-hidden="true" viewBox="0 0 32 32">
+      <circle cx="16" cy="16" r="14"/>
+      <path d="M16 2v2M30 16h-2M16 30v-2M2 16h2"/>
+      {angle === null ? (
+        <g className="sadv-beam">
+          <circle cx="16" cy="16" r="4"/>
+          <path d="M16 6v3M16 23v3M6 16h3M23 16h3M9 9l2 2M21 21l2 2M9 23l2-2M21 11l2-2"/>
+        </g>
+      ) : (
+        <g className="sadv-beam" transform={`rotate(${angle} 16 16)`}>
+          <path d="M16 23V6m-5 5 5-5 5 5"/>
+          <circle cx="16" cy="16" r="1"/>
+        </g>
+      )}
+    </svg>
+  );
+}
+
 export function normalizeFacingAngle(value) {
   const number = Math.round(Number(value));
   if (!Number.isFinite(number)) return null;
@@ -60,7 +80,7 @@ export function NumberField({ value, shown = value, disabled, onCommit, testId, 
   const commit = () => {
     const had = draft;
     setDraft(null);
-    if (had !== null && String(had).trim() !== '' && Number(had) !== Number(value)) onCommit(Number(had));
+    if (had !== null && String(had).trim() !== '' && (value === '' || Number(had) !== Number(value))) onCommit(Number(had));
   };
   const shownValue = draft ?? shown;
   return <input id={id} className="lopt-input lopt-number sadv-num" type="number" min={min} max={max} step={step} inputMode={step === '1' ? 'numeric' : 'decimal'}
@@ -209,59 +229,66 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
 
     body = (
       <div className="sadv-body" data-testid="strip-advanced-body">
-        <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-density">LEDs/m</label>
-          <DensitySelect id="sadv-density" testId="sadv-density" label="LEDs per meter" actions={actions}
-                         value={actions.densityOf?.(strip.id)} disabled={wiringLocked}
-                         onChange={value => run(actions.setDensity?.(strip.id, value))}/>
-        </div>
-        {densityScope && <p className="sadv-note" data-testid="sadv-density-scope">Shared by every part of {densityScope}.</p>}
+        <div className="sadv-group" role="group" aria-label="Dimensions">
+          <div className="sadv-group-title">
+            <strong>Dimensions</strong>
+            <span data-testid="sadv-led-count">{stripLedCount} {stripLedCount === 1 ? 'LED' : 'LEDs'}</span>
+          </div>
+          <div className="sadv-row">
+            <label className="sadv-label" htmlFor="sadv-density">LEDs/m</label>
+            <DensitySelect id="sadv-density" testId="sadv-density" label="LEDs per meter" actions={actions}
+                           value={actions.densityOf?.(strip.id)} disabled={wiringLocked}
+                           onChange={value => run(actions.setDensity?.(strip.id, value))}/>
+          </div>
+          {densityScope && <p className="sadv-note" data-testid="sadv-density-scope">Shared by every part of {densityScope}.</p>}
 
-        <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-length-input">Length</label>
-          <span className="sadv-controls">
-            <IconButton icon={Icon.minus} label="Make the strip 10% shorter" testId="sadv-length-down" disabled={lengthOff}
-                        onClick={() => run(actions.scaleLength?.(strip.id, -1))}/>
-            <NumberField value={length.metres} shown={Number.isFinite(Number(length.metres)) && length.metres !== '' ? Number(length.metres).toFixed(2) : ''}
-                         step="0.01" min="0.01" max={lengthMax} id="sadv-length-input" testId="sadv-length" label="Length in meters" disabled={lengthOff}
-                         onCommit={metres => run(actions.setLength?.(strip.id, metres))}/>
-            <span className="sadv-unit">m</span>
-            <IconButton icon={Icon.plus} label="Make the strip 10% longer" testId="sadv-length-up" disabled={lengthOff}
-                        onClick={() => run(actions.scaleLength?.(strip.id, 1))}/>
-          </span>
+          <div className="sadv-row">
+            <label className="sadv-label" htmlFor="sadv-length-input">Length</label>
+            <span className="sadv-controls">
+              <IconButton icon={Icon.minus} label="Make the strip 10% shorter" testId="sadv-length-down" disabled={lengthOff}
+                          onClick={() => run(actions.scaleLength?.(strip.id, -1))}/>
+              <NumberField value={length.metres} shown={Number.isFinite(Number(length.metres)) && length.metres !== '' ? Number(length.metres).toFixed(2) : ''}
+                           step="0.01" min="0.01" max={lengthMax} id="sadv-length-input" testId="sadv-length" label="Length in meters" disabled={lengthOff}
+                           onCommit={metres => run(actions.setLength?.(strip.id, metres))}/>
+              <span className="sadv-unit">m</span>
+              <IconButton icon={Icon.plus} label="Make the strip 10% longer" testId="sadv-length-up" disabled={lengthOff}
+                          onClick={() => run(actions.scaleLength?.(strip.id, 1))}/>
+            </span>
+          </div>
+          {length.reason && <p className="sadv-note">{length.reason}.</p>}
         </div>
-        {length.reason && <p className="sadv-note">{length.reason}.</p>}
-
-        <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-divide-count" title="Divide: cut into equal connected sections">Split into</label>
-          <span className="sadv-controls">
-            <input id="sadv-divide-count" className="lopt-input lopt-number sadv-num" type="number" min="2" max={divideMax} step="1" inputMode="numeric"
-                   data-testid="sadv-divide-count" aria-label="Number of equal sections" value={sections}
-                   {...rangeFillProps(sections, 2, divideMax)}
-                   disabled={wiringLocked || !divideInfo.can}
-                   onFocus={event => event.target.select()} onChange={event => setSections(event.target.value)}
-                   onBlur={() => setSections(String(divideValue))}
-                   onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); divideStrip(divideValue); } }}/>
-            <span className="sadv-unit">equal</span>
-            <IconButton icon={Icon.divide} label={divideInfo.reason || `Divide into ${divideValue} equal connected sections`} testId="sadv-divide"
-                        disabled={wiringLocked || !divideInfo.can} onClick={() => divideStrip(divideValue)}/>
-          </span>
+        <div className="sadv-group" role="group" aria-label="Divide strip">
+          <strong className="sadv-group-title">Divide strip</strong>
+          <div className="sadv-row">
+            <label className="sadv-label" htmlFor="sadv-divide-count" title="Divide: cut into equal connected sections">Equal parts</label>
+            <span className="sadv-controls">
+              <input id="sadv-divide-count" className="lopt-input lopt-number sadv-num" type="number" min="2" max={divideMax} step="1" inputMode="numeric"
+                     data-testid="sadv-divide-count" aria-label="Number of equal sections" value={sections}
+                     {...rangeFillProps(sections, 2, divideMax)}
+                     disabled={wiringLocked || !divideInfo.can}
+                     onFocus={event => event.target.select()} onChange={event => setSections(event.target.value)}
+                     onBlur={() => setSections(String(divideValue))}
+                     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); divideStrip(divideValue); } }}/>
+              <IconButton icon={Icon.divide} label={divideInfo.reason || `Divide into ${divideValue} equal connected sections`} testId="sadv-divide"
+                          disabled={wiringLocked || !divideInfo.can} onClick={() => divideStrip(divideValue)}/>
+            </span>
+          </div>
+          <div className="sadv-row">
+            <label className="sadv-label" htmlFor="sadv-divide-at" title="Cut after: divide into two parts after this LED">Cut after LED</label>
+            <span className="sadv-controls">
+              <input id="sadv-divide-at" className="lopt-input lopt-number sadv-num" type="number" min="1" max={Math.max(1, stripLedCount - 1)} step="1" inputMode="numeric"
+                     data-testid="sadv-divide-at" aria-label="LED to divide after" value={cutDraft} disabled={divideAtOff}
+                     {...rangeFillProps(cutDraft, 1, Math.max(1, stripLedCount - 1))}
+                     onFocus={event => { event.target.select(); setCutActive(true); }}
+                     onChange={event => { setCutDraft(event.target.value); setCutActive(true); }}
+                     onBlur={() => { setCutActive(false); setCutDraft(String(cutAfter || defaultCutAfter(stripLedCount))); }}
+                     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); divideHere(); } }}/>
+              <IconButton icon={Icon.cut} label={divideAtReason || 'Divide into two parts after this LED'} testId="sadv-divide-here"
+                          disabled={divideAtOff || !cutAfter} onClick={divideHere}/>
+            </span>
+          </div>
+          {(divideInfo.reason || divideAtReason) && <p className="sadv-note" data-testid="sadv-divide-reason">{divideInfo.reason || divideAtReason}</p>}
         </div>
-        <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-divide-at" title="Cut after: divide into two parts after this LED">Cut after LED</label>
-          <span className="sadv-controls">
-            <input id="sadv-divide-at" className="lopt-input lopt-number sadv-num" type="number" min="1" max={Math.max(1, stripLedCount - 1)} step="1" inputMode="numeric"
-                   data-testid="sadv-divide-at" aria-label="LED to divide after" value={cutDraft} disabled={divideAtOff}
-                   {...rangeFillProps(cutDraft, 1, Math.max(1, stripLedCount - 1))}
-                   onFocus={event => { event.target.select(); setCutActive(true); }}
-                   onChange={event => { setCutDraft(event.target.value); setCutActive(true); }}
-                   onBlur={() => { setCutActive(false); setCutDraft(String(cutAfter || defaultCutAfter(stripLedCount))); }}
-                   onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); divideHere(); } }}/>
-            <IconButton icon={Icon.cut} label={divideAtReason || 'Divide into two parts after this LED'} testId="sadv-divide-here"
-                        disabled={divideAtOff || !cutAfter} onClick={divideHere}/>
-          </span>
-        </div>
-        {(divideInfo.reason || divideAtReason) && <p className="sadv-note" data-testid="sadv-divide-reason">{divideInfo.reason || divideAtReason}</p>}
 
         {actions.setOtherSide && (() => {
           const side = actions.otherSide?.(strip.id) || 'off';
@@ -293,14 +320,17 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
                         aria-label={omni ? 'Light shines all around. Click to point it one way.' : 'Light points one way. Click to make it shine all around.'}
                         title={omni ? 'Shines all around' : 'Points one way'}
                         onClick={() => run(actions.setFacing(strip.id, omni ? { emit: 'dir', angle, facingSet: true } : { emit: 'omni' }))}>
-                  {omni ? Icon.omni : <span className="sadv-facing-arrow" style={{ transform: `rotate(${angle}deg)` }}>{Icon.facing}</span>}
+                  <FacingDiagram strip={strip}/>
+                  <span>{omni ? 'All around' : 'Directed'}</span>
                 </button>
-                <NumberField value={angle} step="1" min="-180" max="180" id="sadv-facing-input" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
+                <span className="sadv-angle">
+                  <NumberField value={omni ? '' : angle} step="1" min="-180" max="180" id="sadv-facing-input" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
                              onCommit={degrees => {
                                const next = normalizeFacingAngle(degrees);
                                if (next !== null) run(actions.setFacing(strip.id, { emit: 'dir', angle: next, facingSet: true }));
                              }}/>
-                <span className="sadv-unit">°</span>
+                  <span className="sadv-unit">°</span>
+                </span>
               </span>
             </div>
           );
@@ -362,13 +392,13 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
   }
 
   return (
-    <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="strip-advanced" aria-label="Advanced">
+    <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="strip-advanced" aria-label="Strip settings">
       <div className="pnl-bar" data-testid="strip-advanced-titlebar" title="Double-click to fold or unfold"
            onDoubleClick={barDouble}>
         <button type="button" className="pnl-fold" data-testid="strip-advanced-fold" aria-expanded={!collapsed} aria-controls="sadv-content"
-                aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
+                aria-label={collapsed ? 'Open strip settings' : 'Fold strip settings away'} title={collapsed ? 'Open strip settings' : 'Fold strip settings away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        <DockTitle title="Advanced"/>
+        <DockTitle title="Strip settings"/>
         <DockBarTools/>
       </div>
       {!collapsed && <div id="sadv-content">{body}</div>}

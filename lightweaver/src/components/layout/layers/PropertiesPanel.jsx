@@ -201,9 +201,11 @@ export function PropertiesPanel({
       {!collapsed && (
         <div className="ptn-body prop-body" id="properties-body">
           {body}
-          <div className="ptn-foot prop-foot" role="toolbar" aria-label="Properties tools" data-testid="properties-foot">
-            {name ? <span className="ptn-target" data-testid="properties-target" title={name}>{name}</span> : <span className="pnl-fill"/>}
-          </div>
+          {name && (
+            <div className="ptn-foot prop-foot" data-testid="properties-foot">
+              <span className="ptn-target" data-testid="properties-target" title={name}>{name}</span>
+            </div>
+          )}
         </div>
       )}
     </section>

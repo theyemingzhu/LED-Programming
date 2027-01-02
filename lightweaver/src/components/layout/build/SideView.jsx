@@ -11,7 +11,8 @@ export function SideView({ stack, selectedId }) {
   const at = index => WALL + step * (index + 1);
   const mid = H / 2;
   return (
-    <svg className="bld-side" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The piece from the side, wall at the left" data-testid="build-side-view">
+    <>
+    <svg className="bld-side" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Side view from the right, facing the wall on the left" data-testid="build-side-view">
       <rect className="bld-side-wall" x={WALL - 6} y="0" width="6" height={H}/>
       {back.map((item, index) => {
         const x = at(index);
@@ -40,7 +41,14 @@ export function SideView({ stack, selectedId }) {
         );
       })}
       <text x="4" y={mid + 4}>Wall</text>
-      <text x={W - 4} y={mid + 4} textAnchor="end">You</text>
+      <path className="bld-sight" d="M294 58h-24m6-5-6 5 6 5"/>
+      <text x={W - 4} y={mid + 12} textAnchor="end">You</text>
     </svg>
+    <div className="bld-side-key" data-testid="build-side-key">
+      <span><i className="bld-key-wall"/>Wall</span>
+      {back.some(item => item.kind === 'wood') && <span><i className="bld-key-wood"/>Wood</span>}
+      {back.some(item => item.kind === 'light') && <span><i className="bld-key-light"/>LEDs</span>}
+    </div>
+    </>
   );
 }

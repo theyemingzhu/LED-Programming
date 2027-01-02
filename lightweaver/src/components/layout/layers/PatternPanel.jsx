@@ -24,6 +24,7 @@ import { groupByFamily } from '../../../lib/swatchFamilies.js';
 import { matchesFilters, swatchFacets } from '../../../lib/swatchFilter.js';
 import { SwatchFilter } from './SwatchFilter.jsx';
 import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
+import { gallerySuggestion } from './arrangeLabels.js';
 import { paceOf, paceWords } from '../../../lib/patternPace.js';
 import { isSignaturePatternId } from '../../../lib/signaturePatterns.js';
 
@@ -160,13 +161,14 @@ export function PaceLine({ prefix, look, disabled, testIds = true, onChange }) {
   const pace = look?.patternId ? paceOf(look.patternId, look.speed) : null;
   if (!pace) return null;
   const offer = pace.busy && !pace.atGallery;
+  const suggestion = offer && gallerySuggestion(paceOf(look.patternId, pace.gallerySpeed));
   return (
     <p className={`${prefix}-pace${offer ? ' is-busy' : ''}`} data-testid={testIds ? 'pattern-pace' : 'look-pace'} data-feel={pace.feel}>
-      <span>{paceWords(pace)}{offer ? ' Busy on a wall.' : ''}</span>
+      <span>{suggestion || paceWords(pace)}</span>
       {offer && (
         <button type="button" className={`${prefix}-pace-btn`} disabled={disabled} data-testid="look-gallery-pace"
-                title={`Slow to ${paceOf(look.patternId, pace.gallerySpeed).short}, calm on a wall`}
-                onClick={() => onChange({ speed: pace.gallerySpeed })}>Gallery pace</button>
+                title={suggestion}
+                onClick={() => onChange({ speed: pace.gallerySpeed })}>Slow to gallery pace</button>
       )}
     </p>
   );

@@ -79,7 +79,7 @@
   max-width: 40ch;
   white-space: nowrap;
 }
-.room-slot-primary .sh-destination span { flex: none; }
+.room-slot-primary .sh-destination > span { flex: none; }
 .sh-destination strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -125,8 +125,7 @@
   .sh .sh-preview-layout > span { flex-basis: 100%; text-align: center; }
   .sh .transport .show-transport-source { flex: 1 1 calc(100% - 145px); }
   .sh .transport .tp-spring { display: none; }
-  /* A resized room can keep the output controls in the header. Share the
-     same two-line destination and wrap only the action on narrow devices. */
+  /* A resized room can keep the output controls in the header. */
   .room-slot-primary:has(.sh-destination) {
     flex: 1 1 auto;
     padding-block-end: var(--space-2);
@@ -141,6 +140,17 @@
     text-align: left;
     flex: 1 1 calc(45% - var(--space-3));
     max-width: none;
+  }
+  /* Give the name its own line only when it won't fit beside Output.
+     A long strip name stays on one line, leaving Stop in view. */
+  .sh-destination strong { white-space: normal; }
+  .sh-destination .sh-output-name {
+    display: inline-block;
+    vertical-align: bottom;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .room-slot-primary .sh-destination + .btn,
   .sh .transport .sh-destination + .btn { order: 3; max-width: 55%; white-space: normal; height: auto; min-height: var(--lw-tap); }
@@ -188,10 +198,6 @@
   .sh .sh-engine-switch button { min-height: var(--lw-tap); }
 }
 
-.sh .sh-source-options svg {
-  margin-inline-start: var(--space-2);
-  vertical-align: middle;
-}
 .sh .sh-strip-note {
   flex-basis: 100%;
   margin: 0;

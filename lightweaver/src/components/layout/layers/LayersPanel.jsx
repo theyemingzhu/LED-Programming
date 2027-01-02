@@ -2417,9 +2417,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // The foot of Comps: the same quiet bar as Layers'. New comp, the Timeline, and the comp's other actions.
   const compsFoot = (
     <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Comp tools" data-testid="comps-foot">
-      <span className="lyr-foot-count lyr-comp-name" title={openCompName}>{openCompName}</span>
-      <button type="button" className="lyr-icon" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="New comp: another way to play these layers (see the Comps grid)"
-              onClick={newComp}>{Icon.plus}</button>
+      {openCompName !== grouping.name && <span className="lyr-foot-count lyr-comp-name" title={openCompName}>{openCompName}</span>}
+      <button type="button" className="lyr-icon arr-new-comp" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="Keep this comp and try another look with the same layers"
+              onClick={newComp}>{Icon.plus}<span>New comp</span></button>
       <button type="button" className="lyr-icon" data-testid="grouping-comp"
               data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
               aria-label={inPlaylist ? 'Take this comp out of the Timeline' : 'Add this comp to the Timeline'} title={inPlaylist ? 'In the Timeline. Press to take it out.' : 'Add this comp to the Timeline'}
@@ -2481,11 +2481,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 )}
               </button>;
             })}
-            {/* One comp: the quiet space beside its tab says what a second one is for, so no row is added. */}
             {arrangementCount === 1 && compColumns.length === 1 && (
-              <EmptyHint className="lw-empty--inline" testId="comps-empty" action={{ label: 'New comp', testId: 'comps-empty-new', title: 'Another way to play these layers, in the Comps grid under the artwork', onClick: newComp }}>
-                Add a comp to try another look.
-              </EmptyHint>
+              <button type="button" className="arr-create" data-testid="comps-empty-new" onClick={duplicateArrangement}
+                      title="Copy the layers and regroup strips in a new arrangement">{Icon.plus}New arrangement</button>
             )}
           </div>
           <div className="arr-fixed">
@@ -2567,11 +2565,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return (
       <section ref={shellRef} className="lyr lyr-shell" data-testid="layers-panel" aria-label="Layers">
         {modeRow}
-        <SelectionSection state={state}/>
         <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
                      continueLive={!wiringGuard.otherPiece && !wiringGuard.emptyCard} powerHold={powerHold}
                      onOpenOptions={revealStripAdvanced}
+                     stripAdvanced={selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size}
+                       actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
+                       wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.
                        const made = actionsRef?.current?.combine?.(stripIds);
@@ -2591,8 +2591,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        return '';
                      }}/>
         {controlBar}
-        {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
-                       wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
         {optionsTarget && (
           <LayerOptions groupings={groupings} resolved={resolved} onEditSwatch={editSwatchFromOptions}
                         target={optionsTarget} onClose={closeOptions} grouping={grouping} groupingId={grouping.id} update={update}
@@ -2610,6 +2608,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     <section ref={panelRef} className={`lyr${drag || swatchDrag ? ' is-dragging' : ''}`} data-testid="layers-panel" aria-label="Layers"
              onContextMenu={event => { if (!event.defaultPrevented && !event.target.closest?.('input, textarea, [contenteditable="true"]')) event.preventDefault(); }}>
       {modeRow}
+      {arranging && (
+        <div className="arr-selection" data-testid="arrange-selection" role="status">
+          <span>Selection</span>
+          <strong title={allPicked.map(rowName).join(', ') || selectedOverlay?.name}>
+            {allPicked.length > 1 ? rowsInWords(allPicked) : allPicked.length ? rowName(allPicked[0]) : selectedOverlay?.name || 'None'}
+          </strong>
+        </div>
+      )}
       <PanelDock room={!ownerLayout ? null : mode !== 'arrange' ? 'off' : !pickedRefs.length ? 'none' : pickedRefs.length === 1 && !isLayerRef(pickedRefs[0]) ? 'strip' : 'part'}>
       <DockPanel id="swatches" title="Swatches">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} playingId={playingId} update={update}
@@ -2717,7 +2723,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {ledError && <p className="lyr-foot-error" role="alert">{ledError}</p>}
       {mode !== 'wiring' && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows={!wiringGuard.otherPiece}/>}
 
-      <div className="lyr-foot lyr-foot-arrange">
+      <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Layer tools">
         <span className="lyr-foot-count" data-testid="layer-totals" title="Every LED in the project">
           <span data-testid="layer-total-leds">{totalLeds}</span>
           <span className="lyr-foot-unit">LEDs</span>
@@ -2727,21 +2733,25 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{`playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
           {` · ${layerCount === 1 ? '1 layer' : `${layerCount} layers`}`}
         </span>
-        <button type="button" className="lyr-icon" data-testid="layer-mirror" aria-label={footMirror.kind === 'unlink' ? 'Unlink mirror' : 'Mirror'} title={footMirror.why}
-                aria-pressed={footMirror.kind === 'unlink'} disabled={footMirror.kind === 'none'} onClick={() => runMirror(footMirror)}>{Icon.mirror}</button>
-        <button type="button" className="lyr-icon" data-testid="layer-group" aria-label="Group" disabled={!canGroup}
-                title={canGroup ? 'Group: the selection becomes one row that plays one pattern. Ungroup brings the rows back.' : 'Group: select layers or strips first.'}
-                onClick={() => groupSelected()}>{Icon.group}</button>
-        <button type="button" className="lyr-icon" data-layer-new data-testid="layer-new" aria-label="New layer" title="New layer"
-                data-drop={drag?.allowed && drag.drop?.kind === 'new' || undefined} onClick={() => newLayer()}>{Icon.plus}</button>
-        <button type="button" className="lyr-icon" data-testid="layer-new-overlay" aria-label="New overlay"
-                title="New overlay: a picture that plays over the strips" onClick={newOverlay}>{OverlayIcon}</button>
-        <button type="button" className="lyr-icon" data-testid="layer-kaleidoscope"
-                aria-pressed={footKalAction?.kind === 'remove'}
-                aria-label={kalLabel} title={kalTitle}
-                onClick={() => runKaleidoscope(footKalAction)}>
-          {Icon.kaleidoscope}
-        </button>
+        <span role="group" aria-label="Arrange selection" className="arr-tools">
+          <button type="button" className="lyr-icon" data-testid="layer-mirror" aria-label={footMirror.kind === 'unlink' ? 'Unlink mirror' : 'Mirror'} title={footMirror.why}
+                  aria-pressed={footMirror.kind === 'unlink'} disabled={footMirror.kind === 'none'} onClick={() => runMirror(footMirror)}>{Icon.mirror}</button>
+          <button type="button" className="lyr-icon" data-testid="layer-group" aria-label="Group" disabled={!canGroup}
+                  title={canGroup ? 'Group: the selection becomes one row that plays one pattern. Ungroup brings the rows back.' : 'Group: select layers or strips first.'}
+                  onClick={() => groupSelected()}>{Icon.group}</button>
+          <button type="button" className="lyr-icon" data-testid="layer-kaleidoscope"
+                  aria-pressed={footKalAction?.kind === 'remove'}
+                  aria-label={kalLabel} title={kalTitle}
+                  onClick={() => runKaleidoscope(footKalAction)}>
+            {Icon.kaleidoscope}
+          </button>
+        </span>
+        <span role="group" aria-label="Create" className="arr-tools">
+          <button type="button" className="lyr-icon" data-layer-new data-testid="layer-new" aria-label="New layer" title="Create a layer to hold strips"
+                  data-drop={drag?.allowed && drag.drop?.kind === 'new' || undefined} onClick={() => newLayer()}>{Icon.plus}</button>
+          <button type="button" className="lyr-icon" data-testid="layer-new-overlay" aria-label="New overlay"
+                  title="Add an overlay above the strips" onClick={newOverlay}>{OverlayIcon}</button>
+        </span>
         {/* With an overlay selected (and no layer), the bin removes that overlay. */}
         <button type="button" className="lyr-icon lyr-trash" data-testid="layer-delete" data-layer-trash ref={trashRef}
                 data-drop={(drag?.allowed && drag.drop?.kind === 'trash') || (swatchDrag && overTrash(swatchDrag)) || undefined}
@@ -2761,7 +2771,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        layerOfStrip={id => { const node = info.get(stripRef(id)); return node && !node.unsorted && node.parentId ? findLayer(grouping, node.parentId) : null; }}/>
       </DockPanel>
 
-      <DockPanel id="advanced" title="Advanced">
+      <DockPanel id="advanced" title={advancedStrip ? "Strip settings" : "Advanced"}>
       <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
                      wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>
       </DockPanel>

@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { DensitySelect } from './LayerOptions.jsx';
 import { PIN_WORD, pinName } from './WiringPanel.jsx';
 import { useDockFold } from './dock/PanelDock.jsx';
 import './strip-advanced.css';
+import './wiring-settings.css';
 
 // Advanced for a selected GPIO: what the old GPIO options box offered (LEDs per
 // meter for every strip on the pin), plus the lock on the pin's total. It takes
@@ -18,6 +19,18 @@ export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLock
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [error, setError] = useState('');
   const sectionRef = useRef(null);
+  // On long pin lists, selecting a GPIO can put its settings below the
+  // visible rows. Reveal only within Wiring, keeping keyboard focus intact.
+  useLayoutEffect(() => {
+    const panel = sectionRef.current;
+    const list = panel?.closest('.lyr-wire-stack');
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    const editor = panel.getBoundingClientRect();
+    if (editor.top >= bounds.bottom || editor.bottom <= bounds.top) {
+      list.scrollTop += editor.top - bounds.top;
+    }
+  }, [pin]);
   const actions = actionsRef?.current || {};
   const densities = strips.map(strip => actions.densityOf?.(strip.id));
   const mixed = new Set(densities).size > 1;
@@ -40,13 +53,13 @@ export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLock
     onApplied?.();
   };
   return (
-    <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="pin-advanced" aria-label="Advanced">
+    <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="pin-advanced" aria-label="Pin settings">
       <div className="pnl-bar" data-testid="pin-advanced-titlebar" title="Double-click to fold or unfold"
            onDoubleClick={barDouble}>
         <button type="button" className="pnl-fold" data-testid="pin-advanced-fold" aria-expanded={!collapsed} aria-controls="padv-content"
-                aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
+                aria-label={collapsed ? 'Open pin settings' : 'Fold pin settings away'} title={collapsed ? 'Open pin settings' : 'Fold pin settings away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{CHEVRON}</button>
-        <span className="pnl-title">Advanced</span>
+        <span className="pnl-title">Pin settings</span>
         <span className="pnl-sub">{pinName(pin)}</span>
       </div>
       {!collapsed && (

@@ -1533,7 +1533,7 @@ test('Advanced exposes a gentle bounded breathing envelope', async ({ page }) =>
   await page.getByTestId('section-target-all').click();
 
   await expect(page.getByTestId('breathe-summary')).toHaveText('Breathe off');
-  await page.locator('.pmx-advanced summary').click();
+  await page.locator('.pmx-advanced > summary').click();
   await page.getByLabel('Breathe', { exact: true }).check();
 
   await expect(page.getByTestId('breathe-lower-slider')).toHaveValue('85');
@@ -1567,7 +1567,7 @@ test('Advanced exposes a gentle bounded breathing envelope', async ({ page }) =>
   await page.getByTestId('look-save-preset').click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3') || '')).toContain('"breatheLowerPct":92');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.locator('.pmx-advanced summary').click();
+  await page.locator('.pmx-advanced > summary').click();
   await page.getByTestId('section-target-all').click();
   await expect(page.getByTestId('breathe-summary')).toHaveText('Breathe · 92% steady');
   await page.getByTestId('look-reset').click();
@@ -2868,7 +2868,7 @@ test('a targeted hue edit is not confirmed by a stale global hue acknowledgement
 test('the advanced hue-shift slider exposes its testids', async ({ page }) => {
   await gotoFreshPatterns(page);
 
-  await page.locator('.pmx-advanced summary').click();
+  await page.locator('.pmx-advanced > summary').click();
   await setRangeValue(page.getByTestId('look-hue-shift-slider'), '-24');
   await expect(page.getByTestId('look-hue-shift-readout')).toHaveText('-24');
 });

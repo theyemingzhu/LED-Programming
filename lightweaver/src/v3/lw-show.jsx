@@ -1,3 +1,4 @@
+import { InspectorChevron, InspectorSection } from './InspectorSection.jsx';
 /* Light Weaver v3 — Show (sound-reactive) screen */
 /* The piece listens: nine hand-tuned mandala modes driven by live audio
    (microphone or a song file), previewed on canvas with the simulator's
@@ -276,11 +277,11 @@ function ChipRow({ children }) {
 
 const rangeFill = (value, min, max) => `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%`;
 
-function Slider({ k, v, value, min, max, step, onChange }) {
+function Slider({ k, hint, v, value, min, max, step, onChange }) {
   return (
     <div className="slider-row">
       <div className="lab"><span className="k">{k}</span><span className="v">{v}</span></div>
-      <input className="lw" type="range" aria-label={k} aria-valuetext={typeof v === 'string' ? v : undefined} style={{ '--fill': rangeFill(value, min, max) }} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
+      <input className="lw" type="range" aria-label={k} aria-description={hint} title={hint} aria-valuetext={typeof v === 'string' ? v : undefined} style={{ '--fill': rangeFill(value, min, max) }} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
     </div>
   );
 }
@@ -1239,7 +1240,9 @@ function ShowScreen({
         <div className="transport sh-output-row">
           <RoomSlot name="primary" active={active}>
             <div className="sh-destination" id="show-destination" data-testid="show-destination">
-              <strong title={destination}><span className="sh-output-label">Output</span> {destination}</strong>
+              <strong title={destination}>
+                <span className="sh-output-label">Output</span> <span className="sh-output-name">{destination}</span>
+              </strong>
               <OutputStatus playing={onLights} connected={showAuthorityInput.connected}/>
             </div>
             <button
@@ -1412,16 +1415,14 @@ function ShowScreen({
           <aside className="sh-insp">
             {panesFit && <PaneBar name="Controls"/>}
             <div className="sh-insp-body">
-              <section className="sh-mod" data-testid="show-section-sound">
-              <div className="sec-h"><span className="t">Sound</span><span className="m">{songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}</span><span className="line" /></div>
+              <InspectorSection title="Sound" className="sh-mod" data-testid="show-section-sound"
+                reveal={Boolean(audioIssue)} value={songPaused ? 'Paused' : listening ? 'Listening' : 'Quiet'}>
               <div className="sh-source-options" role="group" aria-label="Sound source">
                 <Chip buttonRef={micButtonRef} on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
                 <Chip buttonRef={fileButtonRef} on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
                 <button type="button" ref={demoButtonRef} data-testid="show-source-demo" aria-expanded={showTracks}
                   style={chipStyle(source === 'demo')} onClick={() => setShowTracks(open => !open)}>
-                  Built-in<svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12">
-                    <path d={showTracks ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="1.5" />
-                  </svg>
+                  <InspectorChevron />Built-in
                 </button>
                 <Chip on={source === 'quiet'} onClick={goQuiet} title="Stop listening: the piece settles to a dim glow">Quiet</Chip>
               </div>
@@ -1488,11 +1489,11 @@ function ShowScreen({
                 <Slider k="Sensitivity" v={`${sensitivity.toFixed(1)}×`} value={sensitivity} min={0.3} max={3} step={0.05} onChange={changeSensitivity} />
               </div>
               <details className="sh-sound-help">
-                <summary>How sound works</summary>
+                <summary><InspectorChevron />How sound works</summary>
                 <p>Built-in music works without a microphone. If the meters barely move, raise Sensitivity.</p>
                 <p>Quiet stops audio only. To end live output, choose Stop playing on the lights.</p>
               </details>
-              </section>
+              </InspectorSection>
 
               {/*
                 The A/B. Both sides read the same live audio and feed the same
@@ -1579,12 +1580,12 @@ function ShowScreen({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
                 <button
                   type="button"
-                  data-testid="show-tune-toggle"
+                  data-testid="show-tune-toggle" aria-expanded={tuneOpen}
                   onClick={() => setTuneOpen((v) => !v)}
                   style={{ ...chipStyle(tuneOpen), fontSize: 11 }}
                   title="Adjust how this mode responds to the sound, and save it as the default"
                 >
-                  {tuneOpen ? 'Hide tuning' : `Tune ${modeInfo.name}`}{isTunedAway(knobs) ? ' ·' : ''}
+                  <InspectorChevron />{tuneOpen ? 'Hide tuning' : `Tune ${modeInfo.name}`}{isTunedAway(knobs) ? ' ·' : ''}
                 </button>
                 {tuneOpen && (
                   <button type="button" className="btn" style={{ fontSize: 11 }} onClick={resetKnobs} title="Return this mode to its shipped defaults">
@@ -1598,6 +1599,7 @@ function ShowScreen({
                     <Slider
                       key={key}
                       k={label}
+                      hint={hint}
                       v={key === 'freq'
                         ? (knobs[key] < -0.05 ? 'Deep' : knobs[key] > 0.05 ? 'Bright' : 'Even')
                         : `${knobs[key].toFixed(2)}×`}
@@ -1625,15 +1627,14 @@ function ShowScreen({
               )}
               </section>
 
-              <section className="sh-mod" data-testid="show-section-feel">
-              <div className="sec-h"><span className="t">Feel</span><span className="line" /></div>
+              <InspectorSection title="Feel" className="sh-mod" data-testid="show-section-feel" value={preset}>
               <ChipRow>
                 <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="Keep a soft glow between beats">Calm</Chip>
                 <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="React more strongly to the music">Active</Chip>
               </ChipRow>
               <Slider k="Brightness" v={master.toFixed(2)} value={master} min={0.2} max={0.85} step={0.01} onChange={changeMaster} />
               <p className="sh-preset-hint">Calm keeps a soft glow. Active responds more strongly and can go dark between beats.</p>
-              </section>
+              </InspectorSection>
             </div>
           </aside>
           {panesFit && <PaneDock set={SHOW_PANES}/>}

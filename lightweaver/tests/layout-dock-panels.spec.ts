@@ -301,7 +301,7 @@ test('Overlays and Comps have the same quiet bottom bar as Layers, and the title
     await expect(button).toBeVisible();
     await expect(button).toHaveAttribute('aria-label', /.+/);
     await expect(button).toHaveAttribute('title', /.+/);
-    await expect(button).toHaveText('');
+    await expect(button).toHaveText(id === 'grouping-add' ? 'New comp' : '');
   }
   // The Comps bar: fold, tab, panel menu.
   await expect(page.getByTestId('comps-titlebar').locator('button')).toHaveCount(3);

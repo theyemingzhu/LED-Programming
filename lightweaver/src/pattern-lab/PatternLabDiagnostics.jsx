@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 function formatMetric(value, digits = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toFixed(digits) : '0';
@@ -15,7 +16,7 @@ export default function PatternLabDiagnostics({ diagnostics, onPause, onFrameSte
 
   return (
     <details className="plab-advanced plab-diagnostics" data-testid="pattern-lab-diagnostics">
-      <summary>Diagnostics</summary>
+      <summary><InspectorChevron />Diagnostics</summary>
       <div className="plab-diagnostic-playback">
         <span>Frame <strong>{diagnostics.playback?.frameIndex ?? 0}</strong></span>
         <div role="group" aria-label="Diagnostic playback controls">

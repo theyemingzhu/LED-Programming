@@ -78,6 +78,19 @@
 .la-mode-hooks .la-mode-hook { position: absolute; top: 25px; left: var(--space-2); z-index: 6; width: 1px; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; opacity: 0; }
 .la-mode-hooks .la-side-switch-hidden { position: absolute; width: 1px; aspect-ratio: 1; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; pointer-events: none; }
 .arr-tabs { display: flex; box-sizing: border-box; height: 26px; overflow: hidden; background: var(--bg-elev); }
+/* Selection stays above the scrolling dock. Reserve the row even while idle
+   so the layer being picked never moves away from the pointer. */
+.arr-selection { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); padding-inline: var(--space-2); border-bottom: var(--hair) solid var(--border); color: var(--text-mid); font-size: var(--text-caption); }
+.arr-selection strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-hi); }
+.la--rail .arr-selection { display: none; }
+.arr-create, .dock-panel .lyr-foot .lyr-icon.arr-new-comp { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); width: auto; padding-inline: var(--space-2); border: none; background: transparent; color: var(--text-hi); font-size: var(--text-small); white-space: nowrap; }
+.arr-create svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.6; }
+.arr-create:hover, .dock-panel .lyr-foot .arr-new-comp:hover { background: var(--bg-elev-2); color: var(--accent-hi); }
+.arr-create:focus-visible { outline: var(--hair) solid var(--accent-hi); outline-offset: calc(-1 * var(--hair)); }
+.arr-strip:has(.arr-create) .arr-tab.is-open { flex-shrink: 1; }
+.arr-new-comp:first-child { margin-inline-end: auto; }
+.arr-tools { display: inline-flex; flex: none; align-items: center; }
+.arr-tools + .arr-tools, .arr-tools + .lyr-trash, .arr-new-comp + .lyr-icon { margin-inline-start: var(--space-1); box-shadow: calc(-1 * var(--hair)) 0 var(--border); }
 .arr-strip { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .arr-tab {
   position: relative;
@@ -502,9 +515,42 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 /* Wiring mode: one group per GPIO pin, strips in wire order. Rows reuse the
    Layers row look; the pixel count is a field that reads as text until pointed at. */
 .lyr-wiring { min-height: 0; }
-/* Let the list take spare room. On a short drawer the notices can scroll
-   independently, leaving the pin rows and fixed footer controls reachable. */
-.lyr-wiring > .lyr-scroll { min-height: var(--lw-tap); }
+/* One scroll owner for Selection, the pin rows and their editors. Keep
+   feedback and the wiring tools outside it, including on a short drawer. */
+.lyr-wiring > .lyr-wire-stack {
+  min-height: var(--lw-tap);
+  scroll-padding-block: var(--space-1);
+}
+.lyr-wire-stack > .sadv { max-height: none; }
+.lyr-wire-stack > .sadv > :is(#sadv-content, #padv-content),
+.lyr-wire-stack > .sel .sel-list {
+  max-height: none;
+  overflow: visible;
+}
+.lyr-wiring > .lyr-foot { flex: none; }
+.lyr-shell .pnl-bar,
+.la .la-details-bar,
+.dock-panel .sel[role="group"] > .pnl-bar {
+  box-sizing: border-box;
+  background: var(--panel-band, var(--bg-elev));
+  border-top: 0;
+  box-shadow: inset 0 var(--hair) var(--border-hair);
+  border-bottom: var(--hair) solid var(--border);
+  padding-inline: var(--space-2) var(--space-1);
+  gap: var(--space-2);
+}
+.lyr-shell .sadv > .pnl-bar > .pnl-fold {
+  order: 1;
+  margin-inline-start: auto;
+}
+.lyr-shell .sadv > .pnl-bar > .pnl-fold svg { width: var(--space-3); height: var(--space-3); }
+.lyr-wire-stack .sadv-body { gap: var(--space-1); padding-block: var(--space-2); }
+.lyr-wire-stack > .sadv > .sadv-foot { border-bottom: var(--hair) solid var(--border); }
+.lyr-wiring .lyr-wire-testbar { background: var(--panel-band, var(--bg-elev)); }
+@media (pointer: coarse) {
+  .lyr-shell .pnl-bar { min-height: var(--control-h-touch); }
+  .lyr-shell .sadv .pnl-fold { width: var(--control-h-touch); height: var(--control-h-touch); }
+}
 .lyr-wire-feedback {
   flex: 0 1 auto;
   min-height: 0;

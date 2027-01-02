@@ -1,3 +1,4 @@
+import { InspectorChevron } from '../v3/InspectorSection.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { PATTERN_LAB_EVOLUTION_CHARACTERS } from '../lib/patternLabEvolution.js';
 import { analyzeOfflineAudioWav, createOfflineAudioRequirement } from '../lib/offlineAudioLanes.js';
@@ -88,7 +89,7 @@ export default function PatternLabEvolution({
           aria-expanded={activeWorkflowStep === 2}
           onClick={() => onOpenStep?.(2)}
         />
-        <div className="plab-compact-step-title">
+        <InspectorChevron /><div className="plab-compact-step-title">
           <h2 id="plab-evolution-heading" tabIndex="-1">Evolve</h2>
           <span className="plab-step-meta">5–15 min</span>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-evolve">{evolutionSummary}</span>
@@ -176,7 +177,7 @@ export default function PatternLabEvolution({
         </div>
 
         <details className="plab-advanced plab-audio-lanes">
-          <summary>Offline audio lanes</summary>
+          <summary><InspectorChevron />Offline audio lanes</summary>
           <p>Choose a WAV file to derive bass, mid, high, onset, and motion lanes. The audio stays on this device; only numbers and its fingerprint enter the recipe.</p>
           <label className="plab-field">
             <span>WAV audio file</span>

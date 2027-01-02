@@ -1,0 +1,51 @@
+/* Wiring uses the same disclosure edge as Build and the Show inspector.
+   Arrange still owns its draggable dock and tab controls. */
+.lyr-shell .lyr-wire-stack .sadv > .pnl-bar > .pnl-fold {
+  order: 0;
+  margin-inline-start: 0;
+  color: var(--text-mid);
+}
+.sadv .sadv-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding-block-end: var(--space-2);
+  border-bottom: var(--hair) solid var(--border);
+  margin-block-end: var(--space-1);
+}
+.sadv-group-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-hi);
+}
+.sadv-group-title span {
+  color: var(--text-mid);
+  font-variant-numeric: tabular-nums;
+}
+.sadv .sadv-row {
+  grid-template-columns: min(12ch, 34%) minmax(0, 1fr);
+}
+.sadv .sadv-label { white-space: normal; overflow-wrap: anywhere; }
+.sadv .sadv-controls { flex-wrap: wrap; }
+.sadv-angle { display: inline-flex; align-items: center; gap: var(--space-1); }
+.sadv .sadv-note { margin-inline-start: 0; color: var(--text-mid); }
+.sadv [data-testid="sadv-facing-omni"] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: auto;
+  width: auto;
+  min-width: 0;
+  padding-inline-end: var(--space-1);
+  color: var(--text-mid);
+  font-size: var(--text-caption);
+}
+.sadv .lyr-icon svg.sadv-compass {
+  height: var(--space-8);
+  width: var(--space-8);
+  stroke: var(--text-lo);
+}
+.sadv-compass .sadv-beam { stroke: var(--accent-hi); stroke-width: 2; }
