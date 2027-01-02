@@ -6,6 +6,8 @@ import { LibraryFixture, portable } from './harness/libraryFixture';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { projectSkeletonFromCardStatus } from '../src/lib/discoveryCommit.js';
 import { cardProjectConfig, cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
+import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
+import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { migrateProject } from '../src/lib/projectModel.js';
 
 const paths = ['M 50 150 L 240 40', 'M 50 220 L 290 340', 'M 590 150 L 400 40'];
@@ -14,7 +16,7 @@ const file = (svg: string) => ({ name: 'Branch.svg', mimeType: 'image/svg+xml', 
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
 
 async function openPartial(page: Page, options: {
-  hold?: boolean, screen?: 'layout' | 'pattern' | 'card', placed?: 'exact' | 'moved',
+  hold?: boolean, screen?: 'layout' | 'pattern' | 'card', placed?: 'exact' | 'moved', quietSave?: boolean,
 } = {}) {
   await useOwnerLayout(page);
   const spec = cardState('installed-match');
@@ -66,8 +68,21 @@ async function openPartial(page: Page, options: {
   const initial = structuredClone(saved.document);
   const current = migrateProject(partial);
   const config = cardProjectConfig(current);
+  if (options.quietSave) Object.assign(spec, {
+    firmwareVersion: '1.9.1', buildNumber: 3500, ownerNoTouch: true, exactWrites: true,
+    patternBank: 4, lookZoneSets: true, studioStreamPriority: true, segmentsSaveDirectly: true,
+    ledType: config.led.type, maxMilliamps: config.led.maxMilliamps,
+  });
   const card = createCardSimulator({ ...spec, projectFingerprint: config.projectFingerprint,
-    pixels: config.led.pixels, pin: config.led.outputs[0].pin }, { initialOutputs: config.led.outputs });
+    pixels: config.led.pixels, pin: config.led.outputs[0].pin }, { initialOutputs: config.led.outputs,
+    ...(options.quietSave && { independentLayoutHead: true, resumeStartupOnSave: true,
+      previewPlayback: { syncZones: false, zones: [] }, compiledPatternIds: ['aurora', 'plasma', 'fire', 'ocean'] }),
+  });
+  if (options.quietSave) {
+    const old = createProjectEnvelope(layoutBackupFromProject(current), { source: { kind: 'browser' } });
+    card.state.projectStore = { projectId: old.projectId, head: old.contentHash, text: canonicalProjectJson(old) };
+    await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2500; });
+  }
   await library.install(page);
   await card.install(page);
   await page.addInitScript(REMEMBER_CARD, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
@@ -171,6 +186,44 @@ for (const screen of ['layout', 'pattern'] as const) test('automatic artwork on 
   expect(saved.document).toEqual(initial);
   expect(saved.revision).toBe(1);
   noCardChange(card);
+});
+
+test('one pattern edit automatically keeps the recovered SVG with the verified card layout', async ({ page }) => {
+  const { card } = await openPartial(page, { screen: 'pattern', quietSave: true });
+  const initial = card.state.projectStore!;
+  expect(JSON.parse(initial.text).project.layout.svgText).toBeFalsy();
+  await expect.poll(async () => (await read(page)).layout.svgText, { timeout: 12_000 }).toBe(drawing);
+  const recovered = (await read(page)).layout;
+  expect(recovered.strips.map((s: any) => s.pathData)).toEqual(paths);
+  noCardChange(card);
+  const bootId = card.state.bootId;
+  const reads: string[] = [];
+  page.on('response', async response => {
+    if (response.ok() && new URL(response.url()).pathname === '/api/projects/read') {
+      const reply = await response.json().catch(() => null);
+      if (reply?.project?.layout?.svgText === drawing) reads.push(reply.contentHash);
+    }
+  });
+  await page.getByTestId('comp-cell-c1-whole').click();
+  await page.getByPlaceholder(/^Search (\d+ )?patterns?$/).fill('ocean');
+  await page.getByTestId('pattern-tile-ocean').click();
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('Save pending');
+  await expect(page.locator('header').getByTestId('pattern-install-on-card'))
+    .toHaveAttribute('data-save-state', 'on-card', { timeout: 28_000 });
+  await expect.poll(() => card.state.projectStore?.head).not.toBe(initial.head);
+  const stored = card.state.projectStore!;
+  await expect.poll(() => reads).toContain(stored.head);
+  const { project } = JSON.parse(stored.text);
+  expect(project.layout.svgText).toBe(drawing);
+  for (const field of ['layers', 'layerOrder', 'wiring', 'pxPerMm', 'viewBox']) {
+    expect(project.layout[field], field).toEqual(recovered[field]);
+  }
+  expect(project.layout.strips.map((s: any) => s.pixels)).toEqual(recovered.strips.map((s: any) => s.pixels));
+  const groups = project.layout.groupings;
+  expect(groups.groupings.find((g: any) => g.id === groups.activeId).whole.look.swatchId).toBe('ocean');
+  const sends = card.requests.filter(r => r.method === 'POST' && ['/api/config', '/api/projects/commit'].includes(r.path));
+  expect(sends.map(r => r.path)).toEqual(['/api/config', '/api/projects/commit']);
+  expect(sends[0].exact).toEqual({ cardId: MATRIX_CARD_ID, bootId });
 });
 
 test('a late drawing read cannot change the layout after the user takes control', async ({ page }) => {
