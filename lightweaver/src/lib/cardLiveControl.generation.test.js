@@ -136,3 +136,110 @@ test('a zone read started on the previous grant cannot start a new flash', async
   }), { reason: 'controller-changed' });
   assert.equal(posts, 0);
 });
+
+// The editor's journey snapshot can outlive a live save on the same boot.
+// Only the current zone response knows what a section pulse may restore.
+function pulse(host, expectedCardId, level, change = {}) {
+  const zones = [
+    { id: 'inner', brightness: 1, ranges: [{ start: 0, count: 6 }] },
+    { id: 'outer', brightness: 0.8, ranges: [{ start: 6, count: 6 }] },
+  ];
+  const current = { blackout: false, zones: structuredClone(zones) };
+  const outer = current.zones[1];
+  Object.assign(outer, { brightness: level }, change);
+  const posts = [];
+  const run = overrides => flashSectionOnCard({
+    host, expectedCardId, zoneId: 'inner', zones,
+    readZonesImpl: async () => structuredClone(current),
+    postControlImpl: async payload => { posts.push(payload); outer.brightness = payload.brightness; },
+    sleep: async () => {}, ...overrides,
+  });
+  return { run, posts, outer, current };
+}
+
+test('after a same-boot save, the section pulse dims and restores the current level, not the old display cache', async t => {
+  const id = 'lw-10aa20230120';
+  const { host } = await bench(t, id);
+  const { run, posts } = pulse(host, id, 0.4);
+  await run();
+  assert.deepEqual(posts, [0.4 * 0.2, 0.4].map(brightness => ({ zone: 'outer', syncZones: false, brightness })));
+});
+
+test('a section pulse never lights an off or blacked-out neighbor or raises a dim one', async t => {
+  const id = 'lw-10aa20230121';
+  const { host } = await bench(t, id);
+  for (const [level, extra] of [[0], [0.01], [0.05], [0.6, { blackout: true }], [0.4, { patternId: 'off' }]]) {
+    const { run, posts } = pulse(host, id, level, extra);
+    const result = await run({ sleep: () => assert.fail('nothing to dim') });
+    assert.equal(result.flashed, false);
+    assert.deepEqual(posts, []);
+  }
+});
+
+test('a section pulse refuses missing or invalid levels, changed layout and global blackout', async t => {
+  const id = 'lw-10aa20230122';
+  const { host } = await bench(t, id);
+  for (const edit of [
+    ...[undefined, null, '1', NaN, -0.1, 1.1].map(value => p => { p.outer.brightness = value; }),
+    p => { p.current.blackout = true; },
+    p => { p.outer.id = 'other'; },
+    p => { p.outer.ranges[0].count--; },
+    p => { p.current.zones[0].ranges[0].start++; },
+    p => { p.current.zones.push(p.outer); },
+    p => { p.current.cardId = 'lw-10aa20230126'; },
+    p => { p.current.bootId = 'other-boot'; },
+  ]) {
+    const p = pulse(host, id, 0.6);
+    edit(p);
+    const result = await p.run();
+    assert.equal(result.flashed, false);
+    assert.deepEqual(p.posts, []);
+  }
+});
+
+test('a new level or blackout during a section pulse wins over restore', async t => {
+  const id = 'lw-10aa20230123';
+  const { host } = await bench(t, id);
+  for (const edit of [
+    p => { p.outer.brightness = 0.15; }, p => { p.outer.blackout = true; },
+    p => { p.current.blackout = true; }, p => { p.outer.ranges[0].count--; },
+  ]) {
+    const p = pulse(host, id, 0.4);
+    const result = await p.run({ sleep: () => edit(p) });
+    assert.equal(p.posts.length, 1);
+    assert.deepEqual(result.restored, []);
+  }
+});
+
+test('a dropped restore read can be checked once without repeating either write', async t => {
+  const id = 'lw-10aa20230124';
+  const { host } = await bench(t, id);
+  for (const outcome of ['answered', 'silent', 'refused']) {
+    const p = pulse(host, id, 0.4);
+    let reads = 0;
+    const result = await p.run({ readZonesImpl: async () => {
+      reads++;
+      if (reads === 1) return structuredClone(p.current);
+      if (outcome === 'refused') throw Object.assign(new Error('Denied'), { status: 403 });
+      if (reads === 2 || outcome === 'silent') throw Object.assign(new Error('No answer'), { reason: 'timeout' });
+      return { zones: [p.current.zones[0], { ...p.outer, brightness: Math.fround(p.outer.brightness) }] };
+    } });
+    assert.equal(reads, outcome === 'refused' ? 2 : 3);
+    assert.equal(p.posts.length, outcome === 'answered' ? 2 : 1);
+    assert.deepEqual(result.restored, outcome === 'answered' ? ['outer'] : []);
+  }
+});
+
+test('a section pulse does not inherit a later selection, reboot, or grant', async t => {
+  const id = 'lw-10aa20230125';
+  const { host, reclaim, roundTrip } = await bench(t, id);
+  const p = pulse(host, id, 0.7);
+  assert.equal((await p.run({ expectedBootId: 'other' })).flashed, false);
+  assert.equal((await p.run({ expectedCardId: 'lw-10aa20230126' })).flashed, false);
+  assert.equal((await p.run({ readZonesImpl: async () => { await reclaim(); return p.current; } })).flashed, false);
+  await assert.rejects(p.run({ previewStillCurrent: () => false }), { reason: 'superseded' });
+  assert.equal(p.posts.length, 0);
+  const result = await p.run({ sleep: roundTrip });
+  assert.equal(p.posts.length, 1);
+  assert.deepEqual(result.restored, []);
+});

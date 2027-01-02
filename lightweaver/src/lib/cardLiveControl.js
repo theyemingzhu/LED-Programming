@@ -2324,6 +2324,30 @@ export async function repairMirroredLedOutputOnCard(runtimePackage = {}, options
   };
 }
 
+// The journey cache is useful for checking the section map. A live save or
+// another preview can change levels on that same boot without changing it.
+function sameFlashSections(report, expected, cardId, bootId) {
+  const zones = report?.zones;
+  return report?.ok !== false && (!report?.cardId || report.cardId === cardId)
+    && (!report?.bootId || report.bootId === bootId)
+    && Array.isArray(zones) && zones.length === expected.length
+    && new Set(zones.map(zone => zone?.id)).size === zones.length
+    && expected.every(prior => {
+      const zone = zones.find(candidate => candidate?.id === prior.id);
+      return zone && zone.mirrorOf === prior.mirrorOf && cardZoneRangesMatch(prior.ranges, zone.ranges);
+    });
+}
+
+const darkSection = zone => zone.blackout || zone.patternId === 'off' || zone.patternId === 'blackout';
+
+function missedFlashRead(error) {
+  if (error?.reason && error.reason !== 'http') {
+    return ['timeout', 'bridge-timeout', 'offline', 'network', 'no-answer'].includes(error.reason);
+  }
+  if (error?.status) return [408, 503, 504].includes(error.status);
+  return error?.name === 'TimeoutError' || isTransientCardFailure(error);
+}
+
 // "Show me which one." Tapping a section chip makes that section stand out on
 // the physical piece for a moment: every OTHER zone dims to a fraction of the
 // brightness the card itself reports for it, holds, then returns to exactly
@@ -2345,41 +2369,71 @@ export async function flashSectionOnCard({
   const postImpl = options.postControlImpl || (payload => postSectionControlToHost(host, payload, options));
   const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const wanted = String(zoneId || '');
-  if (!wanted) return { flashed: false, dimmed: [], restored: [] };
-  const payload = Array.isArray(zones)
-    ? { zones }
-    : await readZonesImpl({ ...options, timeoutMs: options.timeoutMs || 1200 });
+  const skipped = { flashed: false, dimmed: [], restored: [] };
+  const unavailable = { ...skipped, reason: 'levels-unverified' };
+  if (!wanted) return skipped;
+  const read = () => readZonesImpl({ ...options, verifyIdentity: true, timeoutMs: options.timeoutMs || 1200 });
+  const supplied = Array.isArray(zones);
+  const payload = supplied ? { zones } : await read();
   const list = Array.isArray(payload?.zones) ? payload.zones : [];
-  if (new Set(list.map(zone => zone?.id)).size !== list.length) return { flashed: false, dimmed: [], restored: [] };
-  const holdsWanted = list.some(zone => String(zone?.id || '') === wanted);
-  const others = list
-    .filter(zone => zone?.id && String(zone.id) !== wanted)
-    .map(zone => {
-      const reported = Number(zone.brightness);
-      return { zone: String(zone.id), brightness: Number.isFinite(reported) ? Math.min(1, Math.max(0, reported)) : 1 };
-    });
-  if (!holdsWanted || !others.length) return { flashed: false, dimmed: [], restored: [] };
+  if (list.length < 2 || !list.some(zone => zone?.id === wanted) || list.some(zone => !zone?.id)
+    || new Set(list.map(zone => zone.id)).size !== list.length) return skipped;
+  const { expectedCardId } = options;
+  const bootId = before.link?.validatedBootId;
+  if (expectedCardId && (before.link?.card?.id !== expectedCardId || !bootId
+    || (options.expectedBootId && options.expectedBootId !== bootId) || cardSwitchPending())) return skipped;
   const check = await manualControl(host, options, 'Test lights', before);
+  const readLevels = async () => {
+    check?.();
+    if (cardSwitchPending()) return null;
+    const report = await read();
+    check?.();
+    return !cardSwitchPending() && sameFlashSections(report, list, expectedCardId, bootId) ? report : null;
+  };
+  // Only a bound editor hands us a cached map. Never spend its brightness
+  // defaults or apply a response to another session, even on the same host.
+  if (expectedCardId && !check) return skipped;
+  const fresh = expectedCardId && supplied ? await readLevels().catch(() => null) : payload;
+  if (!fresh) return unavailable;
+  if (fresh.blackout) return skipped;
+  const others = [];
+  for (const zone of fresh.zones) {
+    if (zone.id === wanted || darkSection(zone)) continue;
+    const { brightness } = zone;
+    if (!Number.isFinite(brightness) || brightness < 0 || brightness > 1) return unavailable;
+    // The card stores a float and clamps a brightness command to at least 0.02.
+    const dim = Math.max(0.02, floor, brightness * dimTo);
+    if (Math.fround(dim) < Math.fround(brightness)) others.push({ zone: zone.id, brightness, dim });
+  }
+  if (!others.length) return skipped;
   const dimmed = [];
   const restored = [];
   try {
     for (const entry of others) {
+      requireCurrentPreviewIntent(options);
       check?.();
-      await postImpl({ zone: entry.zone, syncZones: false, brightness: Math.max(floor, entry.brightness * dimTo) });
+      await postImpl({ zone: entry.zone, syncZones: false, brightness: entry.dim });
       dimmed.push(entry.zone);
     }
     await sleep(holdMs);
   } finally {
     // A later dim or hold failure still restores the original grant only.
+    // Retry a lost observation once, never a write. A newer level wins.
+    const after = expectedCardId && dimmed.length ? await readLevels().catch(error =>
+      missedFlashRead(error) ? readLevels().catch(() => null) : null) : null;
     for (const entry of others) {
       if (!dimmed.includes(entry.zone)) continue;
+      if (expectedCardId) {
+        const current = after?.zones.find(zone => zone.id === entry.zone);
+        if (!current || after.blackout || darkSection(current) || !Number.isFinite(current.brightness)
+          || Math.abs(current.brightness - entry.dim) > 1e-6) continue;
+      }
       try {
         check?.();
         await postImpl({ zone: entry.zone, syncZones: false, brightness: entry.brightness });
         restored.push(entry.zone);
       } catch {
-        // A restore that fails leaves the card's own debounce to settle it;
-        // the caller reports what did and did not come back.
+        // The caller can report the missing restore. Never replay the write.
       }
     }
   }

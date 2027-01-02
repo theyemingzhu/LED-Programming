@@ -1184,7 +1184,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     // What the card holds, from the shared journey evidence (one /api/zones
     // read per card and boot, made by the journey refresh every screen
-    // already runs), never a read of Patterns' own: a passive fact must not
+    // already runs), never an extra passive read: a passive fact must not
     // pay the identity-mutation guard, and a second reader must not add a
     // second request to a card on somebody's shelf. Null until read.
     const journeyEvidence = useCardJourneyEvidence();
@@ -2766,21 +2766,37 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // running playlist keeps running. One flash at a time; a tap during a
     // flash is simply not flashed.
     const flashInFlightRef = useRef(false);
+    const [flashNote, setFlashNote] = useState(null);
     const flashSection = (target) => {
       if (target?.kind !== 'section' || !target.zoneId) return;
-      if (patternAccessRef.current !== 'ready' || flashInFlightRef.current) return;
+      if (patternAccessRef.current !== 'ready' || flashInFlightRef.current || cardBlackedOut) return;
       const heldZones = Array.isArray(cardZonesPayload?.zones) ? cardZonesPayload.zones : null;
       if (!heldZones || heldZones.length < 2 || sectionTargets.filter(item => item.kind === 'section')
         .some(item => !cardZoneRangesMatch(item.ranges, heldZones.find(zone => zone.id === item.zoneId)?.ranges))) return;
-      flashInFlightRef.current = true;
       const expectedCardId = cardLink?.readiness?.cardId || cardLink?.card?.id || cardLink?.card?.cardId || '';
+      const expectedBootId = cardLink?.validatedBootId;
+      if (!expectedCardId || !expectedBootId) return;
+      const sequence = livePreviewSeq.current;
+      const current = () => sequence === livePreviewSeq.current && currentPatternPreviewAccess() === 'ready'
+        && previewEditor.current?.active && !previewEditor.current.cardBlackedOut && !document.hidden
+        && getCardLinkState().card?.id === expectedCardId && getCardLinkState().validatedBootId === expectedBootId;
+      flashInFlightRef.current = true;
       flashSectionOnCard({
         ...cardConnectionOptionsFor(cardLink, cardHost),
-        expectedCardId,
+        expectedCardId, expectedBootId, previewStillCurrent: current,
         zoneId: target.zoneId,
         zones: heldZones,
         timeoutMs: 1500,
-      }).catch(() => {}).finally(() => { flashInFlightRef.current = false; });
+      }).then(result => {
+        if (!current()) return;
+        if (result.reason === 'levels-unverified') {
+          setFlashNote({ sequence, text: 'Studio could not check the other sections’ brightness, so it skipped the highlight.' });
+        } else if (result.dimmed.length !== result.restored.length) {
+          setFlashNote({ sequence, text: 'Studio could not confirm the other sections returned to their original brightness.' });
+        }
+      }).catch(() => {
+        if (current()) setFlashNote({ sequence, text: 'Studio could not confirm the section highlight.' });
+      }).finally(() => { flashInFlightRef.current = false; });
     };
 
     const selectTarget = (target, { preview = true } = {}) => {
@@ -5503,6 +5519,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <span>{row.pixelCount} LEDs</span>
                       </p>;
                     })()}
+                    {flashNote?.sequence === livePreviewSeq.current && <span className="pm-cardholds" role="status">{flashNote.text}</span>}
                     {layoutHasLights && !previewCue && cardHoldsLine && <span className="pm-cardholds" data-testid="card-holds" title={cardHoldsLine}>{cardHoldsLine}</span>}
                     <button
                       type="button"
