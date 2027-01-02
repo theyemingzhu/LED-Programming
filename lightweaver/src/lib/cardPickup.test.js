@@ -726,6 +726,7 @@ function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true, st
     getFrameEvidence: () => ({ ...previous.readiness, level: 'screen', screen: stream.screen || 'pattern' }),
     getLightsDirector: () => ({ isFollowing: () => stream.following }),
     canControlCard: () => stream.owned, cardControlGeneration: id => id === previous.card.id ? stream.generation : stream.destination, switchTargetKey,
+    watchTabDestination: () => { const before = stream.destination; return () => stream.destination === before; },
     performance: { now: () => stream.now }, CARD_LOOK_MS: 30000,
     readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),
     isCardLinkConnected: snapshot => snapshot.state === 'connected-direct',

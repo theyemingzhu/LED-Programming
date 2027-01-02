@@ -16,7 +16,7 @@ import { departingTabPickup } from '../lib/cardTabRecovery.js';
 import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
 import { switchTargetKey } from '../lib/cardTabs.js';
-import { canControlCard, cardControlGeneration } from '../lib/cardController.js';
+import { canControlCard, cardControlGeneration, watchTabDestination } from '../lib/cardController.js';
 import { getFrameEvidence, getLightsDirector } from '../lib/lightsDirector.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
@@ -149,7 +149,7 @@ function liveTabGuard(before, card, tab) {
   if (!key) return null;
   const { host, transport } = before;
   const generation = cardControlGeneration(id);
-  const destination = cardControlGeneration(card.id);
+  const destination = watchTabDestination(next);
   const started = performance.now();
   return () => {
     const live = getCardLinkState();
@@ -157,7 +157,7 @@ function liveTabGuard(before, card, tab) {
     const elapsed = performance.now() - started;
     return elapsed >= 0 && elapsed < 4000 && !live.missedPings && live.host === host && live.transport === transport
       && switchTargetKey(live) === key && generation === cardControlGeneration(id)
-      && destination === cardControlGeneration(card.id) && canControlCard(live);
+      && destination() && canControlCard(live);
   };
 }
 
