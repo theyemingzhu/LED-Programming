@@ -9,6 +9,11 @@
 
 #include "LightweaverFirmwareUpdate.h"
 
+// Arduino's initArduino() otherwise accepts a pending OTA image before
+// setup() can check the saved project, renderer and output readiness.
+// Defer to confirmLightweaverFirmwareBootHealth() after local startup.
+extern "C" bool verifyRollbackLater() { return true; }
+
 #ifndef LW_BUILD_ID
 #define LW_BUILD_ID "dev"
 #endif

@@ -72,6 +72,12 @@ bool isBuiltInPatternId(const String& patternId);
 bool isPatternBankPattern(const String& patternId);
 // The colours a bank pattern or a stored recipe is made of. 0 when it has none of its own.
 uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity);
+// Sound moving across the piece, over a zone's finished pixels: `count` lights
+// from logical light `start`. `ceiling` is the brightest channel the zone shows,
+// which nothing here goes above. A no-op while nobody is making sound.
+void applySoundMotion(CRGB* leds, uint16_t start, uint16_t count, uint16_t totalPixels,
+                      uint8_t style, uint8_t ceiling);
+
 bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
                         uint16_t totalPixels, uint32_t now,
                         const PatternModifiers& mods,

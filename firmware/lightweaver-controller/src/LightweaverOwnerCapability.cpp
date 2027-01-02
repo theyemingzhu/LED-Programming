@@ -1,5 +1,6 @@
 #include "LightweaverCrashNote.h"
 #include "LightweaverOwnerCapability.h"
+#include "LightweaverController.h"
 #include "LightweaverClientPolicy.h"
 
 namespace {
@@ -40,7 +41,6 @@ bool LightweaverOwnerCapability::issue(const LightweaverOwnerBinding& binding,
       !binding.allowedOrigin.length() || !binding.host.length() ||
       !binding.networkIdentity.length() || !binding.ownerSessionId.length() ||
       binding.operationGeneration == 0 || !token.length()) {
-    revoke();
     return false;
   }
   // Every issuance supersedes earlier media
@@ -66,10 +66,8 @@ LightweaverOwnerValidation LightweaverOwnerCapability::validate(
     return LightweaverOwnerValidation::TokenMismatch;
   }
   if (!sameBinding(binding_, binding)) {
-    // A card, boot, network, origin, host, session, generation, or project-head
-    // mismatch is revocation, not merely a failed request. A stale page must
-    // deliberately pair again before it can mutate anything.
-    revoke();
+    // Refuse the stale request without invalidating a newer binding. Real
+    // controller changes revoke the permission at the lease boundary.
     return LightweaverOwnerValidation::BindingMismatch;
   }
   return LightweaverOwnerValidation::Accepted;
@@ -130,7 +128,7 @@ void sendOwnerCors() {
   if (corsOriginAllowed(origin) || clientStreamOriginAllowed(origin.c_str())) {
     g_ownerServer->sendHeader("Access-Control-Allow-Origin", origin);
     g_ownerServer->sendHeader("Vary", "Origin");
-    g_ownerServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");
+    g_ownerServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     g_ownerServer->sendHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
     g_ownerServer->sendHeader("Access-Control-Allow-Private-Network", "true");
   }
@@ -176,6 +174,19 @@ void handleOwnerIssue() {
   const String origin = g_ownerServer->header("Origin");
   const String host = g_ownerServer->hostHeader();
   const String expectedHead = doc["expectedProjectHead"] | "";
+  if (g_ownerServer->uri() == "/api/controller") {
+    const JsonString action = doc["action"].as<JsonString>();
+    const bool player = clientStreamOriginAllowed(origin.c_str());
+    if (!ownerOriginAllowed(origin, host) || (player &&
+        (!action.c_str() || action.size() != strlen(action.c_str()) ||
+         (strcmp(action.c_str(), "claim") && strcmp(action.c_str(), "renew") && strcmp(action.c_str(), "release")) ||
+         (!doc["busy"].isNull() && (!doc["busy"].is<bool>() || doc["busy"].as<bool>()))))) {
+      g_ownerServer->send(403, "application/json", "{\"ok\":false,\"error\":\"origin is not allowed\"}");
+      return;
+    }
+    changeController(*g_ownerServer, doc);
+    return;
+  }
   LightweaverOwnerBinding binding;
   binding.cardId = doc["cardId"] | "";
   binding.bootId = doc["bootId"] | "";
@@ -191,13 +202,11 @@ void handleOwnerIssue() {
       binding.bootId == runtimeBootId(),
       expectedHead == lightweaverProjectRepository().currentHead());
   if (decision == LightweaverOwnerIssueDecision::OriginRefused) {
-    lightweaverOwnerCapability().revoke();
     g_ownerServer->send(403, "application/json",
                         "{\"ok\":false,\"error\":\"origin is not allowed\"}");
     return;
   }
   if (decision == LightweaverOwnerIssueDecision::BindingChanged) {
-    lightweaverOwnerCapability().revoke();
     g_ownerServer->send(409, "application/json",
                         "{\"ok\":false,\"error\":\"card, boot, or project head changed\"}");
     return;
@@ -238,7 +247,6 @@ void handleOwnerRaw(HTTPRaw& raw) {
     if (g_ownerBodyLength + raw.currentSize > g_ownerExpectedLength ||
         g_ownerBodyLength + raw.currentSize > LW_OWNER_CAPABILITY_MAX_BODY_BYTES) {
       g_ownerBodyRejected = true;
-      lightweaverOwnerCapability().revoke();
       g_ownerServer->client().stop();
     } else {
       memcpy(g_ownerBody + g_ownerBodyLength, raw.buf, raw.currentSize);
@@ -247,7 +255,6 @@ void handleOwnerRaw(HTTPRaw& raw) {
   } else if (raw.status == RAW_END && !g_ownerBodyRejected) {
     if (g_ownerBodyLength != g_ownerExpectedLength) {
       g_ownerBodyRejected = true;
-      lightweaverOwnerCapability().revoke();
     } else {
       g_ownerBody[g_ownerBodyLength] = 0;
       g_ownerBodyReady = true;
@@ -256,17 +263,16 @@ void handleOwnerRaw(HTTPRaw& raw) {
     g_ownerBodyLength = 0;
     g_ownerBodyReady = false;
     g_ownerBodyRejected = false;
-    lightweaverOwnerCapability().revoke();
   }
 }
 
 class BoundedOwnerCapabilityHandler final : public RequestHandler {
  public:
   bool canHandle(HTTPMethod method, String uri) override {
-    return method == HTTP_POST && uri == "/api/owner/capability";
+    return method == HTTP_POST && (uri == "/api/owner/capability" || uri == "/api/controller");
   }
   bool canUpload(String) override { return false; }
-  bool canRaw(String uri) override { return uri == "/api/owner/capability"; }
+  bool canRaw(String uri) override { return canHandle(HTTP_POST, uri); }
   bool handle(WebServer&, HTTPMethod method, String uri) override {
     if (!canHandle(method, uri)) return false;
     handleOwnerIssue();
@@ -281,6 +287,7 @@ class BoundedOwnerCapabilityHandler final : public RequestHandler {
 void registerLightweaverOwnerCapability(WebServer& server) {
   g_ownerServer = &server;
   server.on("/api/owner/capability", HTTP_OPTIONS, handleOwnerOptions);
+  server.on("/api/controller", HTTP_OPTIONS, handleOwnerOptions);
   server.addHandler(new BoundedOwnerCapabilityHandler());
 }
 #else

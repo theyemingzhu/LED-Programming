@@ -12,9 +12,12 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverLiveLookSave.h"
+#include "LightweaverHttpFrameStream.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverController.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -31,14 +34,20 @@
 #include "LightweaverProjectRepository.h"
 #include "LightweaverCrashRecorder.h"
 #include "LightweaverMedia.h"
+#include "LightweaverMediaStorePolicy.h"
+#include "LightweaverCardStudio.h"
 #include "LightweaverShapeMapStore.h"
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverSoundReaction.h"
+#include "LightweaverSoundMotion.h"
+#include "LightweaverShapeMap.h"
 #include "LightweaverEvolve.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverDay.h"
+#include "LightweaverDayLight.h"
 #include "LightweaverVersionStamp.h"
 #include <Preferences.h>
 #include <esp_task_wdt.h>
@@ -674,6 +683,10 @@ void setup() {
     // when no LED output or control uses its pins. Nothing wired reports
     // "absent" and the card plays as before.
     lightweaverMicBegin(runtimeConfig);
+    // The day an owner set, and the clock part when one is wired. The first tick
+    // comes before the first frame, so a restart at night starts low.
+    lightweaverDayBegin(runtimeConfig);
+    lightweaverDayTick(millis());
     // Power-on Timeline autostart (firmware 1.6.0): an enabled playlist with a
     // playable Moment plays by itself after a restart. This changes the 1.5.0
     // behaviour (a playlist waited for play) on purpose. Never in safe mode,
@@ -801,6 +814,7 @@ void loop() {
   handleLightweaverWeb();
   handleLightweaverFirmwareBootHealth();
   lightweaverShapeMapService(runtimeConfig);
+  lightweaverDayTick(millis());
   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
   // deadline in this same loop tick so no stale stream/error/AP frame can
   // overwrite the recovery frame before the user sees it.
@@ -1455,6 +1469,7 @@ void handleControlEvent(ControlEventType event) {
     if (eventIndex < 6) controlEventCounts[eventIndex]++;
     lastControlEvent = event;
     lastControlEventAt = millis();
+    lightweaverDayHold();
   }
   if (event == CONTROL_NEXT_LOOK) {
     // While a Moment plays, the button goes to the next Moment and the
@@ -1807,6 +1822,30 @@ static lightweaver::SoundReactionEffect zoneReactionEffect(uint8_t zoneIndex) {
   const lightweaver::SoundReactionState& state = lightweaver::soundReaction();
   return lightweaver::soundReactionEffect(
       runtimeConfig.reactions[index - 1], state.quick, state.slow, state.presence);
+}
+
+// A reaction with movement, drawn over the zone's finished pixels.
+static void applyZoneSoundMotion(const ZoneConfig& zone, uint8_t zoneIndex) {
+  if (zoneIndex >= LW_MAX_ZONES || zone.blackout) return;
+  const uint8_t index = activeZoneReact[zoneIndex];
+  if (index == 0 || index > runtimeConfig.reactionCount) return;
+  const uint8_t style = runtimeConfig.reactions[index - 1][lightweaver::kReactMotion];
+  if (style == lightweaver::kMotionNone) return;
+  uint8_t ceiling = 0;
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    const PixelRange& range = zone.ranges[r];
+    if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    for (uint16_t i = 0; i < range.count; i++) {
+      const CRGB& led = leds[range.start + i];
+      ceiling = max(ceiling, max(led.r, max(led.g, led.b)));
+    }
+  }
+  lightweaver::motionPlaces().refresh(lightweaver::shapeMapState());
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    const PixelRange& range = zone.ranges[r];
+    if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    applySoundMotion(leds, range.start, range.count, totalPixels, style, ceiling);
+  }
 }
 
 // Zone sets: make runtimeConfig.zones hold the arrangement this look plays.
@@ -2253,6 +2292,8 @@ bool renderCurrentLook(bool force) {
     // twice) and are alive exactly while a sound source exists.
     const lightweaver::SoundLevels& sound = lightweaver::soundLevels();
     lightweaver::soundReaction().tick(now, sound.current(), sound.studioFresh(now) || sound.micFresh(now));
+    const float heard[3] = {sound.goal(0, now), sound.goal(1, now), sound.goal(2, now)};
+    lightweaver::soundMotion().tick(now, heard, sound.studioFresh(now) || sound.micFresh(now));
   }
 
   // Two passes: every zone that plays its own pattern first, then every
@@ -2267,7 +2308,9 @@ bool renderCurrentLook(bool force) {
     // A source-only zone (layer arrangements) only names pixels other zones
     // draw; drawing it would paint over them.
     if (lwZoneSourceOnly(runtimeConfig.zones[i])) continue;
-    if (renderZone(runtimeConfig.zones[i], i, now, speedScale)) anyRendered = true;
+    if (!renderZone(runtimeConfig.zones[i], i, now, speedScale)) continue;
+    applyZoneSoundMotion(runtimeConfig.zones[i], i);
+    anyRendered = true;
   }
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
@@ -2536,8 +2579,11 @@ void copyLogicalToPhysicalLeds(OutputSourceClass sourceClass) {
   const bool studioPhysicalFrame = sourceClass == OUTPUT_EXTERNAL &&
       (frameSourceActive() == FRAME_STUDIO_PHYSICAL ||
        frameSourceActive() == FRAME_HTTP_PHYSICAL);
+  // Late at night the card's own looks turn to ember; streamed light never does.
+  const uint16_t emberWeight = sourceClass == OUTPUT_LOCAL ? lightweaverDayEmberWeight() : 0;
   copyCanvasToPhysicalOutputs(physicalLeds, leds, limit, outputs, outputCount,
-      sequencePhysicalFrame || studioPhysicalFrame, [&](const CRGB& color) {
+      sequencePhysicalFrame || studioPhysicalFrame, [&](CRGB color) {
+        lightweaver::dayEmber(color.r, color.g, color.b, emberWeight);
         return outputColorPipeline.transform(color, ledColorOrderCode);
       });
 }
@@ -2561,14 +2607,17 @@ uint8_t computeBrightnessByte() {
 }
 
 uint16_t computeBrightness16() {
+  const bool recoveryBypass = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0;
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
   input.lookBrightness = timelineMixedLookBrightness(
       (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) * liveLookTuning.brightnessScale);
   // The Timeline brightness line: only lowers, and only the card's own looks.
   input.timelineLevel = timelineOutputLevel();
+  // The time of day, the same way. Recovery shows its light in full.
+  input.dayLevel = recoveryBypass ? 1.0f : lightweaverDayLevel();
   input.fadeScale = fadeScale;
-  input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
+  input.knob = recoveryBypass ? 1.0f : readBrightnessKnob();
   input.manualBrightness = manualBrightness;
   input.blackedOut = blackedOut;
   return composeOutputBrightness16(
@@ -3141,6 +3190,17 @@ bool runtimeTransitionPending() {
   return runtimeLocalTransitionPending() || wifiTransitionPending;
 }
 
+// Hot path: use runtime flags only. Checking the persisted wiring slots on
+// every frame would turn an in-memory lease check into a flash read.
+bool runtimeWiringDiscoveryActive() { return safeDiscoveryMode; }
+
+ControllerJob runtimeControllerJob() {
+  if (lightweaverFirmwareUpdateActive()) return ControllerJob::Firmware;
+  if (restartTransitionPending || configRestartFallbackState.armed) return ControllerJob::Restart;
+  if (wiringProbationActive) return ControllerJob::Wiring;
+  return ControllerJob::None;
+}
+
 ProvisioningPhase runtimeReportedProvisioningPhase() {
   if (errorCode != ERROR_NONE || runtimeTransitionPending()) {
     return ProvisioningPhase::Recovering;
@@ -3218,6 +3278,218 @@ void runtimeApplySavedConfig() {
   else if (currentLookIndex >= lookCount) currentLookIndex = findStartupLook();
 }
 
+// A temporary writer is a conflict, never a reason to take the reboot path.
+bool runtimeLiveLookAvailable() {
+  return runtimeCommandReady() && !wiringProbationActive && !identifyActive &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
+}
+
+// The boot allocation has a floor for discovery. Only the active pixels
+// belong to the piece, and a clamped installation cannot use either path.
+static bool clockedLookReady() {
+  const auto& repo = lightweaverProjectRepository();
+  if (!runtimeLiveLookAvailable() || !lightweaverCardStudioMutationsEnabled() ||
+      lightweaverFirmwareBootProbationActive() || !repo.available() || repo.stagingActive() ||
+      !runtimeConfig.knownGoodProject || runtimeConfig.provisionalProject ||
+      runtimeConfig.projectFingerprint.length() != 64 || repo.head().current.length() != 64 ||
+      !lwMediaIsLowerHex64(runtimeConfig.projectFingerprint.c_str()) ||
+      !lwMediaIsLowerHex64(repo.head().current.c_str()) ||
+      lightweaverHttpFrameStreamActive() || runtimeFrameSource() != LW_SRC_INTERNAL ||
+      runtimeIsStreaming() || blackedOut || fadeScale != 1.0f || lwInternalHeapLow() ||
+      !leds || !frameBuffer || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
+      !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
+      timelineOwned || runtimePlaylistConfigured() || activeZoneSet || savedBaseZonesValid ||
+      currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
+      !runtimeConfig.zoneCount || runtimeConfig.zoneEvolve ||
+      !outputCount || outputCount != runtimeConfig.outputCount) return false;
+  const auto safety = getRuntimeWiringSafetyStatus();
+  if (!safety.hasKnownGood || safety.hasCandidate || safety.candidateState != WIRING_CANDIDATE_NONE)
+    return false;
+  for (uint8_t i = 0; i < outputCount; ++i) {
+    if (!outputs[i].enabled || !outputs[i].pixels || !outputs[i].id.length() ||
+        outputs[i].id != runtimeConfig.outputs[i].id ||
+        outputs[i].pixels != runtimeConfig.outputs[i].pixels) return false;
+    for (uint8_t j = 0; j < i; ++j) if (outputs[i].id == outputs[j].id) return false;
+  }
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i) {
+    const auto& zone = runtimeConfig.zones[i];
+    if (zone.blackout || !zone.rangeCount || zone.customBreathe || runtimeConfig.zoneReact[i])
+      return false;
+  }
+  return true;
+}
+
+// Keep the status addition bounded even on a full 64-look installation.
+// Only exact installed IDs are candidates. The ordinary selection path can
+// also resolve preset aliases and bare compiled patterns; this one cannot.
+static bool clockedLookEligible(uint8_t index) {
+  const auto& look = looks[index];
+  if (index >= 16 || !look.id.length() || look.id.length() > 32 ||
+      look.mode != "procedural" || look.hasZoneLooks || look.zoneSet || look.hasNativeRecipe ||
+      !isBuiltInPatternId(look.preset) || !isLoadedLookRenderable(look, false)) return false;
+  for (uint8_t i = 0; i < lookCount; ++i) {
+    if (i != index && looks[i].id == look.id) return false;
+  }
+  return true;
+}
+
+void runtimeWriteLookWithClockIds(JsonArray ids) {
+  if (!clockedLookReady()) return;
+  for (uint8_t i = 0; i < lookCount && i < 16; ++i) {
+    if (clockedLookEligible(i)) ids.add(looks[i].id);
+  }
+}
+
+struct ClockedZoneSnapshot {
+  ZoneAnimationClock clock;
+  ZonePatternElapsed elapsed;
+  String pattern;
+};
+
+bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appliedAt) {
+  if (!clockedLookReady()) return false;
+  const auto* look = findLookByExactId(id);
+  if (!look || !clockedLookEligible(static_cast<uint8_t>(look - looks)) ||
+      !runtimeCanSelectPatternByIdZ("", id) || !runtimePatternAffectsAllOutputs("", id))
+    return false;
+  LwScratch<LwArrayBlock<ClockedZoneSnapshot, LW_MAX_ZONES>> before;
+  if (!before) return false;
+  const uint8_t previousIndex = currentLookIndex;
+  String previousId = activePatternId;
+  if (previousId != activePatternId) return false;
+  const bool previousSync = runtimeConfig.syncZones;
+  const LookTuning previousTuning = liveLookTuning;
+  const bool previousInstalled = tuningInstalledLook;
+  const uint32_t previousSession = lookTuningSession;
+  for (uint8_t i = 0; i < LW_MAX_ZONES; ++i) {
+    auto& previous = (*before)[i];
+    previous.clock = zoneAnimationClocks[i];
+    previous.elapsed = zonePatternElapsed[i];
+    if (i >= runtimeConfig.zoneCount) continue;
+    previous.pattern = runtimeConfig.zones[i].patternId;
+    if (previous.pattern != runtimeConfig.zones[i].patternId) return false;
+  }
+  if (lwInternalHeapLow()) return false;
+  // The sequence buffer is idle for this entire synchronous, non-sequence
+  // operation. Keep a copy of the canvas without another allocation per pixel.
+  memcpy(frameBuffer, leds, size_t(totalPixels) * 3);
+  currentLookIndex = static_cast<uint8_t>(look - looks);
+  runtimeConfig.syncZones = true;
+  resetZonePatternElapsed();
+  appliedAt = millis();
+  runtimeSetSharedClock(clockMs);
+  bool applied = startLook(currentLookIndex) && activePatternId == id && runtimeConfig.syncZones;
+  for (uint8_t i = 0; applied && i < runtimeConfig.zoneCount; ++i)
+    applied = runtimeConfig.zones[i].patternId == look->preset;
+  // A mirror or unused slot does not draw its own pattern. Never leave a
+  // deferred clock assignment there for some later, unrelated selection.
+  for (uint8_t i = 0; i < LW_MAX_ZONES; ++i) {
+    if (!applied || zoneAnimationClocks[i].pendingSet) {
+      zoneAnimationClocks[i] = (*before)[i].clock;
+      zonePatternElapsed[i] = (*before)[i].elapsed;
+    }
+  }
+  if (!applied) {
+    memcpy(leds, frameBuffer, size_t(totalPixels) * 3);
+    for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i)
+      runtimeConfig.zones[i].patternId = std::move((*before)[i].pattern);
+    currentLookIndex = previousIndex;
+    activePatternId = std::move(previousId);
+    runtimeConfig.syncZones = previousSync;
+    liveLookTuning = previousTuning;
+    tuningInstalledLook = previousInstalled;
+    lookTuningSession = previousSession;
+    resolveActiveZoneMirrors(runtimeConfig, &looks[currentLookIndex]);
+    resolveActiveZoneReactions(runtimeConfig, &looks[currentLookIndex]);
+    return false;
+  }
+  showLeds();
+  return true;
+}
+
+// This fast path can only replace built-in looks on the existing canvas.
+// No buffers, output drivers, media, playlist or recipe registry are rebuilt.
+bool runtimeCanActivateLiveLook(const RuntimeConfig& next) {
+  if (!runtimeLiveLookAvailable() || !leds || !totalPixels || totalPixels > allocatedPixels ||
+      configTotalPixels(runtimeConfig) != totalPixels ||
+      !looks || currentLookIndex >= lookCount || sequenceOpen || sequenceFrameOwed ||
+      timelineOwned || runtimePlaylistConfigured() || next.playlist.enabled ||
+      activeZoneSet || savedBaseZonesValid ||
+      currentClientPatternGeneration() || currentClientPlaylistGeneration() ||
+      !next.lookCount || !next.zoneCount || next.zoneCount != runtimeConfig.zoneCount ||
+      next.ledColorOrder != ledColorOrder || next.ledType != ledType ||
+      next.brightnessLimit != brightnessLimit || next.maxMilliamps != ledMaxMilliamps ||
+      next.outputCount != outputCount || configTotalPixels(next) != totalPixels)
+    return false;
+  // Resolve the exact same first match as findStartupLook(), including the
+  // possibility of a preset alias shadowing an id. Only an unambiguous exact
+  // selection can produce the live receipt.
+  bool found = false;
+  for (uint8_t i = 0; i < next.lookCount; ++i) {
+    const LookConfig& look = next.looks[i];
+    if (look.hasNativeRecipe || look.zoneSet || look.mode == "sequence" ||
+        !isLoadedLookRenderable(look, false)) return false;
+    if (!found && (look.id == next.startupLookId || look.preset == next.startupLookId)) {
+      if (look.id != next.startupLookId) return false;
+      found = true;
+    }
+    if (!look.hasZoneLooks && !isBuiltInPatternId(look.preset)) return false;
+    for (uint8_t z = 0; z < look.zoneCount; ++z)
+      if (!isBuiltInPatternId(look.zones[z].patternId)) return false;
+  }
+  return found;
+}
+
+// The aliases in the draw loop follow the moved table immediately. The old
+// table and the old live (possibly adjusted) zones now belong to next until
+// the caller either commits the activation or exchanges them back.
+static void exchangeLiveLook(RuntimeConfig& next) {
+  std::swap(runtimeConfig.looks, next.looks);
+  std::swap(runtimeConfig.lookCount, next.lookCount);
+  std::swap(runtimeConfig.startupLookId, next.startupLookId);
+  std::swap(runtimeConfig.syncZones, next.syncZones);
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; ++i)
+    std::swap(runtimeConfig.zones[i], next.zones[i]);
+  looks = runtimeConfig.looks.data();
+  lookCount = runtimeConfig.lookCount;
+  startupLookId = runtimeConfig.startupLookId;
+}
+
+bool runtimeActivateLiveLook(RuntimeConfig& next) {
+  if (!runtimeCanActivateLiveLook(next) || lwInternalHeapLow()) return false;
+  const uint8_t previousIndex = currentLookIndex;
+  const String previousPattern = activePatternId;
+  if (previousPattern != activePatternId) return false;
+  const LookTuning previousTuning = liveLookTuning;
+  const bool previousInstalled = tuningInstalledLook;
+  const uint32_t previousSession = lookTuningSession;
+  exchangeLiveLook(next);
+  currentLookIndex = findStartupLook();
+  // The HTTP handler and draw loop run on the same Arduino task. startLook
+  // draws only into RAM, or leaves an active Studio frame completely intact.
+  // Never use selectLook: its physical transition fades through black.
+  if (startupLookId != runtimeConfig.startupLookId ||
+      looks[currentLookIndex].id != startupLookId || !startLook(currentLookIndex) ||
+      activePatternId != startupLookId) {
+    exchangeLiveLook(next);
+    currentLookIndex = previousIndex;
+    activePatternId = previousPattern;
+    liveLookTuning = previousTuning;
+    tuningInstalledLook = previousInstalled;
+    lookTuningSession = previousSession;
+    resolveActiveZoneMirrors(runtimeConfig, &looks[currentLookIndex]);
+    resolveActiveZoneReactions(runtimeConfig, &looks[currentLookIndex]);
+    return false;
+  }
+  for (uint8_t i = 0; i < lookCount; ++i) runtimeLookBrightness[i] = looks[i].brightness;
+  runtimeConfig.projectRevision = next.projectRevision;
+  runtimeConfig.projectFingerprint = std::move(next.projectFingerprint);
+  runtimeConfig.configDigest = std::move(next.configDigest);
+  return true;
+}
+
 bool readinessFor(bool transitionPending) {
   bool blocking = transitionPending || errorCode != ERROR_NONE;
   ProvisioningReadinessInputs inputs;
@@ -3252,6 +3524,17 @@ bool runtimeFirmwareUpdateReady() {
 // Configuration and wiring mutations must wait for every transition.
 bool runtimeCommandReady() {
   return readinessFor(runtimeTransitionPending());
+}
+
+// For a continuing, already-authorized physical HTTP lease only. Its first
+// picture ran the full admission check. Recheck the live gates on every
+// fill without opening the configuration files on every video frame.
+bool runtimeCanContinueStudioFrame() {
+  return readinessFor(restartTransitionPending || configRestartFallbackState.armed ||
+                      runtimeSafeMode || safeDiscoveryMode || wifiTransitionPending ||
+                      wiringProbationActive || identifyActive) &&
+         !runtimeHasTransientOutputCalibration() &&
+         preparedPatternSelection.kind == PreparedPatternSelectionKind::None;
 }
 
 bool runtimeMutationAdmitted(bool credentialOnly) {
@@ -3355,6 +3638,8 @@ String runtimeFirmwareInfo() {
   lightweaverCrashReportSummary(doc["crash"].to<JsonObject>());
   doc["lastCrash"] = serialized(lightweaverCrashLastCrashJson());
   doc["capabilities"]["ownerNoTouch"] = LW_OWNER_NO_TOUCH_VERSION;
+  writeControllerStatus(doc);
+  doc["projectHead"] = lightweaverProjectRepository().currentHead();
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
@@ -3376,9 +3661,12 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
+  doc["capabilities"]["lookWithClock"] = 1;
+  doc["capabilities"]["liveLookSave"] = lightweaver::kLiveLookSaveVersion;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  lightweaverDayReport(doc);
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
@@ -3485,6 +3773,10 @@ String runtimeFirmwareInfo() {
   counts["dimmer"] = controlEventCounts[CONTROL_DIMMER];
   doc["capabilities"]["outputColor"] = 1;
   doc["capabilities"]["physicalFrameOrder"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["version"] = 1;
+  doc["capabilities"]["streamLeaseFrame"]["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
+  doc["capabilities"]["streamSolidFrame"]["version"] = 1;
+  doc["capabilities"]["streamSolidFrame"]["maxPixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   doc["outputColor"]["contract"] = 1;
   doc["outputColor"]["colorOrder"] = ledColorOrder;
   doc["outputColor"]["gammaEnabled"] = outputColorPipeline.gammaEnabled();
@@ -4918,6 +5210,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   if (visibleBrightness > 1.0f) visibleBrightness = 1.0f;
   if (!isWhiteTestRecovery && brightnessLimit < 0.65f) brightnessLimit = 0.65f;
 
+  lightweaverDayHold();
   recoveryPatternId = id;
   recoveryHoldUntilMs = millis() + 5000;
   recoveryBrightnessBypassUntilMs = millis() + 5000;
@@ -5057,7 +5350,8 @@ String runtimeZonesJson() {
     JsonArray table = doc["reactions"].to<JsonArray>();
     for (uint8_t r = 0; r < runtimeConfig.reactionCount; r++) {
       JsonArray recipe = table.add<JsonArray>();
-      for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) recipe.add(runtimeConfig.reactions[r][b]);
+      const uint8_t bytes = lightweaver::soundReactionBytes(runtimeConfig.reactions[r]);
+      for (uint8_t b = 0; b < bytes; b++) recipe.add(runtimeConfig.reactions[r][b]);
     }
   }
   JsonArray arr = doc["zones"].to<JsonArray>();

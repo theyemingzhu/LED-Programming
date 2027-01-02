@@ -78,6 +78,50 @@ test('sendClock through the real sender writes only { clockMs }', async () => {
   assert.ok(writes.every(write => write.url.includes('/api/exact/') || write.url.includes('/api/control')));
 });
 
+function clockTarget(buildNumber, capabilities = {}) {
+  const artwork = { id: 'a', name: 'A', cardId: 'lw-eeee00000001' };
+  return pieceFromReads(artwork, 'clock.invalid', {
+    cardId: artwork.cardId, bootId: 'boot-a', buildNumber,
+    capabilities: { sharedClock: 1, exactWrites: { version: 1 }, ...capabilities },
+  });
+}
+
+for (const [name, target] of [
+  ['3500', clockTarget(3500)],
+  ['3500 with a string clock version', clockTarget(3500, { sharedClock: '1' })],
+  ['3500 with a later clock version', clockTarget(3500, { sharedClock: 2 })],
+  ['split clock on a combined-look card', clockTarget(0, { lookWithClock: 1 })],
+]) {
+  test(`${name} requires a complete clock receipt without a replay or a status fallback`, async () => {
+    assert.equal(target.sharedClock, true);
+    const plan = clockPlan([target]);
+    const receipt = { ok: true, cardId: target.cardId, bootId: target.bootId, stateRevision: 0, clockMs: 0 };
+    for (const reply of [
+      { ok: true }, { ...receipt, cardId: undefined }, { ...receipt, bootId: undefined },
+      { ...receipt, clockMs: undefined }, { ...receipt, stateRevision: undefined },
+      { ...receipt, stateRevision: -1 }, { ...receipt, clockMs: 1 }, { ...receipt, error: 'refused' },
+      { ...receipt, cardId: 'lw-eeee00000002' }, { ...receipt, bootId: 'boot-b' }, receipt,
+    ]) {
+      const calls = [];
+      const { results } = await sendClock([target], plan, { fetchImpl: async (url, init) => {
+        calls.push([init.method, new URL(url).pathname, init.body]);
+        return Response.json(reply);
+      } });
+      assert.equal(results[0].status, reply === receipt ? 'changed' : 'failed');
+      assert.equal(clockSentence(results, 1) === '1 piece is in step.', reply === receipt);
+      assert.deepEqual(calls, [['POST', '/api/exact/v1/control', '{"clockMs":0}']]);
+    }
+  });
+}
+
+test('earlier and unidentified clock cards can still return a bare acknowledgement', async () => {
+  for (const target of [clockTarget(3356), clockTarget(undefined),
+    clockTarget(3356, { sharedClock: '1' }), clockTarget(undefined, { sharedClock: 2 })]) {
+    const { results } = await sendClock([target], clockPlan([target]), { fetchImpl: async () => Response.json({ ok: true }) });
+    assert.equal(results[0].status, 'changed');
+  }
+});
+
 test('sentences', () => {
   const changed = name => ({ name, status: 'changed' });
   assert.equal(clockSentence([changed('A'), changed('B'), changed('C')], 3), '3 pieces are in step.');

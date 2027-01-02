@@ -1,6 +1,7 @@
 #include "LightweaverWledWebSocket.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverController.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverTypes.h"
 #include "LightweaverWeb.h"
@@ -61,6 +62,7 @@ void applyState(uint8_t* payload, size_t length) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, payload, length);
   if (err) return;
+  if (!admitControllerFrame(doc["lwController"])) return;
 
   bool framePushed = false;
   // Studio explicitly marks frames that are already in compiled GPIO order.
@@ -167,6 +169,7 @@ void onEvent(uint8_t clientId, WStype_t type, uint8_t* payload, size_t length) {
       applyState(payload, length);
       break;
     case WStype_BIN:
+      if (!admitControllerFrame(JsonVariantConst{})) break;
       // The one binary frame the card understands is the 8-byte sound-levels
       // packet 'L','S',1,seq,bass,mid,hi,0 (capability soundLevels). The
       // handshake already checked Origin; a malformed or unknown frame is

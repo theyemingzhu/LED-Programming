@@ -18,6 +18,8 @@ struct OutputBrightnessInputs {
   // The Timeline brightness line (level / 100). Applied to the card's own
   // looks only, and only ever lowers: a value above 1 is read as 1.
   float timelineLevel = 1.0f;
+  // The time of day (LightweaverDayLight.h). The card's own looks only, only lowers.
+  float dayLevel = 1.0f;
 };
 
 // A Timeline brightness level (5..100) as the factor composeOutputBrightness
@@ -44,7 +46,8 @@ inline uint16_t composeOutputBrightness16(
   if (source == OUTPUT_LOCAL) {
     scale *= clampOutputUnit(input.lookBrightness) *
              clampOutputUnit(input.fadeScale) *
-             clampOutputUnit(input.timelineLevel);
+             clampOutputUnit(input.timelineLevel) *
+             clampOutputUnit(input.dayLevel);
   }
 
   return static_cast<uint16_t>(std::lround(clampOutputUnit(scale) * 65535.0f));

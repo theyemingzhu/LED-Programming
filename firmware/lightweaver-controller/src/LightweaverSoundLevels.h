@@ -17,6 +17,9 @@
 //    often tick() is called.
 //  - a level that has fallen under 5% with a zero target snaps to 0, so
 //    "silent" is exactly zero about 0.9 s after the last packet.
+//  - each band passes a flash guard first, so nothing that follows these levels
+//    can pump the whole piece more than three times a second. goal() is the
+//    level as it arrived, for reactions that move across the piece.
 //  - bands never reach a clock: they only scale brightness and size in the
 //    shape renderer (ShapeFrame is a function of time and params alone).
 
@@ -24,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "LightweaverFlashGuard.h"
 #include "LightweaverShapePatterns.h"
 
 namespace lightweaver {
@@ -46,6 +50,7 @@ struct SoundLevels {
   float micTarget[3] = {0, 0, 0};
   uint32_t lastMicMs = 0;
   bool micHeard = false;
+  FlashGuard guards[3];
 
   void acceptMic(uint8_t bass, uint8_t mid, uint8_t hi, uint32_t nowMs) {
     micTarget[0] = bass / 255.0f;
@@ -76,19 +81,24 @@ struct SoundLevels {
     heard = true;
   }
 
+  // What the freshest source asks of one band now: 0 when nobody is listening.
+  float goal(int band, uint32_t nowMs) const {
+    if (studioFresh(nowMs)) return target[band];
+    return micFresh(nowMs) ? micTarget[band] : 0.0f;
+  }
+
   // Advance to nowMs (call once per rendered frame) and return the bands.
   ShapeBands tick(uint32_t nowMs) {
     const uint32_t dtMs = ticked ? nowMs - lastTickMs : 0;  // wrap-safe
     lastTickMs = nowMs;
     ticked = true;
-    const bool studio = studioFresh(nowMs);
-    const bool mic = !studio && micFresh(nowMs);
     for (int band = 0; band < 3; band++) {
-      const float goal = studio ? target[band] : (mic ? micTarget[band] : 0.0f);
-      const float tau = goal > level[band] ? kSoundLevelsAttackMs : kSoundLevelsReleaseMs;
+      const float wanted = goal(band, nowMs);
+      const float eased = guards[band].step(wanted, nowMs);
+      const float tau = eased > level[band] ? kSoundLevelsAttackMs : kSoundLevelsReleaseMs;
       const float alpha = 1.0f - std::exp(-static_cast<float>(dtMs) / tau);
-      level[band] += (goal - level[band]) * alpha;
-      if (goal == 0.0f && level[band] < kSoundLevelsSilenceFloor) level[band] = 0.0f;
+      level[band] += (eased - level[band]) * alpha;
+      if (wanted == 0.0f && level[band] < kSoundLevelsSilenceFloor) level[band] = 0.0f;
       if (level[band] > 1.0f) level[band] = 1.0f;
     }
     return ShapeBands{level[0], level[1], level[2]};

@@ -74,6 +74,10 @@ uint32_t runtimeStateRevision();
 // capability sharedClock: set every zone's animation clock (milliseconds) as of
 // now. Applied at the next frame. Writes nothing to storage.
 void runtimeSetSharedClock(uint32_t clockMs);
+// The installed whole-piece transaction draws the selected look with its new
+// clock in one pass. There is no queued action for a later loop iteration.
+void runtimeWriteLookWithClockIds(JsonArray ids);
+bool runtimePlayLookWithClock(const String& id, uint32_t clockMs, uint32_t& appliedAt);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();
@@ -115,6 +119,7 @@ bool runtimeFirmwareUpdateReady();
 // Pattern/brightness/scene control. Ignores WiFi transport transitions: local
 // playback is safe while the radio is unsettled.
 bool runtimePlaybackReady();
+bool runtimeCanContinueStudioFrame();
 bool runtimeOutputReady();
 bool runtimeProjectOutputReady();
 bool runtimeOutputDriverReady();
@@ -144,6 +149,9 @@ bool runtimeBeaconPinPort(uint8_t gpio, uint16_t& litPixels);
 void runtimeBeaconReleasePort();
 bool runtimeBeaconPortsAvailable(uint8_t* gpios, uint8_t capacity, uint8_t& count);
 void runtimeApplySavedConfig();
+bool runtimeLiveLookAvailable();
+bool runtimeCanActivateLiveLook(const RuntimeConfig& next);
+bool runtimeActivateLiveLook(RuntimeConfig& next);
 void runtimeMarkRestartPending();
 void runtimeArmConfigRestartFallback();
 void runtimeSetWifiTransitionPending(bool pending);
