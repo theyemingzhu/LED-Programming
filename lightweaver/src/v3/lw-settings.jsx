@@ -448,7 +448,7 @@ const SettingsFieldContext = createContext(null);
                       recovery path in card-workspace's "reachable recovering
                       factory card uses URL IP". Same words, different jobs, so
                       the hint says which job this one is. */}
-                  <Row label="Card address" hint="The card's name on your WiFi">
+                  <Row label="Card address" hint="Enter the name Studio uses to find your card.">
                     <div data-testid="card-address-summary">
                       <FieldInput className="pm-input" aria-describedby="card-address-help" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
                       <p id="card-address-help" className="hh">If the name fails, try the card’s IP address.</p>

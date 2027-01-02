@@ -431,7 +431,9 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
   await strangerAt(page);
   const door = page.getByTestId('front-door');
   await expect(door.getByRole('heading', { name: 'Light an artwork from within.' })).toBeVisible();
-  await expect(door).toContainText('Connect a card or design without signing in.');
+  await expect(door.getByRole('heading', { name: 'Design your own piece' })).toBeVisible();
+  await expect(door).toContainText('Design in your browser or connect a card. No installation or sign-in needed.');
+  await expect(door.getByRole('link', { name: 'Email us about your piece' })).toHaveAttribute('href', 'mailto:hello@mandalacodes.com?subject=Lighting%20my%20own%20piece');
   await expect(door).toContainText('Sign in to save online or control your artwork.');
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(door.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');

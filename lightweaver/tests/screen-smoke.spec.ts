@@ -990,7 +990,7 @@ test('settings rows stack readable labels above controls at 390px without overfl
   // section there) — the Card address row lives in Card settings.
   await page.goto('/#screen=card&section=settings', { waitUntil: 'domcontentloaded' });
 
-  const row = page.locator('.set-row', { hasText: "The card's name on your WiFi" }).first();
+  const row = page.locator('.set-row', { has: page.getByTestId('card-address-summary') });
   await expect(row).toBeVisible();
 
   const metrics = await row.evaluate((element) => {

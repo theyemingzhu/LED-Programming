@@ -48,8 +48,9 @@ test('the card address stays editable, because it is also the recovery path', as
   await address.fill('192.168.4.1');
   await expect(address).toHaveValue('192.168.4.1');
   // The hint has to say which job this is, or it reads as a second setup.
-  await expect(page.locator('.set-row', { hasText: 'Card address' }).locator('.hh'))
-    .toContainText('where Studio looks for it');
+  await expect(page.locator('.set-row', { has: address }).locator('.set-k .hh'))
+    .toHaveText('Enter the name Studio uses to find your card.');
+  await expect(address).toHaveAccessibleDescription('If the name fails, try the card’s IP address.');
 });
 
 test('the colour-order picker is gone from Hardware; Card Home owns the order', async ({ page }) => {
